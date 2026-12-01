@@ -31,9 +31,7 @@ function sumKnown(results, field) {
 export function summarizeSuccessfulUsage(results, elapsedSeconds) {
   const successful = results.filter((result) => result.outcome === 'success');
   const reported = successful.filter((result) => result.usage !== null && result.usage !== undefined);
-  const totalReported = successful.filter(
-    (result) => result.usage?.totalTokens !== null && result.usage?.totalTokens !== undefined,
-  );
+  const totalReported = successful.filter((result) => result.usage?.totalTokens !== null && result.usage?.totalTokens !== undefined);
   const paired = successful.filter(
     (result) =>
       Number.isSafeInteger(result.dispatches) &&
@@ -46,9 +44,7 @@ export function summarizeSuccessfulUsage(results, elapsedSeconds) {
   const totalTokens = sumKnown(successful, 'totalTokens');
   const pairedTokens = sumKnown(paired, 'totalTokens');
   const pairedDispatches = paired.reduce((total, result) => total + result.dispatches, 0);
-  const reportedDispatches = results.filter(
-    (result) => Number.isSafeInteger(result.dispatches) && result.dispatches >= 0,
-  );
+  const reportedDispatches = results.filter((result) => Number.isSafeInteger(result.dispatches) && result.dispatches >= 0);
   const totalReportedDispatches = reportedDispatches.reduce((total, result) => total + result.dispatches, 0);
   const validDuration = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0;
 
@@ -66,12 +62,9 @@ export function summarizeSuccessfulUsage(results, elapsedSeconds) {
     successful_tokens_per_second: hasCompleteTotalUsage ? reportedTokensPerSecond : null,
     reported_successful_tokens_per_second: reportedTokensPerSecond,
     successful_tokens_per_physical_dispatch:
-      hasCompleteTotalUsage && hasCompleteDispatchCoverage && totalReportedDispatches > 0
-        ? round2(totalTokens / totalReportedDispatches)
-        : null,
+      hasCompleteTotalUsage && hasCompleteDispatchCoverage && totalReportedDispatches > 0 ? round2(totalTokens / totalReportedDispatches) : null,
     dispatch_coverage: results.length > 0 ? round2(reportedDispatches.length / results.length) : null,
     paired_dispatch_responses: paired.length,
-    paired_successful_tokens_per_dispatch:
-      pairedDispatches > 0 && pairedTokens !== null ? round2(pairedTokens / pairedDispatches) : null,
+    paired_successful_tokens_per_dispatch: pairedDispatches > 0 && pairedTokens !== null ? round2(pairedTokens / pairedDispatches) : null,
   };
 }
