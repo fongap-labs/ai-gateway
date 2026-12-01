@@ -1,6 +1,6 @@
 import { tier1CanAcceptHedge, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
 import { claimTier1Slot, isTier1Eligible, makeTier1ReleaseToken, maybeTransitionToHalfOpen } from '../../../src/reliability/tier1-state.ts';
-import { calculateTier1Score } from '../../../src/scheduler/tier1-scoring.ts';
+import { calculateTier1Score, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { PickedCandidate, RoutableRequest } from '../../../src/types/scheduler.ts';
 import { cryptoRng } from '../../../src/utils/crypto-rng.ts';
@@ -128,11 +128,14 @@ export function tier1ModelAvailability(
   const eligible: RuntimeNode[] = [];
   for (const node of tier1Nodes) {
     if (excludedNodeIds?.has(node.id)) continue;
+    maybeTransitionToHalfOpen(node.id, req.model, now);
     if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) eligible.push(node);
   }
+  if (eligible.length === 0) return Infinity;
+  const baseline = tier1TtftBaseline(req.model, eligible);
   let best = Infinity;
   for (const node of eligible) {
-    best = Math.min(best, calculateTier1Score(node, req.model, eligible, tier1SelectionHeatFactor(node, 1), now));
+    best = Math.min(best, calculateTier1Score(node, req.model, eligible, tier1SelectionHeatFactor(node, 1), now, baseline));
   }
   return best;
 }

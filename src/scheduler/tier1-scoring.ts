@@ -44,7 +44,7 @@ function explorationFactor(accountId: string, modelId: string): number {
   return !metric || metric.ttftEwma == null || metric.sampleCount === 0 ? TIER1_EXPLORATION_FACTOR : 1;
 }
 
-function tier1TtftBaseline(modelId: string, candidates: ReadonlyArray<RuntimeNode>): number {
+export function tier1TtftBaseline(modelId: string, candidates: ReadonlyArray<RuntimeNode>): number {
   const known: number[] = [];
   for (const candidate of candidates ?? []) {
     const metric = getTier1ModelPerf(candidate.id, modelId);
@@ -55,12 +55,12 @@ function tier1TtftBaseline(modelId: string, candidates: ReadonlyArray<RuntimeNod
   return known.length ? median(known) : TIER1_NEUTRAL_TTFT_MS;
 }
 
-function ttftFactor(accountId: string, modelId: string, candidates: ReadonlyArray<RuntimeNode>): number {
+function ttftFactor(accountId: string, modelId: string, candidates: ReadonlyArray<RuntimeNode>, ttftBaseline?: number): number {
   const metric = getTier1ModelPerf(accountId, modelId);
   if (!metric || metric.ttftEwma == null || metric.sampleCount === 0) {
     return 1;
   }
-  const baseline = tier1TtftBaseline(modelId, candidates);
+  const baseline = ttftBaseline ?? tier1TtftBaseline(modelId, candidates);
   const ratio = metric.ttftEwma / Math.max(1, baseline);
   const clearDifference = ratio <= 0.5 || ratio >= 1.5;
   const confidence = clearDifference ? 1 : Math.min(1, metric.sampleCount / TIER1_TTFT_CONFIDENCE_SAMPLES);
@@ -77,11 +77,12 @@ export function calculateTier1Score(
   candidates: ReadonlyArray<RuntimeNode>,
   affinityFactor: number = 1,
   now: number = Date.now(),
+  ttftBaseline?: number,
 ): number {
   return Math.max(
     1,
     TIER1_SCORE_BASE *
-      ttftFactor(node.id, modelId, candidates) *
+      ttftFactor(node.id, modelId, candidates, ttftBaseline) *
       failureFactor(node.id, modelId) *
       tier1ProviderModelHeatFactor(node.provider, upstreamModelOf(node, modelId), now) *
       affinityFactor *
