@@ -100,7 +100,7 @@ export async function hydrateSharedTier1Cooldowns(
           if (readGenerations.get(nodeId) !== generation) return;
           known = merge(known, entries, Date.now());
           for (const entry of entries) adoptTier1Cooldown(entry);
-          readAtByNode.set(nodeId, Date.now());
+          readAtByNode.set(nodeId, now);
           readRetryAfterByNode.delete(nodeId);
         } catch {
           kvStats.readFailures++;
