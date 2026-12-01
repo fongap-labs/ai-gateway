@@ -74,7 +74,11 @@ assert.equal(active[4].tryAcquire(true), false, 'a completed request cannot reac
 assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 2 });
 
 const tierLoop = readFileSync(new URL('../apps/gateway/tier-loop.ts', import.meta.url), 'utf8');
-assert.match(tierLoop, /if \(!mayDispatchNextAttempt\(state, node\)\)/);
+assert.match(tierLoop, /const retryDecision = mayDispatchNextAttempt\\(state, node\\)/);
+const retryHelper = tierLoop.slice(tierLoop.indexOf('function mayDispatchNextAttempt'), tierLoop.indexOf('export async function runTierLoop'));
+assert.doesNotMatch(retryHelper, /state\.retryShed\s*=/, 'budget denial must not stop later independent tiers before they are examined');
+assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a denied tier must yield to the next tier');
+assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
 assert.match(tierLoop, /preferUntriedCredentials\(/);
 assert.match(tierLoop, /state\.attempts\.filter\(\(attempt\) => attempt\.dispatched === true\)/, 'skip pre-dispatch refusals');
 assert.match(tierLoop, /dispatchedAttempts\.filter\(isCredentialWideFailure\)/, 'hard-exclude only proven credential-wide failures');

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
+import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
 import { buildModelFallbackPlan, buildModelFallbackRounds } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
@@ -17,7 +18,7 @@ import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { __resetBodyBudgetForTests, admitRequestBody } from '../src/ratelimit/body-budget.ts';
 import { __resetIsolateConcurrencyForTests, snapshotIsolateRequestActivity } from '../src/ratelimit/isolate-concurrency.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, admitKeyRequest, getKeyRpmSnapshot, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
-import { getNodeState } from '../src/reliability/node-state.ts';
+import { __resetAllStateForTests, getNodeState } from '../src/reliability/node-state.ts';
 import {
   __resetSharedTier1CooldownsForTests,
   hydrateSharedTier1Cooldowns,
@@ -388,6 +389,131 @@ await verifyTier1FailureFallsBack(429);
 await verifyTier1FailureFallsBack(502);
 await verifyTier1FailureFallsBack(503);
 await verifyTier1FailureFallsBack(504);
+
+async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
+  __resetAllStateForTests();
+  __resetTier1StateForTests();
+  __resetRetryBudgetForTests();
+  __resetKeyRpmForTests();
+  __resetIsolateConcurrencyForTests();
+  __resetSharedTier1CooldownsForTests();
+
+  const occupiers = ['occupier-0', 'occupier-1', 'occupier-2'];
+  const keepers = Array.from({ length: 6 }, (_, index) => `keeper-${index}`);
+  const markers = [...occupiers, 'target', ...keepers];
+  const tier1Ids = ['free-a', 'free-b', 'free-c', 'free-d'];
+  const tier2Id = 'token-independent';
+  let initialArrivals = 0;
+  let holderRetries = 0;
+  let resolveInitial;
+  let resolveHolders;
+  let resolveRecovered;
+  const initialReady = new Promise((resolve) => { resolveInitial = resolve; });
+  const holdersReady = new Promise((resolve) => { resolveHolders = resolve; });
+  const recovered = new Promise((resolve) => { resolveRecovered = resolve; });
+  const calls = new Map();
+  const dispatches = [];
+  const waitFor = async (promise, label) => {
+    let timer;
+    try {
+      await Promise.race([
+        promise,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 5_000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const success = () => new Response(JSON.stringify({
+    id: 'chatcmpl-independent-recovery',
+    object: 'chat.completion',
+    created: 1,
+    model: CUTOVER_MODEL,
+    choices: [{ index: 0, message: { role: 'assistant', content: 'recovered' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  }), { status: 200, headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' } });
+  const transientFailure = () => new Response(JSON.stringify({ error: { message: 'mock transient failure' } }), {
+    status: 503,
+    headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' },
+  });
+  const env = {
+    AIG_ACCESS_KEY_AIR: 'local-contract-access-key',
+    AIG_ACCESS_MODELS_AIR: '*',
+    AIG_INFERENCE_AUTH_KEY: 'a'.repeat(32),
+    AIG_TIER1_NODES_01: JSON.stringify(tier1Ids.map((id) => node(id, { key_group: 'shared-free-credential' }))),
+    AIG_TIER2_NODES_01: JSON.stringify([node(tier2Id)]),
+    AIG_MODELS_CONFIG: JSON.stringify({ [CUTOVER_MODEL]: { policy: 'default' } }),
+    AIG_POLICIES_CONFIG: JSON.stringify({
+      default: { max_attempts: 3, tier_attempts: { tier1: 2, tier2: 1 }, hedge: { enabled: false } },
+    }),
+    AIG_INFERENCE_SERVICE: {
+      async fetch(request) {
+        const nodeId = request.headers.get('x-aig-node-id');
+        const body = await request.clone().json();
+        const marker = body.messages?.[0]?.content;
+        const call = (calls.get(marker) ?? 0) + 1;
+        calls.set(marker, call);
+        dispatches.push({ marker, nodeId, call });
+
+        if (call === 1) {
+          initialArrivals++;
+          if (initialArrivals === markers.length) resolveInitial();
+          await initialReady;
+          if (occupiers.includes(marker)) return transientFailure();
+          if (marker === 'target') {
+            await holdersReady;
+            return transientFailure();
+          }
+          await recovered;
+          return success();
+        }
+
+        if (occupiers.includes(marker) && call === 2) {
+          holderRetries++;
+          if (holderRetries === occupiers.length) resolveHolders();
+          await recovered;
+          return success();
+        }
+
+        if (marker === 'target' && nodeId === tier2Id && call === 2) {
+          resolveRecovered();
+          return success();
+        }
+
+        throw new Error(`Unexpected dispatch ${marker} -> ${nodeId} (call ${call})`);
+      },
+    },
+  };
+  const pending = Promise.all(markers.map(async (marker) => {
+    const response = await handleRequest(new Request('https://gateway.example.invalid/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: marker }] }),
+    }), env, { waitUntil() {}, passThroughOnException() {} });
+    return { marker, status: response.status, body: await response.text() };
+  }));
+
+  try {
+    await waitFor(initialReady, 'Ten initial requests did not reach the private center');
+    await waitFor(holdersReady, 'Three ordinary retry slots were not occupied');
+    await waitFor(recovered, 'Independent Tier 2 recovery was blocked after the normal retry lane filled');
+  } finally {
+    resolveInitial();
+    resolveHolders();
+    resolveRecovered();
+  }
+
+  const results = await pending;
+  assert.deepEqual(results.map((result) => result.status), markers.map(() => 200), JSON.stringify(results));
+  const targetDispatches = dispatches.filter((item) => item.marker === 'target');
+  assert.equal(targetDispatches.length, 2);
+  assert.ok(tier1Ids.includes(targetDispatches[0]?.nodeId));
+  assert.equal(targetDispatches[1]?.nodeId, tier2Id, 'the fourth speculative retry must use the independent Tier 2 credential');
+  assert.equal(dispatches.filter((item) => occupiers.includes(item.marker) && item.call === 2).length, 3);
+  assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 1 });
+}
+
+await verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull();
 
 __resetIsolateConcurrencyForTests();
 let admitBurstArrivals = 0;
