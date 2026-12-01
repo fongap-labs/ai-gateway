@@ -5,6 +5,7 @@ import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway
 import { pickTier1Candidate } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
+import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import {
   __resetTier1StateForTests,
   getTier1Account,
@@ -59,6 +60,33 @@ assert.equal(rateLimitWindowOf('quota exceeded', 28_000), 'window');
 assert.equal(rateLimitWindowOf('quota exceeded', 3_600_000), 'quota');
 assert.equal(rateLimitWindowOf('Requests per minute reached; daily quota also listed', 30_000), 'window');
 assert.equal(rateLimitWindowOf('Requests per minute reached; daily quota also listed', 3_600_000), 'quota');
+
+const quotaNow = 1_700_000_000_000;
+for (const protocol of ['openai', 'anthropic']) {
+  const headerName = (dimension, kind) =>
+    protocol === 'openai' ? 'x-ratelimit-' + kind + '-' + dimension : 'anthropic-ratelimit-' + dimension + '-' + kind;
+  const reset = (ms) => (protocol === 'openai' ? ms / 1000 + 's' : new Date(quotaNow + ms).toISOString());
+  const quotaHeaders = new Headers({
+    [headerName('requests', 'remaining')]: '5',
+    [headerName('tokens', 'remaining')]: '0',
+    [headerName('requests', 'reset')]: reset(60_000),
+    [headerName('tokens', 'reset')]: reset(10_000),
+  });
+  assert.equal(extractQuotaSignal(protocol, quotaHeaders, quotaNow)?.resetAtMs, quotaNow + 10_000);
+  quotaHeaders.set(headerName('requests', 'remaining'), '0');
+  assert.equal(extractQuotaSignal(protocol, quotaHeaders, quotaNow)?.resetAtMs, quotaNow + 60_000);
+  quotaHeaders.set(headerName('tokens', 'remaining'), '5');
+  assert.equal(extractQuotaSignal(protocol, quotaHeaders, quotaNow)?.resetAtMs, quotaNow + 60_000);
+  quotaHeaders.set(headerName('requests', 'remaining'), '5');
+  quotaHeaders.set(headerName('tokens', 'remaining'), '0');
+  quotaHeaders.delete(headerName('tokens', 'reset'));
+  assert.equal(extractQuotaSignal(protocol, quotaHeaders, quotaNow)?.resetAtMs, undefined);
+  quotaHeaders.delete(headerName('requests', 'remaining'));
+  for (const invalid of ['', ' ', '0.5', '0x0', '9007199254740992']) {
+    quotaHeaders.set(headerName('tokens', 'remaining'), invalid);
+    assert.equal(extractQuotaSignal(protocol, quotaHeaders, quotaNow), null);
+  }
+}
 
 const retryLater = classifyUpstreamStatus(503, new Headers({ 'Retry-After': '6' }), {}, Date.now());
 assert.equal(retryLater.kind, 'server');
