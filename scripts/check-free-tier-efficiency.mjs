@@ -15,12 +15,12 @@ import {
   recordTier1QuotaSignal,
   recordTier1Ttft,
   releaseTier1Slot,
-  tier1CountDispatchableNodes,
   TIER1_FAILURE_STATES,
+  tier1CountDispatchableNodes,
   tier1HasDeferredCapacity,
   tier1QuotaState,
 } from '../src/reliability/tier1-state.ts';
-import { calculateTier1Score, tier1TtftBaseline, TIER1_TTFT_CONFIDENCE_SAMPLES } from '../src/scheduler/tier1-scoring.ts';
+import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const bufferSource = readFileSync(new URL('../packages/usage-store/buffer.ts', import.meta.url), 'utf8');
 const budgetDoc = readFileSync(new URL('../docs/operations/free-tier-budget.md', import.meta.url), 'utf8');
