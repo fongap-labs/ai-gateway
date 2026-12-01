@@ -293,13 +293,7 @@ function maybeCleanup(now: number): void {
       if (!entry) continue;
       const [, s] = entry;
       // Preserve failure evidence; eviction would recreate a failed node as healthy.
-      if (
-        s.activeRequests > 0 ||
-        s.probeInFlight ||
-        s.circuitState !== 'closed' ||
-        s.cooldownUntil > now ||
-        s.consecutiveFailures > 0
-      ) continue;
+      if (s.activeRequests > 0 || s.probeInFlight || s.circuitState !== 'closed' || s.cooldownUntil > now || s.consecutiveFailures > 0) continue;
       nodeState.delete(entry[0]);
       deleted++;
     }

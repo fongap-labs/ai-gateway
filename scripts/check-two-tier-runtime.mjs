@@ -18,13 +18,7 @@ import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { __resetBodyBudgetForTests, admitRequestBody } from '../src/ratelimit/body-budget.ts';
 import { __resetIsolateConcurrencyForTests, snapshotIsolateRequestActivity } from '../src/ratelimit/isolate-concurrency.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, admitKeyRequest, getKeyRpmSnapshot, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
-import {
-  __resetAllStateForTests,
-  acquireSlot,
-  getNodeState,
-  peekAvailability,
-  recordFailure,
-} from '../src/reliability/node-state.ts';
+import { __resetAllStateForTests, acquireSlot, getNodeState, peekAvailability, recordFailure } from '../src/reliability/node-state.ts';
 import {
   __resetSharedTier1CooldownsForTests,
   hydrateSharedTier1Cooldowns,
@@ -84,11 +78,7 @@ assert.equal(routingStrategyFor(1).id, 'p2c_ttft', 'the free tier retains its ad
 assert.equal(routingStrategyFor(2).id, 'priority_lru', 'the API Token tier uses the health-aware scheduler');
 
 assert.equal(getLimits({}).hotPathGuards, true, 'hot-path guards are enabled by default');
-assert.equal(
-  getLimits({ AIG_HOT_PATH_GUARDS: 'false' }).hotPathGuards,
-  false,
-  'operators can explicitly roll back hot-path guards',
-);
+assert.equal(getLimits({ AIG_HOT_PATH_GUARDS: 'false' }).hotPathGuards, false, 'operators can explicitly roll back hot-path guards');
 
 __resetAllStateForTests();
 const protectedCircuitId = 'cleanup-protected-open-circuit';
