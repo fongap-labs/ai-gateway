@@ -88,7 +88,6 @@ for (const protocol of ['openai', 'anthropic']) {
   }
 }
 
-
 const retryLater = classifyUpstreamStatus(503, new Headers({ 'Retry-After': '6' }), {}, Date.now());
 assert.equal(retryLater.kind, 'server');
 assert.equal(retryLater.action, 'rotate');
