@@ -15,9 +15,7 @@ import { buildBudgetExhaustedResponse } from './response/errors.ts';
 import { computeTierCaps, countRemainingDispatchableAttempts, pickForTier, redistributeUnusedTierAttempts } from './scheduling/tier-policy.ts';
 import { recordTier1AffinityDecision } from './scheduling/tier1-affinity.ts';
 
-type RetryDispatchDecision =
-  | { allowed: true }
-  | { allowed: false; budgetDenied?: { kind: string; independentKey: boolean } };
+type RetryDispatchDecision = { allowed: true } | { allowed: false; budgetDenied?: { kind: string; independentKey: boolean } };
 
 function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): RetryDispatchDecision {
   if (state.retryShed) return { allowed: false };

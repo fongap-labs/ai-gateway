@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
-import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
 import { buildModelFallbackPlan, buildModelFallbackRounds } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
+import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildExhaustedResponse } from '../apps/gateway/response/errors.ts';
 import { hasConfirmedUpstreamFailure } from '../apps/gateway/response/failover-evidence.ts';
@@ -408,9 +408,15 @@ async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
   let resolveInitial;
   let resolveHolders;
   let resolveRecovered;
-  const initialReady = new Promise((resolve) => { resolveInitial = resolve; });
-  const holdersReady = new Promise((resolve) => { resolveHolders = resolve; });
-  const recovered = new Promise((resolve) => { resolveRecovered = resolve; });
+  const initialReady = new Promise((resolve) => {
+    resolveInitial = resolve;
+  });
+  const holdersReady = new Promise((resolve) => {
+    resolveHolders = resolve;
+  });
+  const recovered = new Promise((resolve) => {
+    resolveRecovered = resolve;
+  });
   const calls = new Map();
   const dispatches = [];
   const waitFor = async (promise, label) => {
@@ -418,24 +424,31 @@ async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
     try {
       await Promise.race([
         promise,
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 5_000); }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(label)), 5_000);
+        }),
       ]);
     } finally {
       clearTimeout(timer);
     }
   };
-  const success = () => new Response(JSON.stringify({
-    id: 'chatcmpl-independent-recovery',
-    object: 'chat.completion',
-    created: 1,
-    model: CUTOVER_MODEL,
-    choices: [{ index: 0, message: { role: 'assistant', content: 'recovered' }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-  }), { status: 200, headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' } });
-  const transientFailure = () => new Response(JSON.stringify({ error: { message: 'mock transient failure' } }), {
-    status: 503,
-    headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' },
-  });
+  const success = () =>
+    new Response(
+      JSON.stringify({
+        id: 'chatcmpl-independent-recovery',
+        object: 'chat.completion',
+        created: 1,
+        model: CUTOVER_MODEL,
+        choices: [{ index: 0, message: { role: 'assistant', content: 'recovered' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' } },
+    );
+  const transientFailure = () =>
+    new Response(JSON.stringify({ error: { message: 'mock transient failure' } }), {
+      status: 503,
+      headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' },
+    });
   const env = {
     AIG_ACCESS_KEY_AIR: 'local-contract-access-key',
     AIG_ACCESS_MODELS_AIR: '*',
@@ -484,14 +497,20 @@ async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
       },
     },
   };
-  const pending = Promise.all(markers.map(async (marker) => {
-    const response = await handleRequest(new Request('https://gateway.example.invalid/v1/chat/completions', {
-      method: 'POST',
-      headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: marker }] }),
-    }), env, { waitUntil() {}, passThroughOnException() {} });
-    return { marker, status: response.status, body: await response.text() };
-  }));
+  const pending = Promise.all(
+    markers.map(async (marker) => {
+      const response = await handleRequest(
+        new Request('https://gateway.example.invalid/v1/chat/completions', {
+          method: 'POST',
+          headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+          body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: marker }] }),
+        }),
+        env,
+        { waitUntil() {}, passThroughOnException() {} },
+      );
+      return { marker, status: response.status, body: await response.text() };
+    }),
+  );
 
   try {
     await waitFor(initialReady, 'Ten initial requests did not reach the private center');
@@ -504,7 +523,11 @@ async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
   }
 
   const results = await pending;
-  assert.deepEqual(results.map((result) => result.status), markers.map(() => 200), JSON.stringify(results));
+  assert.deepEqual(
+    results.map((result) => result.status),
+    markers.map(() => 200),
+    JSON.stringify(results),
+  );
   const targetDispatches = dispatches.filter((item) => item.marker === 'target');
   assert.equal(targetDispatches.length, 2);
   assert.ok(tier1Ids.includes(targetDispatches[0]?.nodeId));

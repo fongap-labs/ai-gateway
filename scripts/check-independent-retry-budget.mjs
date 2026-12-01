@@ -79,6 +79,7 @@ const retryHelper = tierLoop.slice(tierLoop.indexOf('function mayDispatchNextAtt
 assert.doesNotMatch(retryHelper, /state\.retryShed\s*=/, 'budget denial must not stop later independent tiers before they are examined');
 assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a denied tier must yield to the next tier');
 assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
+assert.match(tierLoop, /retryBudgetDenial = null;/, 'a later tier admitted through the independent channel clears an earlier denial');
 assert.match(tierLoop, /preferUntriedCredentials\(/);
 assert.match(tierLoop, /state\.attempts\.filter\(\(attempt\) => attempt\.dispatched === true\)/, 'skip pre-dispatch refusals');
 assert.match(tierLoop, /dispatchedAttempts\.filter\(isCredentialWideFailure\)/, 'hard-exclude only proven credential-wide failures');
