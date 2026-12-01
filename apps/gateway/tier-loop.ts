@@ -6,8 +6,9 @@ import { dispatchWithHedge } from './attempt/hedge.ts';
 import { TIER_ORDER } from './policy/router.ts';
 import {
   isCredentialWideFailure,
-  isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
+  retryAdmissionForCandidate,
+  type RetryAdmission,
   preferUntriedCredentials,
   preferUntriedFailureProviders,
 } from './reliability/retry-budget.ts';
@@ -15,18 +16,19 @@ import { buildBudgetExhaustedResponse } from './response/errors.ts';
 import { computeTierCaps, countRemainingDispatchableAttempts, pickForTier, redistributeUnusedTierAttempts } from './scheduling/tier-policy.ts';
 import { recordTier1AffinityDecision } from './scheduling/tier1-affinity.ts';
 
-function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): boolean {
-  if (state.retryShed) return false;
+function retryAdmissionForNextAttempt(state: LoopState, candidate: RuntimeNode): RetryAdmission {
+  if (state.retryShed) return 'shed_request';
   const last = state.attempts.at(-1);
-  if (!last || !isSpeculativeRetryAfter(last.kind)) return true;
+  if (!last || !isSpeculativeRetryAfter(last.kind)) return 'allow';
   const lastNode = typeof last.node_id === 'string' ? state.nodes?.find((node) => node.id === last.node_id) : undefined;
-  const independentKey = isIndependentKeyRecovery(lastNode, candidate);
-  if (!state.retrySlot || state.retrySlot.tryAcquire(independentKey)) return true;
-  state.retryShed = true;
-  state.logger.info(
-    `retry-budget shed request=${state.requestId} after=${String(last.kind)} attempts=${state.logicalAttempts} independent_key=${independentKey}`,
-  );
-  return false;
+  const admission = retryAdmissionForCandidate(state.retrySlot, lastNode, candidate);
+  if (admission === 'shed_request') state.retryShed = true;
+  if (admission !== 'allow') {
+    state.logger.info(
+      `retry-budget ${admission} request=${state.requestId} candidate=${candidate.id} after=${String(last.kind)} attempts=${state.logicalAttempts}`,
+    );
+  }
+  return admission;
 }
 
 export async function runTierLoop(
@@ -65,6 +67,7 @@ export async function runTierLoop(
   const tierCaps =
     overrideTierCaps ??
     computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+  const retryBudgetRejectedIds = new Set<string>();
   for (const tierNumber of TIER_ORDER) {
     const cap = tierCaps[tierNumber] ?? 0;
     let usedInTier = 0;
@@ -74,10 +77,12 @@ export async function runTierLoop(
       if (remainingBudgetMs <= 0) {
         return buildBudgetExhaustedResponse(request, env, route, requestId, requestedModel, state, exposeUpstreamInfo);
       }
+      const attemptedForBudget =
+        retryBudgetRejectedIds.size === 0 ? state.attempted : new Set([...state.attempted, ...retryBudgetRejectedIds]);
       const currentPassRemaining = countRemainingDispatchableAttempts(
         tiers,
         reqDescriptor,
-        state.attempted,
+        attemptedForBudget,
         tierCaps,
         tierNumber,
         usedInTier,
@@ -92,7 +97,10 @@ export async function runTierLoop(
         evaluateAffinity: tierNumber === 1 && tier1EvaluateAffinity,
         rng: tier1Rng,
         knownModels,
-        raceLostIds,
+        raceLostIds:
+          retryBudgetRejectedIds.size === 0
+            ? raceLostIds
+            : new Set([...raceLostIds, ...retryBudgetRejectedIds]),
         maxInFlight: policy.maxInFlight ?? null,
       };
       const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
@@ -122,8 +130,13 @@ export async function runTierLoop(
         continue;
       }
       const node = pick.node as RuntimeNode;
-      if (!mayDispatchNextAttempt(state, node)) {
+      const retryAdmission = retryAdmissionForNextAttempt(state, node);
+      if (retryAdmission !== 'allow') {
         if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
+        if (retryAdmission === 'skip_candidate') {
+          retryBudgetRejectedIds.add(node.id);
+          continue;
+        }
         return null;
       }
       if (tierNumber === 1) {

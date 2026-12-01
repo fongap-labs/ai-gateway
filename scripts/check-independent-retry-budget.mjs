@@ -7,6 +7,7 @@ import {
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
   preferUntriedCredentials,
+  retryAdmissionForCandidate,
   RETRY_BUDGET_RATIO,
   RETRY_INDEPENDENT_KEY_RATIO,
   RetrySlot,
@@ -73,9 +74,25 @@ for (const slot of active) slot.end();
 assert.equal(active[4].tryAcquire(true), false, 'a completed request cannot reacquire');
 assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 2 });
 
+__resetRetryBudgetForTests();
+const laneRequests = Array.from({ length: 10 }, () => new RetrySlot());
+for (const slot of laneRequests.slice(0, 3)) assert.equal(slot.tryAcquire(), true);
+const recoverySlot = laneRequests[3];
+assert.equal(retryAdmissionForCandidate(recoverySlot, sameProvider, sameKeyPeer), 'skip_candidate');
+assert.equal(snapshotRetryBudget().retrying, 3, 'a full normal lane must not reserve a slot for the same credential');
+assert.equal(retryAdmissionForCandidate(recoverySlot, sameProvider, otherKeyPeer), 'allow');
+assert.equal(snapshotRetryBudget().retrying, 4, 'an independent credential can use the remaining recovery capacity');
+assert.equal(retryAdmissionForCandidate(laneRequests[4], sameProvider, otherKeyPeer), 'shed_request');
+assert.deepEqual(snapshotRetryBudget(), { active: 10, retrying: 4, denied: 2 });
+for (const slot of laneRequests) slot.end();
+assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 2 });
+
 const tierLoop = readFileSync(new URL('../apps/gateway/tier-loop.ts', import.meta.url), 'utf8');
-assert.match(tierLoop, /if \(!mayDispatchNextAttempt\(state, node\)\)/);
+assert.match(tierLoop, /retryAdmissionForNextAttempt\(state, node\)/);
 assert.match(tierLoop, /preferUntriedCredentials\(/);
+assert.match(tierLoop, /retryBudgetRejectedIds/);
+assert.match(tierLoop, /retryAdmission === 'skip_candidate'[\\s\\S]*retryBudgetRejectedIds\\.add\\(node\\.id\\)[\\s\\S]*continue;/, 'skip only the blocked same-credential candidate and continue searching later tiers');
+assert.match(tierLoop, /retryAdmission === 'shed_request'[\\s\\S]*return null;/, 'stop only after the independent recovery ceiling is exhausted');
 assert.match(tierLoop, /state\.attempts\.filter\(\(attempt\) => attempt\.dispatched === true\)/, 'skip pre-dispatch refusals');
 assert.match(tierLoop, /dispatchedAttempts\.filter\(isCredentialWideFailure\)/, 'hard-exclude only proven credential-wide failures');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
@@ -85,5 +102,5 @@ assert.match(
   'retain a bounded same-Key sibling-model fallback for model-scoped failures',
 );
 assert.match(tierLoop, /releaseTier1Slot\(node\.id, pick\.tier1ReleaseToken/);
-assert.doesNotMatch(tierLoop, /if \(!mayDispatchNextAttempt\(state\)\) return null;/);
+assert.match(tierLoop, /retryAdmissionForNextAttempt\(state, node\)/);
 console.log('Independent-Key retry budget passed: strict normal lane, bounded recovery lane, shared-credential exclusion, slot cleanup.');

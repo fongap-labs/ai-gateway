@@ -133,6 +133,19 @@ export class RetrySlot {
   }
 }
 
+export type RetryAdmission = 'allow' | 'skip_candidate' | 'shed_request';
+
+export function retryAdmissionForCandidate(
+  retrySlot: RetrySlot | undefined,
+  previousNode: RuntimeNode | undefined,
+  candidate: RuntimeNode,
+): RetryAdmission {
+  if (!retrySlot) return 'allow';
+  const isIndependentKey = isIndependentKeyRecovery(previousNode, candidate);
+  if (retrySlot.tryAcquire(isIndependentKey)) return 'allow';
+  return isIndependentKey ? 'shed_request' : 'skip_candidate';
+}
+
 export function snapshotRetryBudget(): { active: number; retrying: number; denied: number } {
   return { active: activeRequests, retrying: retryingRequests, denied: deniedTotal };
 }
