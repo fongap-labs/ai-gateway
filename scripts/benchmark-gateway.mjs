@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { readReportedUsage, summarizeSuccessfulUsage } from './benchmark-gateway-metrics.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -11,6 +12,7 @@ const { values } = parseArgs({
     'timeout-ms': { type: 'string', default: '90000' },
     'prompt-chars': { type: 'string', default: '0' },
     stream: { type: 'boolean' },
+    'stream-usage': { type: 'boolean' },
     'confirm-staging': { type: 'boolean' },
   },
 });
@@ -47,11 +49,14 @@ async function run() {
   const timeoutMs = integer('timeout-ms', 1000, 180000);
   const promptChars = integer('prompt-chars', 0, 1000000);
   const isStream = values.stream === true;
+  const includeStreamUsage = values['stream-usage'] === true;
+  if (includeStreamUsage && !isStream) throw new Error('--stream-usage requires --stream.');
   const body = JSON.stringify({
     model: values['chat-model'],
     messages: [{ role: 'user', content: `Reply exactly: ok. Ignore padding: ${'a'.repeat(promptChars)}` }],
     max_tokens: 32,
     stream: isStream,
+    ...(includeStreamUsage ? { stream_options: { include_usage: true } } : {}),
   });
   async function verifyBuild() {
     const response = await fetch(new URL('/health/ready', origin), { redirect: 'error', signal: AbortSignal.timeout(10000) });
@@ -67,7 +72,15 @@ async function run() {
   let peak = 0;
   async function request() {
     const started = performance.now();
-    const result = { status: 0, outcome: 'transport_error', headersMs: null, ttftMs: null, elapsedMs: null, dispatches: null };
+    const result = {
+      status: 0,
+      outcome: 'transport_error',
+      headersMs: null,
+      ttftMs: null,
+      elapsedMs: null,
+      dispatches: null,
+      usage: null,
+    };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -107,6 +120,8 @@ async function run() {
         if (!data) return;
         const event = JSON.parse(data);
         if (event.error) throw new Error('SSE error.');
+        const usage = readReportedUsage(event.usage);
+        if (usage) result.usage = usage;
         for (const choice of event.choices ?? []) {
           if (typeof choice.delta?.content === 'string' && choice.delta.content.length) {
             hasOutput = true;
@@ -137,6 +152,7 @@ async function run() {
           if (hasOutput && hasFinish && hasDone) result.outcome = 'success';
         } else {
           const reply = JSON.parse(text);
+          result.usage = readReportedUsage(reply.usage);
           if (
             typeof reply.choices?.[0]?.message?.content === 'string' &&
             reply.choices[0].message.content.length &&
@@ -210,6 +226,7 @@ async function run() {
           reported: results.filter((result) => result.dispatches !== null).length,
           total: results.reduce((total, result) => total + (result.dispatches ?? 0), 0),
         },
+        usage: summarizeSuccessfulUsage(results, seconds),
         client_cpu_ms: (cpu.user + cpu.system) / 1000,
       },
       null,

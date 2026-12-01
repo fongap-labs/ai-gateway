@@ -40,6 +40,6 @@
 node scripts/benchmark-gateway.mjs --confirm-staging --url https://staging.example.invalid --expected-sha <full-sha> --chat-model <model> --requests 100 --concurrency 4
 ```
 
-另加 `--stream` 测试 Chat SSE，使用 `--prompt-chars` 测试长请求。重复相同负载至少三轮，分别保留报告，不将短时突发 RPS 换算为可持续日吞吐。闭环固定并发模型并非恒定到达率，报告只覆盖 Chat Completions，不替代现有 Responses、Messages、工具调用及视觉合同。SSE 成功要求非空文本、结束原因和 DONE，TTFT 是客户端首次收到文本的时刻，不是上游计算时长；非流式无 TTFT 数据。错误、超时、不完整响应和部署版本变化返回非零退出状态。派发头缺失时保留未知样本，不按零派发计费。
+另加 `--stream` 测试 Chat SSE，使用 `--prompt-chars` 测试长请求。`--stream-usage` 会显式请求 `stream_options.include_usage`，仅在确认目标 provider 兼容时启用；未启用时仍会读取响应中自然提供的 usage。重复相同负载至少三轮，分别保留报告，不将短时突发 RPS 换算为可持续日吞吐。闭环固定并发模型并非恒定到达率，报告只覆盖 Chat Completions，不替代现有 Responses、Messages、工具调用及视觉合同。SSE 成功要求非空文本、结束原因和 DONE，TTFT 是客户端首次收到文本的时刻，不是上游计算时长；非流式无 TTFT 数据。错误、超时、不完整响应和部署版本变化返回非零退出状态。派发头缺失时保留未知样本，不按零派发计费。报告总 Token 用量覆盖率、完整成功 Token/s 与成功 Token/物理派发；只有全部成功响应均报告 `total_tokens` 时才给出完整 `successful_tokens_per_second`，覆盖不全时该值为 `null`，另提供 `reported_successful_tokens_per_second` 表示已报告用量的吞吐。完整 Token/物理派发还要求所有请求都有派发头，分母包含失败请求的物理派发；派发覆盖不全时该值为 `null`，另保留同一成功响应内 usage/派发均已知的配对效率。缺失 usage 保持 `null`，不按零或字符数估算；usage 是协议报告值，不等同于供应商最终结算账单。
 
 通过 Cloudflare 账户只读指标另行核对各 Worker 的 CPU p50/p95/p99、1102、内存资源终止、请求额度、D1 实际读写行数、KV 操作、上游额度和真实成功 Token 吞吐；报告中的 client_cpu_ms 只是压测端 CPU。基线应包含正常短请求、大正文、慢 SSE、并发阶梯和隔离测试池故障注入（429/503、超时、断流、中心不可用）；记录恢复时间、错误分类、派发放大及取消后的资源释放。以实际生产工作负载和预算决定是否放量。现阶段没有 Cloudflare 实测基线，不宣称性能提升，也不自动更改默认配置。
