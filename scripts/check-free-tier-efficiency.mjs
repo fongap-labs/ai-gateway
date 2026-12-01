@@ -180,6 +180,21 @@ const recovery = getTier1Account(unmappedNode.id);
 recovery.rateLimitRecoveryUntil = eligibilityAt + 20_000;
 assert.equal(tier1HasDeferredCapacity([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), false);
 
+const resetNode = { ...mappedNode, id: 'tier1-reset-window' };
+const resetAt = eligibilityAt + 60_000;
+recordTier1QuotaReport(resetNode.id, { remainingRequests: 0, resetAtMs: resetAt }, eligibilityAt);
+recordTier1QuotaReport(resetNode.id, { remainingTokens: 5000, resetAtMs: resetAt }, resetAt - 1);
+assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt - 1, knownRoutingModels), false);
+recordTier1QuotaReport(resetNode.id, { remainingTokens: 5000, resetAtMs: resetAt + 60_000 }, resetAt);
+assert.equal(getTier1Account(resetNode.id).quotaRemainingRequests, null);
+assert.equal(getTier1Account(resetNode.id).quotaRemainingTokens, 5000);
+assert.equal(tier1CountDispatchableNodes([resetNode], routeRequest, new Set(), resetAt, knownRoutingModels), 1);
+const restored = pickTier1Candidate([resetNode], routeRequest, new Set(), { now: resetAt, knownModels: knownRoutingModels });
+assert.equal(restored?.node?.id, resetNode.id);
+if (restored?.node) releaseTier1Slot(restored.node.id, restored.releaseToken);
+recordTier1QuotaReport(resetNode.id, { remainingRequests: 0, resetAtMs: resetAt + 60_000 }, resetAt);
+assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt, knownRoutingModels), false);
+
 __resetTier1StateForTests();
 
 __resetKeyRpmForTests();
