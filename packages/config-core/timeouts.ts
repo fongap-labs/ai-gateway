@@ -153,7 +153,7 @@ export function getLimits(env: Record<string, unknown>): Limits {
   let cached = cache.get(cacheKey);
   if (cached) return cached;
   const costGuards = getBool(env, 'AIG_COST_GUARDS', false);
-  const hotPathGuards = getBool(env, 'AIG_HOT_PATH_GUARDS', false);
+  const hotPathGuards = getBool(env, 'AIG_HOT_PATH_GUARDS', true);
   cached = {
     headersTimeoutMs: clampInt(
       readEnv(env, 'AIG_UPSTREAM_HEADER_TIMEOUT_MS'),
