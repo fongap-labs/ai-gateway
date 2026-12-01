@@ -137,6 +137,7 @@ export function claimTier1Slot(
   if (account.quotaRemainingRequests !== null) {
     account.quotaRemainingRequests--;
     account.quotaReservedInFlight++;
+    account.quotaUnreportedInFlight++;
   }
   if (account.rateLimitRecoveryPending) {
     account.rateLimitRecoveryPending = false;
@@ -152,7 +153,7 @@ export function claimTier1Slot(
 export function makeTier1ReleaseToken(accountId: string, modelId: string | null = null): Tier1ReleaseToken {
   const account = accounts.get(accountId);
   const reserved = account && account.quotaRemainingRequests !== null ? 1 : 0;
-  return { accountId, modelId, released: false, settled: false, quotaReserved: reserved };
+  return { accountId, modelId, released: false, settled: false, quotaReserved: reserved, quotaReported: false };
 }
 
 export function releaseTier1Slot(accountId: string, token: Tier1ReleaseToken | null | undefined): boolean {
@@ -165,7 +166,10 @@ export function releaseTier1Slot(accountId: string, token: Tier1ReleaseToken | n
     if (model) model.inFlight = Math.max(0, model.inFlight - 1);
     if (!token.settled && token.quotaReserved > 0 && account.quotaReservedInFlight > 0) {
       account.quotaReservedInFlight--;
-      if (account.quotaRemainingRequests !== null) account.quotaRemainingRequests++;
+      if (!token.quotaReported) {
+        account.quotaUnreportedInFlight = Math.max(0, account.quotaUnreportedInFlight - 1);
+        if (account.quotaRemainingRequests !== null) account.quotaRemainingRequests++;
+      }
     }
   }
   return true;

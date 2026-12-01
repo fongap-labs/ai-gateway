@@ -78,11 +78,19 @@ export type Tier1AccountRuntime = {
   quotaRemainingTokens: number | null;
   quotaSource: string | null;
   quotaReservedInFlight: number;
+  quotaUnreportedInFlight: number;
   upstreamModelCooldowns: Map<string, number>;
   models: Map<string, Tier1ModelRuntime>;
 };
 
-export type Tier1ReleaseToken = { accountId: string; modelId: string | null; released: boolean; settled: boolean; quotaReserved: number };
+export type Tier1ReleaseToken = {
+  accountId: string;
+  modelId: string | null;
+  released: boolean;
+  settled: boolean;
+  quotaReserved: number;
+  quotaReported: boolean;
+};
 
 export type Tier1FailureInput =
   | {
