@@ -123,7 +123,6 @@ for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) {
   assert.equal(recordTier1Ttft('baseline', model, 900), true);
 }
 assert.equal(recordTier1Ttft('warming', model, 1_800), true);
-const firstScore = calculateTier1Score(nodes[1], model, nodes);
 const healthyFreeScore = calculateTier1Score(nodes[0], model, nodes);
 const now = Date.now();
 assert.equal(recordTier1QuotaSignal('baseline', { remainingRatio: 0.01, resetAtMs: now + 60_000 }, now), true);
@@ -226,14 +225,19 @@ assert.match(
   /classifyClientAbort\(\), c,[\s\S]{0,320}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
   'client abort after upstream dispatch must reconcile the provider report',
 );
+for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) {
+  assert.equal(recordTier1Ttft('baseline', model, 900), true);
+}
+assert.equal(recordTier1Ttft('warming', model, 1_800), true);
+const oneSampleScore = calculateTier1Score(nodes[1], model, nodes);
 assert.equal(recordTier1QuotaSignal('baseline', { remainingRatio: 0, resetAtMs: now + 60_000 }, now), true);
 assert.equal(tier1QuotaState('baseline', now), 'exhausted_until');
-assert.ok(firstScore > 1_000, 'observed slow node should have a bounded TTFT penalty');
+assert.ok(oneSampleScore > 1_000, 'observed slow node should have a bounded TTFT penalty');
 for (let i = 1; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) {
   assert.equal(recordTier1Ttft('warming', model, 1_800), true);
 }
 const matureScore = calculateTier1Score(nodes[1], model, nodes);
-assert.ok(matureScore > firstScore, 'one slow sample must not penalize a new free key as strongly as established evidence');
+assert.ok(matureScore > oneSampleScore, 'one slow sample must not penalize a new free key as strongly as established evidence');
 __resetTier1StateForTests();
 
 __resetTier1AffinityForTests();
