@@ -939,15 +939,8 @@ const admissionRequest = {
 };
 const admissionModels = new Set([stateModelId]);
 const zeroLimitNode = { ...quotaNode, id: 'tier1-zero-max-in-flight' };
-assert.equal(
-  tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0),
-  true,
-);
-assert.equal(
-  tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0),
-  true,
-  'zero max_in_flight means unlimited',
-);
+assert.equal(tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0), true);
+assert.equal(tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0), true, 'zero max_in_flight means unlimited');
 const zeroLimitToken = tier1State.makeTier1ReleaseToken(zeroLimitNode.id, stateModelId);
 assert.equal(tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0), true);
 assert.equal(tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0), true);
