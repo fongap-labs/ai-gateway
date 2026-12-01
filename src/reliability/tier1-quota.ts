@@ -64,6 +64,7 @@ export function recordTier1QuotaReport(
 ): boolean {
   if (!signal) return false;
   const account = getTier1Account(accountId);
+  normalizeQuotaWindow(account, now);
   if (typeof signal.remainingRequests === 'number' && Number.isFinite(signal.remainingRequests) && signal.remainingRequests >= 0) {
     const reported = Math.trunc(signal.remainingRequests);
     account.quotaRemainingRequests = Math.max(0, reported - account.quotaReservedInFlight);
