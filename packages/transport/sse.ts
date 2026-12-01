@@ -35,7 +35,7 @@ export function createSseScanner(onEvent: SseEventHandler): { push(chunkText: st
   return {
     push(chunkText: string): void {
       buffer += chunkText;
-      buffer = drainLines(buffer, eventState, onEvent);
+      if (chunkText.includes('\n')) buffer = drainLines(buffer, eventState, onEvent);
       if (buffer.length > FIRST_EVENT_MAX_SSE_LINE) {
         throw guardError(GUARD_ERROR.SSE_LINE_EXCEEDED);
       }
