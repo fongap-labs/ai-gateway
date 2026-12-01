@@ -50,6 +50,7 @@ function newAccountRuntime(accountId: string): Tier1AccountRuntime {
     quotaRemainingTokens: null,
     quotaSource: null,
     quotaReservedInFlight: 0,
+    quotaUnreportedInFlight: 0,
     upstreamModelCooldowns: new Map(),
     models: new Map(),
   };

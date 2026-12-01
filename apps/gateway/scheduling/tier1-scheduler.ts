@@ -54,8 +54,14 @@ export function pickTier1Candidate(
   let hasEscapedFromAffinity = false;
   let updateAffinity = !affinityAccountId;
 
-  const selectionFactor = (node: RuntimeNode): number => tier1SelectionHeatFactor(node, tier1AffinityFactor(node.id, affinityAccountId));
-  const scoreFor = (node: RuntimeNode): number => calculateTier1Score(node, req.model, eligible, selectionFactor(node), now);
+  const scoreFor = (node: RuntimeNode, shouldIncludeAffinity: boolean = true): number =>
+    calculateTier1Score(
+      node,
+      req.model,
+      eligible,
+      tier1SelectionHeatFactor(node, shouldIncludeAffinity ? tier1AffinityFactor(node.id, affinityAccountId) : 1),
+      now,
+    );
 
   if (eligible.length === 1) {
     const only = eligible[0];
@@ -66,11 +72,11 @@ export function pickTier1Candidate(
     const scoreA = scoreFor(a);
     const scoreB = scoreFor(b);
     const p2cWinner = scoreA <= scoreB ? a : b;
-    const p2cWinnerScore = Math.min(scoreA, scoreB);
 
     if (affinityNode && affinityNode.id !== p2cWinner.id) {
-      const affScore = scoreA;
-      if (evaluateAffinity && affinityShouldEscape(affScore, p2cWinnerScore)) {
+      const affinityQualityScore = scoreFor(affinityNode, false);
+      const winnerQualityScore = scoreFor(p2cWinner, false);
+      if (evaluateAffinity && affinityShouldEscape(affinityQualityScore, winnerQualityScore)) {
         chosen = p2cWinner;
         hasEscapedFromAffinity = true;
         updateAffinity = true;
