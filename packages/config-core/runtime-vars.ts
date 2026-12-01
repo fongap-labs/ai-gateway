@@ -79,7 +79,7 @@ export const RUNTIME_BOOL_VARS: RuntimeBoolVar[] = [
   { name: 'AIG_CONVERSION_PREFER_NONSTREAM', def: false },
   { name: 'AIG_REQUEST_ADMISSION', def: false },
   { name: 'AIG_COST_GUARDS', def: false },
-  { name: 'AIG_HOT_PATH_GUARDS', def: false },
+  { name: 'AIG_HOT_PATH_GUARDS', def: true },
 ];
 
 export const RUNTIME_VAR_NAMES: string[] = [

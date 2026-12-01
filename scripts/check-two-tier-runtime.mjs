@@ -18,7 +18,13 @@ import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { __resetBodyBudgetForTests, admitRequestBody } from '../src/ratelimit/body-budget.ts';
 import { __resetIsolateConcurrencyForTests, snapshotIsolateRequestActivity } from '../src/ratelimit/isolate-concurrency.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, admitKeyRequest, getKeyRpmSnapshot, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
-import { __resetAllStateForTests, getNodeState } from '../src/reliability/node-state.ts';
+import {
+  __resetAllStateForTests,
+  acquireSlot,
+  getNodeState,
+  peekAvailability,
+  recordFailure,
+} from '../src/reliability/node-state.ts';
 import {
   __resetSharedTier1CooldownsForTests,
   hydrateSharedTier1Cooldowns,
@@ -76,6 +82,29 @@ assert.equal(
 assert.deepEqual(TIER_ORDER, [1, 2], 'only free and API Token tiers participate in routing');
 assert.equal(routingStrategyFor(1).id, 'p2c_ttft', 'the free tier retains its adaptive scheduler');
 assert.equal(routingStrategyFor(2).id, 'priority_lru', 'the API Token tier uses the health-aware scheduler');
+
+assert.equal(getLimits({}).hotPathGuards, true, 'hot-path guards are enabled by default');
+assert.equal(
+  getLimits({ AIG_HOT_PATH_GUARDS: 'false' }).hotPathGuards,
+  false,
+  'operators can explicitly roll back hot-path guards',
+);
+
+__resetAllStateForTests();
+const protectedCircuitId = 'cleanup-protected-open-circuit';
+const circuitFailureAt = 1_000;
+for (let failure = 0; failure < 3; failure++) {
+  recordFailure(protectedCircuitId, { counted: true }, circuitFailureAt + failure);
+}
+assert.equal(getNodeState(protectedCircuitId).circuitState, 'open');
+for (let index = 0; index < 256; index++) getNodeState(`idle-node-${index}`);
+assert.equal(acquireSlot('cleanup-trigger', circuitFailureAt + 40_000), true);
+assert.equal(getNodeState(protectedCircuitId).circuitState, 'open', 'state cleanup must preserve open circuits');
+assert.equal(peekAvailability(protectedCircuitId, circuitFailureAt + 40_001), 'probe');
+assert.equal(acquireSlot(protectedCircuitId, circuitFailureAt + 40_001), true);
+assert.equal(getNodeState(protectedCircuitId).circuitState, 'half-open', 'preserved circuit must recover through one probe');
+assert.equal(getNodeState(protectedCircuitId).probeInFlight, true);
+__resetAllStateForTests();
 
 const originalCaps = { 1: 3, 2: 1 };
 const flexiblePolicy = { maxAttempts: 5, tierAttempts: null };
