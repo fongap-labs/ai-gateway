@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { getPoliciesConfigDiagnostics } from '../src/config/policies.ts';
 
 const model = 'Code-Max';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runScenario(enabled) {
-  const label = enabled ? 'hedge-on' : 'hedge-off';
+async function runScenario(enabled, nodeCount = 2) {
+  const label = nodeCount === 1 ? 'hedge-single' : enabled ? 'hedge-on' : 'hedge-off';
   const dispatches = [];
   const datasetEvents = [];
+  let retryingBeforePrimaryReply = null;
   const env = {
     AIG_ACCESS_KEY_AIR: 'offline-hedge-access-key',
     AIG_ACCESS_MODELS_AIR: '*',
     AIG_INFERENCE_AUTH_KEY: 'i'.repeat(32),
     AIG_TIER1_NODES_01: JSON.stringify(
-      ['one', 'two'].map((suffix) => ({
+      ['one', 'two'].slice(0, nodeCount).map((suffix) => ({
         id: `${label}-${suffix}`,
         provider: 'openai',
         base_url: 'https://provider.example.invalid/v1',
@@ -36,6 +38,7 @@ async function runScenario(enabled) {
         const first = dispatches.length === 0;
         dispatches.push(request.headers.get('x-aig-node-id'));
         await pause(first ? 250 : 5);
+        if (first) retryingBeforePrimaryReply = snapshotRetryBudget().retrying;
         return new Response(
           JSON.stringify({
             id: 'chatcmpl-hedge',
@@ -62,11 +65,14 @@ async function runScenario(enabled) {
   assert.equal(response.status, 200, `${label} must return a usable response`);
   assert.equal((await response.json()).choices?.[0]?.message?.content, 'ok');
   await pause(265);
-  return { elapsedMs, dispatches, events: datasetEvents };
+  return { elapsedMs, dispatches, events: datasetEvents, retryingBeforePrimaryReply };
 }
 
 const off = await runScenario(false);
 const on = await runScenario(true);
+const single = await runScenario(true, 1);
+assert.equal(single.dispatches.length, 1, 'a single eligible node cannot dispatch a twin');
+assert.equal(single.retryingBeforePrimaryReply, 0, 'a failed hedge selection must return its newly acquired retry slot before the primary settles');
 assert.equal(off.dispatches.length, 1, 'hedge disabled must never duplicate a Provider dispatch');
 assert.equal(on.dispatches.length, 2, 'hedge opt-in must dispatch exactly one distinct free twin');
 assert.notEqual(on.dispatches[0], on.dispatches[1], 'twin must use a different free Key');

@@ -47,7 +47,9 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
   if (args.state.dispatches + 2 > args.state.maxDispatches) return primary;
   const deadlineRemainingMs = (primaryArgs.attemptDeadlineMs ?? 0) - Date.now();
   if (deadlineRemainingMs <= 0) return primary;
-  if (args.state.retrySlot && !args.state.retrySlot.tryAcquire()) return primary;
+  const retrySlot = args.state.retrySlot;
+  const hasRetrySlot = retrySlot?.hasSlot;
+  if (retrySlot && !retrySlot.tryAcquire()) return primary;
   const legacyTwin =
     args.tierNumber === 1
       ? null
@@ -64,7 +66,10 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
           maxInFlight: args.policy?.maxInFlight ?? null,
         })
       : legacyTwin;
-  if (!twinPick || twinPick.raceLost) return primary;
+  if (!twinPick || twinPick.raceLost) {
+    if (!hasRetrySlot) retrySlot?.release();
+    return primary;
+  }
   const twinNode = twinPick.node as RuntimeNode;
 
   args.state.hedges++;

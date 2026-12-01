@@ -101,6 +101,10 @@ export class RetrySlot {
     activeRequests++;
   }
 
+  get hasSlot(): boolean {
+    return this.isHeld;
+  }
+
   tryAcquire(independentKey: boolean = false): boolean {
     if (this.isEnded) return false;
     if (this.isHeld) return true;
