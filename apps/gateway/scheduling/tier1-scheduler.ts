@@ -54,12 +54,12 @@ export function pickTier1Candidate(
   let hasEscapedFromAffinity = false;
   let updateAffinity = !affinityAccountId;
 
-  const scoreFor = (node: RuntimeNode, includeAffinity: boolean = true): number =>
+  const scoreFor = (node: RuntimeNode, shouldIncludeAffinity: boolean = true): number =>
     calculateTier1Score(
       node,
       req.model,
       eligible,
-      tier1SelectionHeatFactor(node, includeAffinity ? tier1AffinityFactor(node.id, affinityAccountId) : 1),
+      tier1SelectionHeatFactor(node, shouldIncludeAffinity ? tier1AffinityFactor(node.id, affinityAccountId) : 1),
       now,
     );
 
