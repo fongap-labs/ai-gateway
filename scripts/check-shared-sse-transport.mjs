@@ -29,6 +29,23 @@ scanner.push('"hello"}\n\ndata: [DONE]\n\n');
 scanner.flush();
 assert.deepEqual(events, ['{"delta":"hello"}', '[DONE]']);
 
+const fragmentedEvents = [];
+const fragmentedScanner = ownedScanner((data) => fragmentedEvents.push(data));
+const longEvent = JSON.stringify({ value: '中文🌟' + 'x'.repeat(512 * 1024) });
+const fragmentedWire = 'data: ' + longEvent + '\r\n\r\ndata: {"multi":\r\ndata: true}\r\n\r\ndata: [DONE]';
+for (let offset = 0; offset < fragmentedWire.length; offset += 256) {
+  fragmentedScanner.push(fragmentedWire.slice(offset, offset + 256));
+}
+fragmentedScanner.flush();
+assert.deepEqual(fragmentedEvents, [longEvent, '{"multi":\ntrue}', '[DONE]']);
+
+const boundedScanner = ownedScanner(() => assert.fail('oversized partial line must not emit an event'));
+boundedScanner.push('data: ' + 'x'.repeat(ownedLimit - 6));
+assert.throws(
+  () => boundedScanner.push('x'),
+  (error) => error?.code === 'first_event_sse_line_exceeded',
+);
+
 const encoder = new TextEncoder();
 const source = new ReadableStream({
   start(controller) {
