@@ -47,6 +47,7 @@ type AuthFailureEntry = {
 };
 
 const authFailureState: Map<string, AuthFailureEntry> = new Map();
+let latestAuthFailureAt = -Infinity;
 
 export function admitAuthAttempt(fingerprint: string, cap: number, now: number = Date.now()): KeyAdmissionVerdict {
   if (!cap || cap <= 0) return { ok: true };
@@ -60,8 +61,12 @@ export function admitAuthAttempt(fingerprint: string, cap: number, now: number =
   return { ok: false, retryAfterSec: Math.ceil(retryAfterMs / 1000) };
 }
 
-export function hasTrackedAuthFailures(): boolean {
-  return authFailureState.size > 0;
+export function hasTrackedAuthFailures(now: number = Date.now()): boolean {
+  if (authFailureState.size === 0) return false;
+  if (now <= latestAuthFailureAt + WINDOW_MS) return true;
+  authFailureState.clear();
+  latestAuthFailureAt = -Infinity;
+  return false;
 }
 
 export function recordAuthFailure(fingerprint: string, now: number = Date.now()): void {
@@ -70,10 +75,12 @@ export function recordAuthFailure(fingerprint: string, now: number = Date.now())
   touchEntry(authFailureState, fingerprint, entry);
   pruneWindow(entry.stamps, now);
   entry.stamps.push(now);
+  latestAuthFailureAt = Math.max(latestAuthFailureAt, now);
 }
 
 export function clearAuthFailures(fingerprint: string): void {
   authFailureState.delete(fingerprint);
+  if (authFailureState.size === 0) latestAuthFailureAt = -Infinity;
 }
 
 export function getKeyRpmSnapshot(groupFingerprint: string, now: number = Date.now()): { used: number; cap: number } {
@@ -86,4 +93,5 @@ export function getKeyRpmSnapshot(groupFingerprint: string, now: number = Date.n
 export function __resetKeyRpmForTests(): void {
   keyState.clear();
   authFailureState.clear();
+  latestAuthFailureAt = -Infinity;
 }

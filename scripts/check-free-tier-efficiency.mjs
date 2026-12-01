@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate } from '../apps/gateway/scheduling/tier1-scheduler.ts';
+import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import {
   __resetTier1StateForTests,
@@ -181,4 +182,20 @@ assert.equal(tier1HasDeferredCapacity([unmappedNode], routeRequest, new Set(), e
 
 __resetTier1StateForTests();
 
-console.log('Free Tier 1 429 recovery and TTFT-confidence contracts passed offline.');
+__resetKeyRpmForTests();
+const authNow = Date.now();
+recordAuthFailure('expired', authNow);
+recordAuthFailure('recent', authNow + 10_000);
+assert.deepEqual(admitAuthAttempt('expired', 1, authNow + 60_000), { ok: false, retryAfterSec: 1 });
+assert.equal(hasTrackedAuthFailures(authNow + 60_001), true);
+assert.equal(admitAuthAttempt('expired', 1, authNow + 60_001).ok, true);
+assert.equal(admitAuthAttempt('recent', 1, authNow + 70_000).ok, false);
+assert.equal(hasTrackedAuthFailures(authNow + 70_001), false);
+recordAuthFailure('new', authNow + 70_002);
+assert.equal(hasTrackedAuthFailures(authNow + 70_002), true);
+assert.equal(admitAuthAttempt('new', 1, authNow + 70_003).ok, false);
+clearAuthFailures('new');
+assert.equal(hasTrackedAuthFailures(authNow + 70_003), false);
+__resetKeyRpmForTests();
+
+console.log('Free Tier 1 429 recovery, TTFT-confidence and auth-expiry contracts passed offline.');
