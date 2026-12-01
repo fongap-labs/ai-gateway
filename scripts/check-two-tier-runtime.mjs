@@ -931,13 +931,29 @@ const quotaNode = {
   surfaces: ['chat_completions'],
   models: { [stateModelId]: 'physical-model' },
 };
-const admissionRequest = { model: stateModelId, protocol: 'openai', surface: 'chat_completions', bodyChars: 1 };
+const admissionRequest = {
+  model: stateModelId,
+  protocol: 'openai',
+  surface: 'chat_completions',
+  bodyChars: 1,
+};
 const admissionModels = new Set([stateModelId]);
 const zeroLimitNode = { ...quotaNode, id: 'tier1-zero-max-in-flight' };
-assert.equal(tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0), true);
-assert.equal(tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0), true, 'zero max_in_flight means unlimited');
+assert.equal(
+  tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0),
+  true,
+);
+assert.equal(
+  tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0),
+  true,
+  'zero max_in_flight means unlimited',
+);
 const zeroLimitToken = tier1State.makeTier1ReleaseToken(zeroLimitNode.id, stateModelId);
+assert.equal(tier1State.isTier1Eligible(zeroLimitNode, admissionRequest, quotaNow, admissionModels, 0), true);
+assert.equal(tier1State.claimTier1Slot(zeroLimitNode, quotaNow, stateModelId, 0), true);
+const secondZeroLimitToken = tier1State.makeTier1ReleaseToken(zeroLimitNode.id, stateModelId);
 assert.equal(tier1State.releaseTier1Slot(zeroLimitNode.id, zeroLimitToken), true);
+assert.equal(tier1State.releaseTier1Slot(zeroLimitNode.id, secondZeroLimitToken), true);
 const boundedNode = { ...quotaNode, id: 'tier1-positive-max-in-flight' };
 assert.equal(tier1State.isTier1Eligible(boundedNode, admissionRequest, quotaNow, admissionModels, 1), true);
 assert.equal(tier1State.claimTier1Slot(boundedNode, quotaNow, stateModelId, 1), true);
