@@ -24,10 +24,10 @@ const ANTHROPIC_RESET_REQUESTS = 'anthropic-ratelimit-requests-reset';
 const ANTHROPIC_RESET_TOKENS = 'anthropic-ratelimit-tokens-reset';
 
 function parseNonNegativeInt(raw: string | null): number | undefined {
-  if (raw === null) return undefined;
-  const value = Number(raw.trim());
-  if (!Number.isFinite(value) || value < 0) return undefined;
-  return Math.trunc(value);
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : undefined;
 }
 
 const DURATION_UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1_000, ms: 1 };
@@ -65,12 +65,21 @@ function parseResetToMs(raw: string | null, now: number): number | undefined {
   return Number.isFinite(parsed) && parsed > now ? parsed : undefined;
 }
 
-function pickReset(headers: Headers, names: readonly string[], now: number): number | undefined {
-  for (const name of names) {
-    const at = parseResetToMs(headers.get(name), now);
-    if (at !== undefined) return at;
+function pickReset(
+  headers: Headers,
+  names: readonly [string, string],
+  now: number,
+  remainingRequests: number | undefined,
+  remainingTokens: number | undefined,
+): number | undefined {
+  const requestReset = parseResetToMs(headers.get(names[0]), now);
+  if (remainingRequests !== 0 && remainingTokens !== 0 && requestReset !== undefined) return requestReset;
+  if (remainingRequests === 0 && remainingTokens !== 0) return requestReset;
+  const tokenReset = parseResetToMs(headers.get(names[1]), now);
+  if (remainingTokens === 0 && remainingRequests === 0) {
+    return Math.max(requestReset ?? 0, tokenReset ?? 0) || undefined;
   }
-  return undefined;
+  return tokenReset;
 }
 
 export function extractQuotaSignal(protocol: Protocol, headers: Headers, now: number = Date.now()): QuotaSignal | null {
@@ -83,7 +92,7 @@ export function extractQuotaSignal(protocol: Protocol, headers: Headers, now: nu
       ...(remainingTokens !== undefined ? { remainingTokens } : {}),
       limitRequests: parseNonNegativeInt(headers.get(ANTHROPIC_LIMIT_REQUESTS)),
       limitTokens: parseNonNegativeInt(headers.get(ANTHROPIC_LIMIT_TOKENS)),
-      resetAtMs: pickReset(headers, [ANTHROPIC_RESET_REQUESTS, ANTHROPIC_RESET_TOKENS], now),
+      resetAtMs: pickReset(headers, [ANTHROPIC_RESET_REQUESTS, ANTHROPIC_RESET_TOKENS], now, remainingRequests, remainingTokens),
       source: 'anthropic-headers',
     };
   }
@@ -96,7 +105,7 @@ export function extractQuotaSignal(protocol: Protocol, headers: Headers, now: nu
       ...(remainingTokens !== undefined ? { remainingTokens } : {}),
       limitRequests: parseNonNegativeInt(headers.get(OPENAI_LIMIT_REQUESTS)),
       limitTokens: parseNonNegativeInt(headers.get(OPENAI_LIMIT_TOKENS)),
-      resetAtMs: pickReset(headers, [OPENAI_RESET_REQUESTS, OPENAI_RESET_TOKENS], now),
+      resetAtMs: pickReset(headers, [OPENAI_RESET_REQUESTS, OPENAI_RESET_TOKENS], now, remainingRequests, remainingTokens),
       source: 'openai-headers',
     };
   }
