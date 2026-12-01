@@ -13,6 +13,8 @@
 | `AIG_STREAM_MAX_ATTEMPTS` | 不统一设置为 4，保留原生已验证的重试预算 | 免费节点不稳定，盲目减少候选可能恶化成功率 |
 | `AIG_UPSTREAM_HEADER_TIMEOUT_MS` | 不统一设置为 20 秒；检查是否有显式覆盖，再与首输出预算一起评估 | 显式短超时可能提前断开正常的 Code 预填充请求 |
 
+私有 Inference、Protocol 与 Perception 执行请求复用单次 UTF-8 编码结果和字节长度，避免额外 Blob 编码；原生 JSON 的首字段已匹配 model 时不再扫描末字段，保留歧义检查及序列化回退。真实 Worker CPU 与资源峰值收益需以部署对照确认。
+
 ## 验收与回滚
 
 1. 按 PR 当前 SHA 通过中央 CI、协议矩阵、大 JSON 与 SSE 回归；合并到 `main` 后也必须验证新 SHA。

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildGenerationRequest, GenerationCenterUnavailable, invokeGenerationNode } from '../apps/gateway/transport/generation-client-request.ts';
-import { buildInferenceRequest, InferenceCenterUnavailable, invokeInferenceNode } from '../apps/gateway/transport/inference-client-request.ts';
+import { buildInferenceRequest, buildProtocolExecutionRequest, InferenceCenterUnavailable, invokeInferenceNode } from '../apps/gateway/transport/inference-client-request.ts';
 import { buildPerceptionRequest, invokePerceptionNode, PerceptionCenterUnavailable } from '../apps/gateway/transport/perception-client-request.ts';
 import { createInternalTraceparent, parseTraceparent, traceIdForRequest } from '../packages/contracts/trace-context.ts';
 import { dispatchProviderAttempt } from '../packages/transport/provider-attempt.ts';
@@ -218,6 +218,21 @@ const perceptionRequest = buildPerceptionRequest(perceptionEnv, inference);
 assert.equal(perceptionRequest.headers.get('x-aig-perception-auth'), perceptionKey);
 assert.equal(perceptionRequest.headers.has('x-aig-inference-auth'), false);
 assert.equal(perceptionRequest.headers.has('x-aig-generation-auth'), false);
+const protocolEnv = { AIG_PROTOCOL_SERVICE: privateHttpTransport, AIG_PROTOCOL_AUTH_KEY: inferenceKey };
+const unicodeBody = JSON.stringify({ model: 'code-pro', messages: [{ content: '甲🎯乙'.repeat(100_000) }] });
+const unicodeInvocation = { ...inference, body: unicodeBody };
+const expectedBytes = new TextEncoder().encode(unicodeBody);
+for (const privateExecutionRequest of [
+  buildInferenceRequest(inferenceEnv, unicodeInvocation),
+  buildProtocolExecutionRequest(protocolEnv, unicodeInvocation),
+  buildPerceptionRequest(perceptionEnv, unicodeInvocation),
+]) {
+  assert.equal(privateExecutionRequest.headers.get('content-type'), 'application/json');
+  assert.equal(Number(privateExecutionRequest.headers.get('content-length')), expectedBytes.byteLength);
+  assert.deepEqual(new Uint8Array(await privateExecutionRequest.arrayBuffer()), expectedBytes);
+  assert.equal(privateExecutionRequest.headers.has('authorization'), false);
+}
+
 assert.equal((await invokePerceptionNode(perceptionEnv, inference)).status, 200);
 assert.equal(invocations, 3);
 assert.throws(() => buildPerceptionRequest({}, inference), PerceptionCenterUnavailable);
