@@ -2,23 +2,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
-import { pickTier1Candidate } from '../apps/gateway/scheduling/tier1-scheduler.ts';
+import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import {
   __resetTier1StateForTests,
   getTier1Account,
+  getTier1Model,
   isTier1Eligible,
   recordTier1QuotaReport,
   recordTier1QuotaSignal,
   recordTier1Ttft,
   releaseTier1Slot,
+  TIER1_FAILURE_STATES,
   tier1CountDispatchableNodes,
   tier1HasDeferredCapacity,
   tier1QuotaState,
 } from '../src/reliability/tier1-state.ts';
-import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES } from '../src/scheduler/tier1-scoring.ts';
+import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const bufferSource = readFileSync(new URL('../packages/usage-store/buffer.ts', import.meta.url), 'utf8');
 const budgetDoc = readFileSync(new URL('../docs/operations/free-tier-budget.md', import.meta.url), 'utf8');
@@ -197,6 +199,23 @@ const unmappedNode = { ...routingNodes[0], id: 'tier1-no-physical-map', models: 
 const mappedNode = { ...routingNodes[1], id: 'tier1-explicit-map' };
 const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [routingModel]: routingModel } };
 const eligibilityAt = Date.now();
+const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
+for (const node of routingNodes) {
+  assert.equal(
+    calculateTier1Score(node, routingModel, routingNodes, 1, eligibilityAt, sharedBaseline),
+    calculateTier1Score(node, routingModel, routingNodes, 1, eligibilityAt),
+  );
+}
+const halfOpenNode = { ...mappedNode, id: 'tier1-availability-half-open' };
+const halfOpenState = getTier1Model(halfOpenNode.id, routingModel);
+halfOpenState.failureState = TIER1_FAILURE_STATES.COOLDOWN;
+halfOpenState.cooldownUntil = eligibilityAt;
+halfOpenState.inFlight = 1;
+assert.equal(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt, knownRoutingModels), Infinity);
+assert.equal(pickTier1Candidate([halfOpenNode], routeRequest, new Set(), { now: eligibilityAt, knownModels: knownRoutingModels }), null);
+halfOpenState.inFlight = 0;
+assert.ok(Number.isFinite(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt, knownRoutingModels)));
+
 assert.equal(isTier1Eligible(unmappedNode, routeRequest, eligibilityAt, knownRoutingModels), false);
 assert.equal(tier1CountDispatchableNodes([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), 0);
 assert.equal(pickTier1Candidate([unmappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels }), null);
