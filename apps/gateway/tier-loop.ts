@@ -131,12 +131,13 @@ export async function runTierLoop(
       }
       const node = pick.node as RuntimeNode;
       const retryAdmission = retryAdmissionForNextAttempt(state, node);
-      if (retryAdmission !== 'allow') {
+      if (retryAdmission === 'skip_candidate') {
         if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
-        if (retryAdmission === 'skip_candidate') {
-          retryBudgetRejectedIds.add(node.id);
-          continue;
-        }
+        retryBudgetRejectedIds.add(node.id);
+        continue;
+      }
+      if (retryAdmission === 'shed_request') {
+        if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
         return null;
       }
       if (tierNumber === 1) {

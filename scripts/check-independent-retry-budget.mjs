@@ -92,7 +92,7 @@ assert.match(tierLoop, /retryAdmissionForNextAttempt\(state, node\)/);
 assert.match(tierLoop, /preferUntriedCredentials\(/);
 assert.match(tierLoop, /retryBudgetRejectedIds/);
 assert.match(tierLoop, /retryAdmission === 'skip_candidate'[\\s\\S]*retryBudgetRejectedIds\\.add\\(node\\.id\\)[\\s\\S]*continue;/, 'skip only the blocked same-credential candidate and continue searching later tiers');
-assert.match(tierLoop, /retryAdmission === 'shed_request'[\\s\\S]*return null;/, 'stop only after the independent recovery ceiling is exhausted');
+assert.match(tierLoop, /retryAdmission === 'shed_request'\)[\\s\\S]*return null;/, 'stop only after the independent recovery ceiling is exhausted');
 assert.match(tierLoop, /state\.attempts\.filter\(\(attempt\) => attempt\.dispatched === true\)/, 'skip pre-dispatch refusals');
 assert.match(tierLoop, /dispatchedAttempts\.filter\(isCredentialWideFailure\)/, 'hard-exclude only proven credential-wide failures');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
@@ -102,5 +102,4 @@ assert.match(
   'retain a bounded same-Key sibling-model fallback for model-scoped failures',
 );
 assert.match(tierLoop, /releaseTier1Slot\(node\.id, pick\.tier1ReleaseToken/);
-assert.match(tierLoop, /retryAdmissionForNextAttempt\(state, node\)/);
 console.log('Independent-Key retry budget passed: strict normal lane, bounded recovery lane, shared-credential exclusion, slot cleanup.');
