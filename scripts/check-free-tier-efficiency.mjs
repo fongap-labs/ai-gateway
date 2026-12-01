@@ -151,7 +151,10 @@ const peerReservation = makeTier1ReleaseToken(reservationNode.id, model);
 assert.equal(reservationAccount.quotaRemainingRequests, 8);
 assert.equal(reservationAccount.quotaReservedInFlight, 2);
 assert.equal(reservationAccount.quotaUnreportedInFlight, 2);
-assert.equal(recordTier1QuotaReport(reservationNode.id, { remainingRequests: 9, limitRequests: 10, resetAtMs: now + 60_000 }, now, currentReservation), true);
+assert.equal(
+  recordTier1QuotaReport(reservationNode.id, { remainingRequests: 9, limitRequests: 10, resetAtMs: now + 60_000 }, now, currentReservation),
+  true,
+);
 assert.equal(currentReservation.quotaReported, true);
 assert.equal(reservationAccount.quotaRemainingRequests, 8, 'only the peer request without a quota report remains reserved');
 assert.equal(reservationAccount.quotaUnreportedInFlight, 1);
