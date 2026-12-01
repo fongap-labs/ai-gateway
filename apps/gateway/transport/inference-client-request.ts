@@ -74,11 +74,12 @@ function buildPrivateCenterRequest(invocation: InferenceInvocation, authHeader: 
     const value = invocation.request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  headers.set('content-length', String(new Blob([invocation.body]).size));
+  const body = new TextEncoder().encode(invocation.body);
+  headers.set('content-length', String(body.byteLength));
   return new Request(`https://${destination}.internal/internal/execute`, {
     method: 'POST',
     headers,
-    body: invocation.body,
+    body,
     signal: invocation.signal ?? invocation.request.signal,
   });
 }

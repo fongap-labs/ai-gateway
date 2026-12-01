@@ -1,7 +1,7 @@
 export function patchNativeJsonTopLevel(raw: string, logicalModel: string, physicalModel: string, shouldInjectStreamUsage: boolean): string | null {
   if (logicalModel === physicalModel && !shouldInjectStreamUsage) return raw;
   const first = /^\s*\{\s*"model"\s*:/.test(raw);
-  const last = /,\s*"model"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}\s*$/.test(raw);
+  const last = !first && /,\s*"model"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}\s*$/.test(raw);
   if (!first && !last) return null;
 
   const keyAt = raw.indexOf('"model"');
