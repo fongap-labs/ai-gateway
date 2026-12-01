@@ -15,18 +15,16 @@ import { buildBudgetExhaustedResponse } from './response/errors.ts';
 import { computeTierCaps, countRemainingDispatchableAttempts, pickForTier, redistributeUnusedTierAttempts } from './scheduling/tier-policy.ts';
 import { recordTier1AffinityDecision } from './scheduling/tier1-affinity.ts';
 
-function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): boolean {
-  if (state.retryShed) return false;
+type RetryDispatchDecision = { allowed: true } | { allowed: false; budgetDenied?: { kind: string; independentKey: boolean } };
+
+function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): RetryDispatchDecision {
+  if (state.retryShed) return { allowed: false };
   const last = state.attempts.at(-1);
-  if (!last || !isSpeculativeRetryAfter(last.kind)) return true;
+  if (!last || !isSpeculativeRetryAfter(last.kind)) return { allowed: true };
   const lastNode = typeof last.node_id === 'string' ? state.nodes?.find((node) => node.id === last.node_id) : undefined;
   const independentKey = isIndependentKeyRecovery(lastNode, candidate);
-  if (!state.retrySlot || state.retrySlot.tryAcquire(independentKey)) return true;
-  state.retryShed = true;
-  state.logger.info(
-    `retry-budget shed request=${state.requestId} after=${String(last.kind)} attempts=${state.logicalAttempts} independent_key=${independentKey}`,
-  );
-  return false;
+  if (!state.retrySlot || state.retrySlot.tryAcquire(independentKey)) return { allowed: true };
+  return { allowed: false, budgetDenied: { kind: String(last.kind), independentKey } };
 }
 
 export async function runTierLoop(
@@ -65,6 +63,7 @@ export async function runTierLoop(
   const tierCaps =
     overrideTierCaps ??
     computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+  let retryBudgetDenial: { kind: string; independentKey: boolean; tierNumber: number } | null = null;
   for (const tierNumber of TIER_ORDER) {
     const cap = tierCaps[tierNumber] ?? 0;
     let usedInTier = 0;
@@ -122,10 +121,16 @@ export async function runTierLoop(
         continue;
       }
       const node = pick.node as RuntimeNode;
-      if (!mayDispatchNextAttempt(state, node)) {
+      const retryDecision = mayDispatchNextAttempt(state, node);
+      if (!retryDecision.allowed) {
         if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
+        if (retryDecision.budgetDenied) {
+          retryBudgetDenial = { ...retryDecision.budgetDenied, tierNumber };
+          break;
+        }
         return null;
       }
+      retryBudgetDenial = null;
       if (tierNumber === 1) {
         recordTier1AffinityDecision({
           affinityHit: pick.tier1AffinityHit,
@@ -186,6 +191,13 @@ export async function runTierLoop(
     if (!overrideTierCaps && usedInTier < cap) {
       redistributeUnusedTierAttempts(tierCaps, tierNumber, cap - usedInTier, policy);
     }
+  }
+  if (retryBudgetDenial) {
+    state.retryShed = true;
+    state.logger.info(
+      `retry-budget shed request=${state.requestId} after=${retryBudgetDenial.kind} attempts=${state.logicalAttempts}` +
+        ` tier=${retryBudgetDenial.tierNumber} independent_key=${retryBudgetDenial.independentKey}`,
+    );
   }
   return null;
 }
