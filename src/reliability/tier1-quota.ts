@@ -18,12 +18,13 @@ export function normalizeQuotaWindow(account: Tier1AccountRuntime, now: number):
 }
 
 export function settleTier1Quota(accountId: string, token: Tier1ReleaseToken | null | undefined, consumedTokens: number = 0): void {
-  if (!token || token.accountId !== accountId || token.settled) return;
+  if (!token || token.accountId !== accountId || token.settled || token.released) return;
   token.settled = true;
   const account = accounts.get(accountId);
   if (!account) return;
   if (token.quotaReserved > 0 && account.quotaReservedInFlight > 0) {
     account.quotaReservedInFlight--;
+    if (!token.quotaReported) account.quotaUnreportedInFlight = Math.max(0, account.quotaUnreportedInFlight - 1);
   }
   if (account.quotaRemainingTokens !== null && Number.isFinite(consumedTokens) && consumedTokens > 0) {
     account.quotaRemainingTokens = Math.max(0, account.quotaRemainingTokens - Math.trunc(consumedTokens));
@@ -61,13 +62,25 @@ export function recordTier1QuotaReport(
     source?: string;
   } | null,
   now: number = Date.now(),
+  currentReservation?: Tier1ReleaseToken | null,
 ): boolean {
   if (!signal) return false;
   const account = getTier1Account(accountId);
   normalizeQuotaWindow(account, now);
   if (typeof signal.remainingRequests === 'number' && Number.isFinite(signal.remainingRequests) && signal.remainingRequests >= 0) {
     const reported = Math.trunc(signal.remainingRequests);
-    account.quotaRemainingRequests = Math.max(0, reported - account.quotaReservedInFlight);
+    if (
+      currentReservation?.accountId === accountId &&
+      !currentReservation.released &&
+      !currentReservation.settled &&
+      !currentReservation.quotaReported &&
+      currentReservation.quotaReserved > 0 &&
+      account.quotaUnreportedInFlight > 0
+    ) {
+      currentReservation.quotaReported = true;
+      account.quotaUnreportedInFlight--;
+    }
+    account.quotaRemainingRequests = Math.max(0, reported - account.quotaUnreportedInFlight);
   }
   if (typeof signal.remainingTokens === 'number' && Number.isFinite(signal.remainingTokens) && signal.remainingTokens >= 0) {
     account.quotaRemainingTokens = Math.max(0, Math.trunc(signal.remainingTokens));

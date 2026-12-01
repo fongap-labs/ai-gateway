@@ -236,12 +236,17 @@ export async function dispatchInferenceAttempt(
   const execution = parseExecutionResponse(upstream);
   if (c.hedgeAbort?.signal.aborted) {
     detach();
-    return hedgeLoserOutcome(c, node, 'center_headers');
+    const outcome = hedgeLoserOutcome(c, node, 'center_headers');
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    return outcome;
   }
   if (request.signal.aborted) {
     detach();
     if (execution.result === EXECUTION_WIRE_RESULT.DISPATCHED) recordUndeliveredUpstreamAttempt(c, node);
     recordOutcome(state, node, classifyClientAbort(), c, { latencyMs: c.headersMs });
+    if (execution.result === EXECUTION_WIRE_RESULT.DISPATCHED && node.tier === 'tier-1') {
+      recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    }
     return { response: gatewayError(request, env, route, 499, 'Client closed the request.', c.requestId) };
   }
   if (execution.result === EXECUTION_WIRE_RESULT.ATTEMPTED) {
@@ -318,17 +323,15 @@ export async function dispatchInferenceAttempt(
       !upstream.headers.get('content-type')?.toLowerCase().includes(INFERENCE_FRAMED_STREAM_CONTENT_TYPE))
   ) {
     detach();
-    return stopForDispatchedCenterContract(c, 'gateway_inference_stream_format_invalid', center);
+    const outcome = stopForDispatchedCenterContract(c, 'gateway_inference_stream_format_invalid', center);
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    return outcome;
   }
-  if (node.tier === 'tier-1') {
-    const signal = quotaFromCenter(upstream.headers);
-    if (signal) recordTier1QuotaReport(node.id, signal);
-  }
-
   if (returnTranslatedObject && execution.code === EXECUTION_ERROR_CODE.CENTER_CONVERSION_BUDGET_EXCEEDED && upstream.status === 502) {
     detach();
     recordUndeliveredUpstreamAttempt(c, node);
     recordOutcome(state, node, classifyConversionBudget(), c, { latencyMs: c.headersMs, status: upstream.status });
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
     return {
       response: gatewayError(
         request,
@@ -349,6 +352,7 @@ export async function dispatchInferenceAttempt(
     const classified = classifyUpstreamStatus(upstream.status, upstream.headers, env, undefined, errorText);
     recordUndeliveredUpstreamAttempt(c, node, reportedUsageFromJsonText(errorText));
     recordOutcome(state, node, classified, c, { latencyMs: c.headersMs, status: upstream.status, diagnostic: errorText });
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
     if (classified.action === 'stop') {
       return {
         response: buildClientErrorResponse(request, env, route, c.requestId, requestedModel, upstream.status, errorText, state, c.exposeUpstreamInfo),
@@ -363,9 +367,14 @@ export async function dispatchInferenceAttempt(
       !upstream.headers.get('content-type')?.toLowerCase().includes('application/json'))
   ) {
     detach();
-    return stopForDispatchedCenterContract(c, 'gateway_inference_object_format_invalid', center);
+    const outcome = stopForDispatchedCenterContract(c, 'gateway_inference_object_format_invalid', center);
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    return outcome;
   }
 
+  if (node.tier === 'tier-1') {
+    recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers), Date.now(), c.tier1ReleaseToken);
+  }
   const physicalModel = node.models[effectiveModel] || effectiveModel;
   const successNode = effectiveModel === requestedModel ? node : { ...node, models: { ...node.models, [requestedModel]: physicalModel } };
   const successContext = successNode === node ? c : { ...c, node: successNode };

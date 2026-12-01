@@ -8,13 +8,16 @@ import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/cl
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import {
   __resetTier1StateForTests,
+  claimTier1Slot,
   getTier1Account,
   getTier1Model,
+  makeTier1ReleaseToken,
   isTier1Eligible,
   recordTier1QuotaReport,
   recordTier1QuotaSignal,
   recordTier1Ttft,
   releaseTier1Slot,
+  settleTier1Quota,
   TIER1_FAILURE_STATES,
   tier1CountDispatchableNodes,
   tier1HasDeferredCapacity,
@@ -129,6 +132,114 @@ assert.equal(calculateTier1Score(nodes[0], model, nodes), healthyFreeScore);
 assert.equal(recordTier1QuotaReport('baseline', { remainingRequests: 1, limitRequests: 100, resetAtMs: now + 60_000 }, now), true);
 assert.equal(tier1QuotaState('baseline', now), 'near_limit');
 assert.equal(calculateTier1Score(nodes[0], model, nodes), healthyFreeScore);
+
+__resetTier1StateForTests();
+const reservationNode = {
+  id: 'quota-reservation-current-request',
+  tier: 'tier-1',
+  provider: 'test-provider',
+  protocol: 'openai',
+  surfaces: ['chat_completions'],
+  models: { [model]: 'upstream' },
+};
+const reservationAccount = getTier1Account(reservationNode.id);
+reservationAccount.quotaRemainingRequests = 10;
+assert.equal(claimTier1Slot(reservationNode, now, model), true);
+const currentReservation = makeTier1ReleaseToken(reservationNode.id, model);
+assert.equal(claimTier1Slot(reservationNode, now, model), true);
+const peerReservation = makeTier1ReleaseToken(reservationNode.id, model);
+assert.equal(reservationAccount.quotaRemainingRequests, 8);
+assert.equal(reservationAccount.quotaReservedInFlight, 2);
+assert.equal(reservationAccount.quotaUnreportedInFlight, 2);
+assert.equal(
+  recordTier1QuotaReport(
+    reservationNode.id,
+    { remainingRequests: 9, limitRequests: 10, resetAtMs: now + 60_000 },
+    now,
+    currentReservation,
+  ),
+  true,
+);
+assert.equal(currentReservation.quotaReported, true);
+assert.equal(reservationAccount.quotaRemainingRequests, 8, 'only the peer request without a quota report remains reserved');
+assert.equal(reservationAccount.quotaUnreportedInFlight, 1);
+releaseTier1Slot(reservationNode.id, currentReservation);
+assert.equal(reservationAccount.quotaRemainingRequests, 8, 'a reported request is not refunded when a stream is interrupted or cancelled');
+assert.equal(reservationAccount.quotaReservedInFlight, 1);
+assert.equal(reservationAccount.quotaUnreportedInFlight, 1);
+recordTier1QuotaReport(
+  reservationNode.id,
+  { remainingRequests: 8, limitRequests: 10, resetAtMs: now + 60_000 },
+  now,
+  peerReservation,
+);
+assert.equal(reservationAccount.quotaRemainingRequests, 8, 'a later peer report must not subtract already reported requests again');
+assert.equal(reservationAccount.quotaUnreportedInFlight, 0);
+settleTier1Quota(reservationNode.id, peerReservation, 0);
+releaseTier1Slot(reservationNode.id, peerReservation);
+assert.equal(reservationAccount.quotaRemainingRequests, 8);
+assert.equal(reservationAccount.quotaReservedInFlight, 0);
+
+__resetTier1StateForTests();
+const neutralReservationNode = { ...reservationNode, id: 'quota-reservation-neutral-release' };
+const neutralReservationAccount = getTier1Account(neutralReservationNode.id);
+neutralReservationAccount.quotaRemainingRequests = 10;
+assert.equal(claimTier1Slot(neutralReservationNode, now, model), true);
+const neutralCurrentReservation = makeTier1ReleaseToken(neutralReservationNode.id, model);
+assert.equal(claimTier1Slot(neutralReservationNode, now, model), true);
+const neutralPeerReservation = makeTier1ReleaseToken(neutralReservationNode.id, model);
+releaseTier1Slot(neutralReservationNode.id, neutralCurrentReservation);
+settleTier1Quota(neutralReservationNode.id, neutralCurrentReservation, 0);
+assert.equal(neutralReservationAccount.quotaReservedInFlight, 1, 'a released lease cannot settle or consume a peer reservation');
+assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
+assert.equal(neutralReservationAccount.quotaRemainingRequests, 9);
+assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
+recordTier1QuotaReport(
+  neutralReservationNode.id,
+  { remainingRequests: 10, limitRequests: 10, resetAtMs: now + 60_000 },
+  now,
+);
+assert.equal(neutralReservationAccount.quotaRemainingRequests, 9, 'neutral release removes its reservation before a fresh report');
+releaseTier1Slot(neutralReservationNode.id, neutralPeerReservation);
+assert.equal(neutralReservationAccount.quotaRemainingRequests, 10);
+assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 0);
+
+__resetTier1StateForTests();
+const settledReservationNode = { ...reservationNode, id: 'quota-reservation-settled-without-report' };
+const settledReservationAccount = getTier1Account(settledReservationNode.id);
+settledReservationAccount.quotaRemainingRequests = 10;
+assert.equal(claimTier1Slot(settledReservationNode, now, model), true);
+const settledReservation = makeTier1ReleaseToken(settledReservationNode.id, model);
+settleTier1Quota(settledReservationNode.id, settledReservation, 0);
+assert.equal(settledReservationAccount.quotaUnreportedInFlight, 0);
+assert.equal(settledReservationAccount.quotaRemainingRequests, 9);
+releaseTier1Slot(settledReservationNode.id, settledReservation);
+assert.equal(settledReservationAccount.quotaRemainingRequests, 9, 'settled reservations are not refunded');
+const inferenceDispatchSource = readFileSync(new URL('../apps/gateway/attempt/inference-dispatch.ts', import.meta.url), 'utf8');
+const generationDispatchSource = readFileSync(new URL('../apps/gateway/attempt/generation-dispatch.ts', import.meta.url), 'utf8');
+const currentReservationReport = /recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\), Date\.now\(\), c\.tier1ReleaseToken\)/;
+assert.match(inferenceDispatchSource, currentReservationReport, 'streaming inference success must exclude its current in-flight reservation');
+assert.match(generationDispatchSource, currentReservationReport, 'generation success must exclude its current in-flight reservation');
+assert.match(
+  inferenceDispatchSource,
+  /recordOutcome\(state, node, classified,[\s\S]{0,400}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  'inference failures must reconcile after settle or release',
+);
+assert.match(
+  generationDispatchSource,
+  /recordOutcome\(state, node, classification,[\s\S]{0,400}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  'generation failures must reconcile after settle or release',
+);
+assert.match(
+  inferenceDispatchSource,
+  /hedgeLoserOutcome\(c, node, 'center_headers'\)[\s\S]{0,240}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  'hedge loser responses must reconcile after their reservation is released',
+);
+assert.match(
+  inferenceDispatchSource,
+  /classifyClientAbort\(\), c,[\s\S]{0,320}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  'client abort after upstream dispatch must reconcile the provider report',
+);
 assert.equal(recordTier1QuotaSignal('baseline', { remainingRatio: 0, resetAtMs: now + 60_000 }, now), true);
 assert.equal(tier1QuotaState('baseline', now), 'exhausted_until');
 assert.ok(firstScore > 1_000, 'observed slow node should have a bounded TTFT penalty');
