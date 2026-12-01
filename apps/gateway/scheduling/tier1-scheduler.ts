@@ -72,7 +72,6 @@ export function pickTier1Candidate(
     const scoreA = scoreFor(a);
     const scoreB = scoreFor(b);
     const p2cWinner = scoreA <= scoreB ? a : b;
-    const p2cWinnerScore = Math.min(scoreA, scoreB);
 
     if (affinityNode && affinityNode.id !== p2cWinner.id) {
       const affinityQualityScore = scoreFor(affinityNode, false);
