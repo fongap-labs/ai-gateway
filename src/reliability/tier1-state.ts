@@ -130,7 +130,7 @@ export function claimTier1Slot(
   if (modelId && upstreamModelCooldownRemainingMs(account, node, modelId, now) > 0) return false;
   if (model && rateLimitProbeBlocked(model, model.inFlight, now)) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
-  if (maxInFlight !== null && account.inFlight >= maxInFlight) return false;
+  if (maxInFlight !== null && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
   if (account.quotaRemainingRequests !== null && account.quotaRemainingRequests <= 0) return false;
   account.inFlight++;
   if (modelId) getTier1Model(node.id, modelId).inFlight++;
