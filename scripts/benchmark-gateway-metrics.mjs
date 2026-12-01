@@ -66,7 +66,9 @@ export function summarizeSuccessfulUsage(results, elapsedSeconds) {
     successful_tokens_per_second: hasCompleteTotalUsage ? reportedTokensPerSecond : null,
     reported_successful_tokens_per_second: reportedTokensPerSecond,
     successful_tokens_per_physical_dispatch:
-      hasCompleteTotalUsage && hasCompleteDispatchCoverage && totalReportedDispatches > 0 ? round2(totalTokens / totalReportedDispatches) : null,
+      hasCompleteTotalUsage && hasCompleteDispatchCoverage && totalReportedDispatches > 0
+        ? round2(totalTokens / totalReportedDispatches)
+        : null,
     dispatch_coverage: results.length > 0 ? round2(reportedDispatches.length / results.length) : null,
     paired_dispatch_responses: paired.length,
     paired_successful_tokens_per_dispatch:
