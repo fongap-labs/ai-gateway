@@ -11,8 +11,8 @@ import {
   claimTier1Slot,
   getTier1Account,
   getTier1Model,
-  makeTier1ReleaseToken,
   isTier1Eligible,
+  makeTier1ReleaseToken,
   recordTier1QuotaReport,
   recordTier1QuotaSignal,
   recordTier1Ttft,
@@ -151,15 +151,7 @@ const peerReservation = makeTier1ReleaseToken(reservationNode.id, model);
 assert.equal(reservationAccount.quotaRemainingRequests, 8);
 assert.equal(reservationAccount.quotaReservedInFlight, 2);
 assert.equal(reservationAccount.quotaUnreportedInFlight, 2);
-assert.equal(
-  recordTier1QuotaReport(
-    reservationNode.id,
-    { remainingRequests: 9, limitRequests: 10, resetAtMs: now + 60_000 },
-    now,
-    currentReservation,
-  ),
-  true,
-);
+assert.equal(recordTier1QuotaReport(reservationNode.id, { remainingRequests: 9, limitRequests: 10, resetAtMs: now + 60_000 }, now, currentReservation), true);
 assert.equal(currentReservation.quotaReported, true);
 assert.equal(reservationAccount.quotaRemainingRequests, 8, 'only the peer request without a quota report remains reserved');
 assert.equal(reservationAccount.quotaUnreportedInFlight, 1);
@@ -167,12 +159,7 @@ releaseTier1Slot(reservationNode.id, currentReservation);
 assert.equal(reservationAccount.quotaRemainingRequests, 8, 'a reported request is not refunded when a stream is interrupted or cancelled');
 assert.equal(reservationAccount.quotaReservedInFlight, 1);
 assert.equal(reservationAccount.quotaUnreportedInFlight, 1);
-recordTier1QuotaReport(
-  reservationNode.id,
-  { remainingRequests: 8, limitRequests: 10, resetAtMs: now + 60_000 },
-  now,
-  peerReservation,
-);
+recordTier1QuotaReport(reservationNode.id, { remainingRequests: 8, limitRequests: 10, resetAtMs: now + 60_000 }, now, peerReservation);
 assert.equal(reservationAccount.quotaRemainingRequests, 8, 'a later peer report must not subtract already reported requests again');
 assert.equal(reservationAccount.quotaUnreportedInFlight, 0);
 settleTier1Quota(reservationNode.id, peerReservation, 0);
@@ -194,11 +181,7 @@ assert.equal(neutralReservationAccount.quotaReservedInFlight, 1, 'a released lea
 assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 9);
 assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
-recordTier1QuotaReport(
-  neutralReservationNode.id,
-  { remainingRequests: 10, limitRequests: 10, resetAtMs: now + 60_000 },
-  now,
-);
+recordTier1QuotaReport(neutralReservationNode.id, { remainingRequests: 10, limitRequests: 10, resetAtMs: now + 60_000 }, now);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 9, 'neutral release removes its reservation before a fresh report');
 releaseTier1Slot(neutralReservationNode.id, neutralPeerReservation);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 10);
