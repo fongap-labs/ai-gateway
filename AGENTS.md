@@ -1,27 +1,30 @@
-# AGENTS
+# 智能体指南
 
-## Common rules
+## 通用规则
 
-- Inspect the requested branch, source SHA, relevant code and existing contracts before editing. Do not read unrelated trees or expand the task.
-- Reuse existing implementations; fix the root cause. Delete obsolete code. No speculative features, duplicate abstractions, unnecessary dependencies, fallback stacking or new workflows.
-- Own boolean variables and parameters must use is/has/can/should: `enabled` -> `isEnabled`, `retry` -> `shouldRetry`; Python/Rust: `is_enabled`. Preserve external protocol names.
-- Use precise language-native identifiers. Governed file names: `helper.ts` -> `validate-token-format.ts`. Own external configuration: `AW_TOKEN` -> `AW_STATUS_TOKEN`. Use three semantic segments; preserve standard platform names.
-- Comments: add or retain only if omission would cause a concrete foreseeable error. Delete optional explanations, code narration, decorative separators and commented-out code. Preserve required legal notices, machine directives and external contracts.
-- Tests: verify necessary observable behavior, security and regressions. Extend existing coverage before adding tests. Delete redundant or retired tests; never weaken useful coverage. Externalizable tests belong in the central test packs; local tests require an existing approved exception.
-- Update existing authoritative documentation; no duplicate guides, task summaries or speculative plans.
-- Commit and PR titles: only feat/fix/chore, in English (e.g. `fix(auth): reject invalid token`). Every commit requires a blank line and a substantive Chinese body explaining why and what changed. No AI attribution.
-- Update only the Unreleased section of CHANGELOG.md with matching Chinese entries (feat=addition, fix=correction, chore=maintenance); do not rewrite released history.
-- Verify live branch existence before edits. When main and enabled dev coexist, all changes start from dev and target dev by PR; main accepts only maintainer-authorized dev-to-main PR transfers. Never create a parallel main fix. With main only, target main by PR. If branch facts are uncertain or dev is unavailable/disabled despite existing, stop; never fall back. No direct protected-branch writes or unauthorized transfers or history rewrites.
-- No secrets in code, logs or untrusted execution. No bypass of security, CI, merge or release gates. Never change tests merely to obtain green status.
-- Run the applicable central preflight before submission; fix introduced failures. Verify the final diff and actual outcomes. Report unverified checks and blockers; never claim success without fresh evidence.
+- 修改前只检查任务所需的分支、源码 SHA、相关代码和现有合同。不要读取无关目录或扩大任务范围。
+- 复用现有实现并修复根因。删除过时代码。不要增加推测性功能、重复抽象、不必要依赖、层叠回退或新工作流。
+- 自有布尔变量和参数使用 `is`、`has`、`can`、`should` 等前缀，例如 `enabled` 改为 `isEnabled`、`retry` 改为 `shouldRetry`，Python 和 Rust 使用 `is_enabled`。外部协议字段保持原样。
+- 受治理的文件名、目录名、模块名和标识符使用规范英文。保留平台的标准名称。
+- 源码注释、日志、异常、错误信息、测试名称和测试描述使用英文。只有遗漏会造成明确且可预见的错误时才保留注释；删除可选解释、代码旁白、装饰性分隔符和注释掉的代码。保留必要的法律声明、机器指令和外部合同。
+- 维护文档、知识说明、治理规则、Agent 指令和任务说明使用简体中文。技术名词、产品名、代码标识符和固定接口名称保留英文，不重复翻译。
+- 用户界面只支持 `zh-CN` 和 `en-US`。可见文案存放在统一的本地化资源中；组件不得硬编码文案。保留现有语言选择机制；没有选择机制时先采用最小实现。不得增加其他语言的资源或回退路径。
+- 测试验证必要的可观察行为、安全边界和回归。优先扩展现有覆盖，再考虑新增测试；删除重复或已退役的测试，不削弱有效覆盖。可跨仓库复用的测试放入中央测试包，本地测试须符合现有例外规则。
+- 更新唯一权威文档，不创建重复指南、任务摘要或推测性计划。
+- 除经中央审计确认的分支写入事故外，不自动创建 Issue。可修复的故障应修复现有 PR 或提交修复 PR；否则在现有记录中说明阻塞。只有维护者明确要求时才新建 Issue，并先检查是否已有相同原因的开放或关闭记录。
+- Commit 和 PR 标题只能使用 `feat`、`fix`、`chore`，并使用英文，例如 `fix(auth): reject invalid token`。每个 commit 正文前要有空行，并用中文说明修改原因和内容。不得添加 AI 署名。
+- 在 `CHANGELOG.md` 的 `[Unreleased]` 下新增匹配的中文条目（`feat` 对应新增，`fix` 对应修复，`chore` 对应维护）；`chore(release)` 仅迁移已经记录的条目。不得改写已发布历史。
+- 修改前核验目标分支存在且已启用。具体开发基线和 PR 目标遵循下方“分支规则”；不得自行推断或回退到其他分支。
+- 不得直接写入受保护分支，不得未经授权转入分支、改写历史、削弱安全或 CI 门禁，也不得在代码、日志或不可信执行中泄露密钥。不得为了让检查通过而修改测试。
+- 提交前运行适用的中央预检，修复由本次变更引入的失败。检查最终差异和实际结果。未验证的检查与阻塞必须如实报告，不得宣称成功。
 
-## Branch rules
+## 分支规则
 
-- Dev is disabled; use main PRs only when dev is absent. If dev exists, stop for maintainer resolution; do not initialize, target, publish or deploy from dev.
+- `dev` 已停用。仅当 `dev` 不存在时才能以 `main` 为 PR 目标；若发现 `dev`，停止并交由维护者确认。不得初始化、向 `dev` 提交、从 `dev` 发布或部署。
 
-## Repository rules
+## 仓库规则
 
-- Read docs/README.md and the relevant product-policy, routing, reliability, protocol, quality and dependency contracts before changing behavior.
-- Use upstream native model IDs, never logical aliases on upstream requests. Keep fallback inside the gateway; isolate failed keys and do not reenter exhausted pools.
-- Preserve streaming, scheduler, cooldown and token-accounting contracts. Do not fabricate successful completion or expose internal retry details to clients.
-- Maintain one current runtime/configuration contract; do not revive retired compatibility shims.
+- 修改前阅读 `docs/README.md` 及相关的产品策略、路由、可靠性、协议、质量和依赖合同。
+- 上游请求使用原生模型 ID，不使用逻辑别名。回退仅在网关内处理；隔离失败的 Key，且不得将其重新放回已耗尽的候选池。
+- 保留流式响应、调度器、冷却和 Token 计量合同。不得伪造成功完成状态，或向客户端暴露内部重试细节。
+- 只维护一份当前运行与配置合同；不得恢复已退役的兼容垫片。

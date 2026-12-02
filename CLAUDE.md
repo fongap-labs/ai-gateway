@@ -1,3 +1,3 @@
-# Claude instructions
+# Claude 指令
 
-Read and follow [AGENTS.md](AGENTS.md) for the repository instructions.
+请阅读并遵循 [AGENTS.md](AGENTS.md) 中的仓库规则。

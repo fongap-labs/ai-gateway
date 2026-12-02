@@ -109,7 +109,7 @@ Prompt 模拟
 
 当前的运行时回退路径不会将逐节点的结构化输出能力证据传入转换包装器，因此未知目标默认保持在保守的 Prompt 策略上。Native 与 Tool 策略是能力原语，并不意味着每个已配置的 provider 都会自动使用它们。
 
-## OpenAI Chat → Anthropic Messages
+## `OpenAI Chat` 到 `Anthropic Messages` 的协议转换
 
 转换器支持网关 Chat 回退所需的可移植子集，包括普通消息、函数工具/调用/结果、转换器支持范围内的图片 URL 映射、停止控制以及常见的生成参数。
 
@@ -117,7 +117,7 @@ Anthropic 要求提供 `max_tokens`；当 OpenAI Chat 回退请求省略该字�
 
 OpenAI 的 system/developer 语义可能需要映射或模拟，因为 Anthropic 使用顶层 system 表示。不受支持的请求语义会使转换失败，而不会被悄悄地凭空构造。
 
-## Anthropic Messages → OpenAI Chat
+## `Anthropic Messages` 到 `OpenAI Chat` 的协议转换
 
 可移植的函数工具以及工具调用/结果历史，在可表示的情况下会被映射。通用 Chat 无法安全表示的 Anthropic 专有控制项或历史内容，可能会被丢弃或模拟，并通过保真度诊断体现出来。
 
