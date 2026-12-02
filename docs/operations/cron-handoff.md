@@ -40,7 +40,9 @@ Cron API 配置读回成功不代表调度已全球传播。必须设置观察�
 
 受保护的操作者环境需具有 CLOUDFLARE_ACCOUNT_ID 与 CLOUDFLARE_API_TOKEN（Workers 脚本读取权限）。执行：
 
-    node scripts/operations-cron-control.mjs inspect
+```sh
+node scripts/operations-cron-control.mjs inspect
+```
 
 工具使用 Cloudflare Workers Cron Schedules GET 接口，只返回状态：
 
@@ -60,7 +62,9 @@ Cron API 配置读回成功不代表调度已全球传播。必须设置观察�
 
 然后执行：
 
-    node scripts/operations-cron-control.mjs activate --plan /private/activate-topology.json
+```sh
+node scripts/operations-cron-control.mjs activate --plan /private/activate-topology.json
+```
 
 工具会先验证五 Worker 离线拓扑的 stage=activate 和同源 SHA，再次 GET Gateway 与 Operations 的实际 Cron，只在 Gateway 已无 Cron、Operations 也未激活时对 Operations 发出受限 PUT，最后再次读取两端。失败时尝试把 Operations Cron 恢复为空，并明确要求人工复核；不暗示 Cloudflare 两 Worker 配置更新具有原子性。
 
@@ -68,7 +72,9 @@ Cron API 配置读回成功不代表调度已全球传播。必须设置观察�
 
 在批准回滚时，配置 AIG_OPERATIONS_CRON_APPROVED=deactivate，使用 stage=detach 的离线拓扑：
 
-    node scripts/operations-cron-control.mjs deactivate --plan /private/detach-topology.json
+```sh
+node scripts/operations-cron-control.mjs deactivate --plan /private/detach-topology.json
+```
 
 工具只删除 Operations 的已知维护 Cron；即使发生两个 Worker 同时持有该 Cron 的事故，也可紧急清除 Operations 所有权。先用只读检查确认 Operations Cron 已关闭，再进行 Gateway 的受控回滚或旧 Cron 恢复。不要反向操作，以免制造双 Cron。
 

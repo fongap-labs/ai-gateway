@@ -4,9 +4,9 @@
 
 **基于 Cloudflare Workers 的自托管 AI API 网关，将多个模型提供方、密钥和额度汇聚为统一的 OpenAI / Anthropic 兼容入口。**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/fongap-labs/ai-gateway/ci.yml?branch=main&label=CI&style=flat-square&labelColor=1D3F45)](https://github.com/fongap-labs/ai-gateway/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/fongap-labs/ai-gateway?label=License&style=flat-square&labelColor=1D3F45&color=0f5d53)](LICENSE)
-![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-0f5d53?style=flat-square&logo=cloudflare&logoColor=ffffff&labelColor=1D3F45)
+[![CI 状态](https://img.shields.io/github/actions/workflow/status/fongap-labs/ai-gateway/ci.yml?branch=main&label=CI&style=flat-square&labelColor=1D3F45)](https://github.com/fongap-labs/ai-gateway/actions/workflows/ci.yml)
+[![许可证](https://img.shields.io/github/license/fongap-labs/ai-gateway?label=许可证&style=flat-square&labelColor=1D3F45&color=0f5d53)](LICENSE)
+![Cloudflare Workers 运行平台](https://img.shields.io/badge/Cloudflare-Workers-0f5d53?style=flat-square&logo=cloudflare&logoColor=ffffff&labelColor=1D3F45)
 
 [快速开始](#快速开始) · [配置说明](docs/operations/configuration.md) · [部署文档](docs/operations/deployment.md) · [安全策略](SECURITY.md)
 

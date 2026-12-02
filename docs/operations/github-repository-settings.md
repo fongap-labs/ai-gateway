@@ -10,7 +10,9 @@
 
 以下英文描述与 `package.json` 的 `description` 保持一致；它是 GitHub About 中的元数据值，因此保留英文原文：
 
-> AI API gateway on Cloudflare Workers that turns fragmented, failure-prone providers and keys into one stable OpenAI/Anthropic-compatible endpoint — maximizing low-cost capacity through smart routing and tiered failover.
+```text
+AI API gateway on Cloudflare Workers that turns fragmented, failure-prone providers and keys into one stable OpenAI/Anthropic-compatible endpoint — maximizing low-cost capacity through smart routing and tiered failover.
+```
 
 **Topics（主题标签）**
 
