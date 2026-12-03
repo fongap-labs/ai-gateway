@@ -115,6 +115,7 @@ function firstRoundPlan(
   template: readonly string[],
   mode: 'one_way' | 'recheck',
   configuredCaps?: readonly number[],
+  defaultAttemptCap?: number,
 ): ModelFallbackPass[] {
   const visibleCount = Math.min(round.length, maxAttempts);
   let remaining = Math.max(0, maxAttempts - visibleCount);
@@ -124,9 +125,10 @@ function firstRoundPlan(
   for (const model of round) {
     if (index >= visibleCount) break;
     let attemptCap = 1;
-    const rank = template.findIndex((name) => keyOf(name) === keyOf(model));
+    const rank = remaining > 0 ? template.findIndex((name) => keyOf(name) === keyOf(model)) : -1;
     if (remaining > 0 && rank >= 0) {
-      const desired = configuredCaps?.[rank] ?? (mode === 'recheck' ? Math.max(1, template.length - rank) : rank === 0 ? sourcePreference : 1);
+      const desired =
+        configuredCaps?.[rank] ?? defaultAttemptCap ?? (mode === 'recheck' ? Math.max(1, template.length - rank) : rank === 0 ? sourcePreference : 1);
       const extra = Math.min(remaining, Math.max(0, desired - attemptCap));
       attemptCap += extra;
       remaining -= extra;
@@ -154,12 +156,17 @@ export function buildModelFallbackPlan(
     attemptBudget,
     [requestedModel, ...targets],
     isInferred ? 'one_way' : mode,
-    isInferred ? Array(rounds[0]?.length ?? 1).fill(fairCap) : configuredAttemptCaps(requestedEntry),
+    isInferred ? undefined : configuredAttemptCaps(requestedEntry),
+    isInferred ? fairCap : undefined,
   );
-  const allowed = new Set(first.map(({ model }) => keyOf(model)));
+  const allowed = new Set<string>();
+  for (const pass of first) allowed.add(keyOf(pass.model));
   const result: ModelFallbackPass[][] = [first];
   if (attemptBudget <= 1) return result;
-  const second = (rounds[1] ?? []).filter((model) => allowed.has(keyOf(model))).map((model) => ({ model, attemptCap: 1 }));
+  const second: ModelFallbackPass[] = [];
+  for (const model of rounds[1] ?? []) {
+    if (allowed.has(keyOf(model))) second.push({ model, attemptCap: 1 });
+  }
   if (second.length) result.push(second);
   return result;
 }

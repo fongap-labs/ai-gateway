@@ -206,6 +206,15 @@ assert.deepEqual(
   [2, 1, 3],
   'configured caps override default order preferences without expanding request budget',
 );
+assert.deepEqual(
+  buildModelFallbackPlan('start', new Set(Object.keys(sameGraph)), 6, sameGraph)[1],
+  [
+    { model: 'start', attemptCap: 1 },
+    { model: 'leaf-a', attemptCap: 1 },
+    { model: 'leaf-b', attemptCap: 1 },
+  ],
+  'recheck candidates retain their order and one-attempt caps',
+);
 const parsedModelEnv = {
   AIG_MODELS_CONFIG: JSON.stringify({
     start: { fallback: ['leaf-a', 'leaf-b'], fallback_mode: 'recheck', fallback_attempt_caps: [2, 1, 3] },
