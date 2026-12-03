@@ -280,11 +280,15 @@ async function runAdmittedRequest(
       if (cached) return cached;
     }
     const descriptor = { ...reqDescriptor, model };
-    const scopedTiers = excludedNodeIds?.size
-      ? (Object.fromEntries(
-          TIER_ORDER.map((tierNumber) => [tierNumber, tiers[tierNumber].filter((node) => !excludedNodeIds.has(node.id))]),
-        ) as TierMap<RuntimeNode[]>)
-      : tiers;
+    let scopedTiers = tiers;
+    if (excludedNodeIds?.size) {
+      scopedTiers = { 1: [], 2: [] };
+      for (const tierNumber of TIER_ORDER) {
+        for (const node of tiers[tierNumber]) {
+          if (!excludedNodeIds.has(node.id)) scopedTiers[tierNumber].push(node);
+        }
+      }
+    }
     const result = evaluateRouteFeasibility({
       route,
       requestedModel: model,
@@ -296,14 +300,13 @@ async function runAdmittedRequest(
     return result;
   };
 
-  const futureAttemptReserveFor = (futurePasses: ReadonlyArray<{ model: string; attemptCap: number | null }>, passAttemptCeiling: number): number => {
+  const futureAttemptReserveFor = (futurePasses: Iterable<ModelFallbackPass>, passAttemptCeiling: number): number => {
     if (!hasFamilyFallback) return 0;
     let slotsLeft = Math.max(0, requestPolicy.maxAttempts - passAttemptCeiling);
     if (slotsLeft === 0) return 0;
     let reserved = 0;
-    for (let i = 0; i < futurePasses.length && slotsLeft > 0; i++) {
-      const futurePass = futurePasses[i];
-      if (!futurePass) continue;
+    for (const futurePass of futurePasses) {
+      if (slotsLeft === 0) break;
       const excluded = failedDomainNodeIds(config.nodes, futurePass.model, failedDomains, reqDescriptor.surface);
       if (!feasibilityForModel(futurePass.model, excluded).reachable) continue;
       const cap = futurePass.attemptCap == null ? slotsLeft : futurePass.attemptCap;
@@ -333,7 +336,10 @@ async function runAdmittedRequest(
     tierAttemptsUsed: {},
   };
 
-  const tier1Choices = tiers[1].filter((node) => supportsRequest(node, reqDescriptor)).length;
+  let tier1Choices = 0;
+  for (const node of tiers[1]) {
+    if (supportsRequest(node, reqDescriptor)) tier1Choices++;
+  }
   const sessionId = tier1Choices >= 2 ? resolveTier1SessionId(request, env) : null;
   const [, affinityRead] = await Promise.all([
     tiers[1].length > 0
@@ -381,7 +387,7 @@ async function runAdmittedRequest(
     edgeCachePlan,
   };
 
-  const pendingRounds = modelPlan.map((round) => [...round]);
+  const pendingRounds = modelPlan;
   const triedModels = new Set<string>();
   const availabilityOf = (model: string): number =>
     tier1ModelAvailability(
@@ -392,15 +398,14 @@ async function runAdmittedRequest(
       requestPolicy.maxInFlight ?? null,
       failedDomainNodeIds(config.nodes, model, failedDomains),
     );
-  const upcomingPasses = (roundIndex: number, pending: ReadonlyArray<{ model: string; attemptCap: number | null }>) => {
-    const upcoming = [...pending];
+  const upcomingPasses = function* (roundIndex: number, pending: ReadonlyArray<ModelFallbackPass>) {
+    for (const pass of pending) yield pass;
     for (let futureRoundIndex = roundIndex + 1; futureRoundIndex < pendingRounds.length; futureRoundIndex++) {
       const futureRound = pendingRounds[futureRoundIndex];
       if (futureRound) {
-        for (const pass of futureRound) upcoming.push(pass);
+        for (const pass of futureRound) yield pass;
       }
     }
-    return upcoming;
   };
   modelRoundsLoop: for (let roundIndex = 0; roundIndex < pendingRounds.length; roundIndex++) {
     const pending = pendingRounds[roundIndex] ?? [];
@@ -441,20 +446,29 @@ async function runAdmittedRequest(
 
       state.requestedModel = effectiveModel;
       const modelKey = effectiveModel.trim().toLowerCase();
-      const remainingPasses = upcomingPasses(roundIndex, pending);
-      const untriedLater = remainingPasses.some((later) => {
+      let hasUntriedLater = false;
+      for (const later of upcomingPasses(roundIndex, pending)) {
         const laterKey = later.model.trim().toLowerCase();
-        return laterKey !== modelKey && !triedModels.has(laterKey);
-      });
-      const earlierModelTried = [...triedModels].some((tried) => tried !== modelKey);
+        if (laterKey !== modelKey && !triedModels.has(laterKey)) {
+          hasUntriedLater = true;
+          break;
+        }
+      }
+      let hasEarlierModelTried = false;
+      for (const tried of triedModels) {
+        if (tried !== modelKey) {
+          hasEarlierModelTried = true;
+          break;
+        }
+      }
       triedModels.add(modelKey);
-      const futureAttemptReserve = futureAttemptReserveFor(remainingPasses, passAttemptCeiling);
+      const futureAttemptReserve = futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling);
       const effectiveLoopCtx: LoopContext = {
         ...loopCtx,
         feasibility: effectiveFeasibility,
         policy: passPolicy,
-        attemptCapMs: untriedLater ? SIBLING_HOP_CAP_MS + requestSizeAllowanceMs(reqDescriptor.bodyChars) : null,
-        takeRemainingWindow: earlierModelTried && !untriedLater,
+        attemptCapMs: hasUntriedLater ? SIBLING_HOP_CAP_MS + requestSizeAllowanceMs(reqDescriptor.bodyChars) : null,
+        takeRemainingWindow: hasEarlierModelTried && !hasUntriedLater,
         futureAttemptReserve,
       };
 
@@ -481,7 +495,7 @@ async function runAdmittedRequest(
 
       const fallbackLoopCtx: LoopContext = {
         ...effectiveLoopCtx,
-        futureAttemptReserve: futureAttemptReserveFor(remainingPasses, passAttemptCeiling),
+        futureAttemptReserve: futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling),
       };
       const fbResult = await runFallbackChain({
         loopCtx: fallbackLoopCtx,
