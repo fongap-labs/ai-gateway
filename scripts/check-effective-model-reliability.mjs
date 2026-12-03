@@ -133,6 +133,9 @@ assert.equal(forbidden.has(node.id), true, 'failed Key must be excluded for a di
 assert.equal(forbidden.has(otherKey.id), false, 'fresh Key must remain eligible');
 assert.equal(forbidden.has(skippedPeer.id), false, 'un-dispatched peer must remain eligible for other models');
 assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains).has(skippedPeer.id), true);
+const reusableNodeIds = new Set(['stale-node']);
+assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains, undefined, reusableNodeIds), reusableNodeIds);
+assert.deepEqual([...reusableNodeIds], [node.id, skippedPeer.id], 'reusable exclusion sets clear stale IDs before collecting failures');
 const missingOnlyDomains = new Set();
 rememberFailedDomains(missingOnlyDomains, keyNodes, new Set([node.id]), source, [{ node_id: node.id, dispatched: true, kind: 'model_missing' }]);
 assert.equal(

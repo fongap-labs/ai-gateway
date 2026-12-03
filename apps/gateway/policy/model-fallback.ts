@@ -6,6 +6,7 @@ import { isCredentialWideFailure } from '../reliability/retry-budget.ts';
 import { inferMirroredModelSiblings } from './automatic-model-family.ts';
 
 const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
+const EMPTY_FAILED_DOMAIN_NODE_IDS: ReadonlySet<string> = new Set();
 const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
 export type ModelFallbackPass = { model: string; attemptCap: number | null };
 
@@ -231,19 +232,22 @@ export function failedDomainNodeIds(
   logicalModel: string,
   failedDomains: ReadonlySet<string>,
   surface?: string,
-): Set<string> {
-  const attempted = new Set<string>();
-  if (failedDomains.size === 0) return attempted;
+  attempted?: Set<string>,
+): ReadonlySet<string> {
+  if (attempted) attempted.clear();
+  if (failedDomains.size === 0) return attempted ?? EMPTY_FAILED_DOMAIN_NODE_IDS;
+  let result = attempted;
   for (const node of nodes) {
     if (
       failedDomains.has(keyFailureDomainKey(node)) ||
       failedDomains.has(modelFailureDomainKey(node, logicalModel)) ||
       (surface !== undefined && failedDomains.has(physicalRouteFailureDomainKey(node, logicalModel, surface)))
     ) {
-      attempted.add(node.id);
+      if (!result) result = new Set();
+      result.add(node.id);
     }
   }
-  return attempted;
+  return result ?? EMPTY_FAILED_DOMAIN_NODE_IDS;
 }
 
 export function rememberFailedDomains(
