@@ -8,7 +8,6 @@ export type RoutingStrategyId = 'p2c_ttft' | 'priority_lru';
 export type RoutingPickOptions = {
   now?: number;
   rng?: () => number;
-  knownModels?: ReadonlySet<string> | null;
   affinityAccountId?: string | null;
   evaluateAffinity?: boolean;
   excludeId?: string | null;
@@ -30,7 +29,7 @@ export const p2cTtftStrategy: RoutingStrategy = {
 export const priorityLruStrategy: RoutingStrategy = {
   id: 'priority_lru',
   pick: (tierNodes, req, attempted, opts) =>
-    pickCandidate(tierNodes, req, attempted, opts.now, opts.excludeId ?? null, opts.knownModels ?? null, opts.excludeIds ?? opts.raceLostIds ?? null),
+    pickCandidate(tierNodes, req, attempted, opts.now, opts.excludeId ?? null, opts.excludeIds ?? opts.raceLostIds ?? null),
 };
 
 export function routingStrategyFor(tier: Tier): RoutingStrategy {

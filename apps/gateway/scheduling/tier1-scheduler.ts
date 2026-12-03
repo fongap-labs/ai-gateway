@@ -22,7 +22,6 @@ export function pickTier1Candidate(
     now = Date.now(),
     excludeId = null,
     rng = cryptoRng,
-    knownModels = null,
     raceLostIds = null,
     maxInFlight = null,
   }: {
@@ -31,7 +30,6 @@ export function pickTier1Candidate(
     now?: number;
     excludeId?: string | null;
     rng?: () => number;
-    knownModels?: ReadonlySet<string> | null;
     raceLostIds?: Set<string> | null;
     maxInFlight?: number | null;
   } = {},
@@ -42,7 +40,7 @@ export function pickTier1Candidate(
     if (raceLostIds?.has(node.id)) continue;
     if (attempted.has(node.id)) continue;
     maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (!isTier1Eligible(node, req, now, knownModels, maxInFlight)) continue;
+    if (!isTier1Eligible(node, req, now, maxInFlight)) continue;
     if (excludeId && !tier1CanAcceptHedge(node)) continue;
     eligible.push(node);
   }
@@ -131,7 +129,6 @@ export function tier1ModelAvailability(
   tier1Nodes: ReadonlyArray<RuntimeNode>,
   req: RoutableRequest,
   now: number,
-  knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
   excludedNodeIds?: ReadonlySet<string> | null,
 ): number {
@@ -139,7 +136,7 @@ export function tier1ModelAvailability(
   for (const node of tier1Nodes) {
     if (excludedNodeIds?.has(node.id)) continue;
     maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) eligible.push(node);
+    if (isTier1Eligible(node, req, now, maxInFlight)) eligible.push(node);
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);

@@ -179,17 +179,11 @@ function modelBlocked(model: Tier1ModelRuntime | null | undefined, now: number):
   return model?.disabled || (model?.cooldownUntil ?? 0) > now;
 }
 
-export function isTier1Eligible(
-  node: RuntimeNode,
-  req: RoutableRequest,
-  now: number = Date.now(),
-  knownModels?: ReadonlySet<string> | null,
-  maxInFlight?: number | null,
-): boolean {
+export function isTier1Eligible(node: RuntimeNode, req: RoutableRequest, now: number = Date.now(), maxInFlight?: number | null): boolean {
   if (node?.tier !== 'tier-1') return false;
   if (node.protocol !== req.protocol) return false;
   if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return false;
-  if (!resolvePhysicalModel(node, req.model, knownModels)) return false;
+  if (!resolvePhysicalModel(node, req.model)) return false;
   const account = accounts.get(node.id);
   if (!account) return true;
   normalizeQuotaWindow(account, now);
@@ -219,14 +213,13 @@ export function tier1CountDispatchableNodes(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
-  knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): number {
   let count = 0;
   for (const node of nodes ?? []) {
     if (attempted.has(node.id)) continue;
     maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) count++;
+    if (isTier1Eligible(node, req, now, maxInFlight)) count++;
   }
   return count;
 }
@@ -236,10 +229,9 @@ export function tier1HasDispatchableNode(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
-  knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): boolean {
-  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight) > 0;
+  return tier1CountDispatchableNodes(nodes, req, attempted, now, maxInFlight) > 0;
 }
 
 export function recordTier1Ttft(accountId: string, modelId: string, observedMs: number, now: number = Date.now()): boolean {
@@ -535,28 +527,6 @@ export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: num
   if (model && model.rateLimitRecoveryUntil > now) return model.rateLimitRecoveryUntil - now;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return 1_000;
   return Infinity;
-}
-
-export function tier1HasDeferredCapacity(
-  nodes: ReadonlyArray<RuntimeNode>,
-  req: RoutableRequest,
-  attempted: Set<string>,
-  now: number = Date.now(),
-  knownModels?: ReadonlySet<string> | null,
-): boolean {
-  for (const node of nodes ?? []) {
-    if (attempted.has(node.id) || node.tier !== 'tier-1') continue;
-    if (node.protocol !== req.protocol || !node.surfaces?.includes(req.surface) || !resolvePhysicalModel(node, req.model, knownModels)) continue;
-    const account = accounts.get(node.id);
-    if (!account || account.accountDisabled || account.accountCooldownUntil > now) continue;
-    if (account.rateLimitRecoveryUntil > now) return true;
-    if (upstreamModelCooldownRemainingMs(account, node, req.model, now) > 0) continue;
-    const model = account.models.get(req.model);
-    if (modelBlocked(model, now)) continue;
-    if ((model?.rateLimitRecoveryUntil ?? 0) > now) return true;
-    if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return true;
-  }
-  return false;
 }
 
 export function adoptTier1Cooldown(entry: Tier1SharedCooldown, now: number = Date.now()): void {

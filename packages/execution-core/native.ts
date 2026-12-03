@@ -24,22 +24,24 @@ import { preDispatchProblem, problem } from './response.ts';
 const centerBodyPool = createBodyAdmissionPool();
 type Invocation = ExecutionInvocation;
 type ExecutionOptions = { center?: 'perception' };
+type NativeRoute = { node: RuntimeNode; physicalModel: string };
 
-function nativeNode(configuredNodes: readonly RuntimeNode[], invocation: Invocation, knownModels: ReadonlySet<string>): RuntimeNode | null {
+function nativeRoute(configuredNodes: readonly RuntimeNode[], invocation: Invocation, knownModels: ReadonlySet<string>): NativeRoute | null {
   const node = configuredNodes.find((entry) => entry.id === invocation.nodeId);
   if (!node) return null;
   if (!node.surfaces.includes(invocation.surface)) return null;
   if (!knownModels.has(invocation.logicalModel)) return null;
-  if (!resolvePhysicalModel(node, invocation.logicalModel, knownModels)) return null;
-  return node;
+  const physicalModel = resolvePhysicalModel(node, invocation.logicalModel);
+  return physicalModel ? { node, physicalModel } : null;
 }
 
 export async function executeNative(request: Request, env: GatewayEnv, invocation: Invocation, options: ExecutionOptions = {}): Promise<Response> {
   const config = loadExecutionConfig(env);
   if (!config.ready) return problem(503, 'center_configuration_invalid');
   const knownModels = collectKnownModels(config.nodes, env);
-  const node = nativeNode(config.nodes, invocation, knownModels);
-  if (!node) return preDispatchProblem(404, EXECUTION_ERROR_CODE.CENTER_ROUTE_UNAVAILABLE);
+  const route = nativeRoute(config.nodes, invocation, knownModels);
+  if (!route) return preDispatchProblem(404, EXECUTION_ERROR_CODE.CENTER_ROUTE_UNAVAILABLE);
+  const { node, physicalModel } = route;
 
   const contentType = request.headers.get('content-type') ?? '';
   if (!contentType.toLowerCase().includes('application/json')) return problem(415, 'center_content_type_invalid');
@@ -58,7 +60,7 @@ export async function executeNative(request: Request, env: GatewayEnv, invocatio
     return rejected;
   }
   try {
-    return await executeAdmittedNative(request, env, invocation, node, maxRequestBytes, options, knownModels);
+    return await executeAdmittedNative(request, env, invocation, node, physicalModel, maxRequestBytes, options);
   } finally {
     releaseBody();
   }
@@ -69,9 +71,9 @@ async function executeAdmittedNative(
   env: GatewayEnv,
   invocation: Invocation,
   node: RuntimeNode,
+  physicalModel: string,
   maxRequestBytes: number,
   options: ExecutionOptions,
-  knownModels: ReadonlySet<string>,
 ): Promise<Response> {
   let rawBody: string;
   let clientBody: Record<string, unknown>;
@@ -111,8 +113,6 @@ async function executeAdmittedNative(
       isMutated = true;
     }
   }
-  const physicalModel = resolvePhysicalModel(node, invocation.logicalModel, knownModels);
-  if (!physicalModel) return preDispatchProblem(404, EXECUTION_ERROR_CODE.CENTER_ROUTE_UNAVAILABLE);
   const strippedUndeclaredVisionEffort =
     options.center === 'perception' &&
     Object.hasOwn(outboundBody, 'reasoning_effort') &&

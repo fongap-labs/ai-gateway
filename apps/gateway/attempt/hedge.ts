@@ -50,10 +50,7 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
   const retrySlot = args.state.retrySlot;
   const hasRetrySlot = retrySlot?.hasSlot;
   if (retrySlot && !retrySlot.tryAcquire()) return primary;
-  const legacyTwin =
-    args.tierNumber === 1
-      ? null
-      : pickCandidate(tierNodes, args.reqDescriptor, args.state.attempted, Date.now(), args.node.id, args.state.knownModels);
+  const legacyTwin = args.tierNumber === 1 ? null : pickCandidate(tierNodes, args.reqDescriptor, args.state.attempted, Date.now(), args.node.id);
   const twinPick: PickedCandidate | null =
     args.tierNumber === 1
       ? pickTier1Candidate(tierNodes, args.reqDescriptor, args.state.attempted, {
@@ -62,7 +59,6 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
           rng: args.rng ?? cryptoRng,
           affinityAccountId: args.tier1AffinityAccountId,
           evaluateAffinity: args.tier1EvaluateAffinity,
-          knownModels: args.state.knownModels,
           maxInFlight: args.policy?.maxInFlight ?? null,
         })
       : legacyTwin;

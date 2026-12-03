@@ -5,11 +5,12 @@ import type { RoutableRequest, TierMap } from '../../src/types/scheduler.ts';
 import { dispatchWithHedge } from './attempt/hedge.ts';
 import { TIER_ORDER } from './policy/router.ts';
 import {
-  isCredentialWideFailure,
+  createRetryAttemptHistory,
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
   preferUntriedCredentials,
   preferUntriedFailureProviders,
+  syncRetryAttemptHistory,
 } from './reliability/retry-budget.ts';
 import { buildBudgetExhaustedResponse } from './response/errors.ts';
 import { computeTierCaps, countRemainingDispatchableAttempts, pickForTier, redistributeUnusedTierAttempts } from './scheduling/tier-policy.ts';
@@ -57,14 +58,13 @@ export async function runTierLoop(
     tier1EvaluateAffinity,
     tier1Rng,
     tier1Session,
-    knownModels,
     futureAttemptReserve,
   } = loopCtx;
   const tierCaps =
-    overrideTierCaps ??
-    computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+    overrideTierCaps ?? computeTierCaps(tiers, reqDescriptor, state.attempted, policy, policy.maxInFlight ?? null, state.tierAttemptsUsed);
   const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
   const knownNodeById = new Map(knownNodes.map((node) => [node.id, node]));
+  const retryHistory = createRetryAttemptHistory();
   let retryBudgetDenial: { kind: string; independentKey: boolean; tierNumber: number } | null = null;
   for (const tierNumber of TIER_ORDER) {
     const cap = tierCaps[tierNumber] ?? 0;
@@ -83,7 +83,6 @@ export async function runTierLoop(
         tierNumber,
         usedInTier,
         policy.maxAttempts - state.logicalAttempts,
-        knownModels,
         policy.maxInFlight ?? null,
       );
       const requestRemaining = Math.max(1, state.maxAttempts - state.logicalAttempts);
@@ -92,30 +91,24 @@ export async function runTierLoop(
         affinityAccountId: tierNumber === 1 ? tier1Affinity : null,
         evaluateAffinity: tierNumber === 1 && tier1EvaluateAffinity,
         rng: tier1Rng,
-        knownModels,
         raceLostIds,
         maxInFlight: policy.maxInFlight ?? null,
       };
-      const dispatchedAttempts = state.attempts.filter((attempt) => attempt.dispatched === true);
+      syncRetryAttemptHistory(retryHistory, state.attempts);
       const strictlyAttempted =
-        preferUntriedCredentials(
-          tiers[tierNumber],
-          knownNodes,
-          dispatchedAttempts.filter(isCredentialWideFailure).map((attempt) => String(attempt.node_id ?? '')),
-          state.attempted,
-          knownNodeById,
-        ) ?? state.attempted;
+        preferUntriedCredentials(tiers[tierNumber], knownNodes, retryHistory.credentialWideFailureNodeIds, state.attempted, knownNodeById) ??
+        state.attempted;
       const providerPreferredAttempted = preferUntriedFailureProviders(
         tiers[tierNumber],
         knownNodes,
-        dispatchedAttempts,
+        retryHistory.dispatchedAttempts,
         strictlyAttempted,
         knownNodeById,
       );
       const preferredAttempted = preferUntriedCredentials(
         tiers[tierNumber],
         knownNodes,
-        dispatchedAttempts.map((attempt) => String(attempt.node_id ?? '')),
+        retryHistory.dispatchedNodeIds,
         providerPreferredAttempted ?? strictlyAttempted,
         knownNodeById,
       );

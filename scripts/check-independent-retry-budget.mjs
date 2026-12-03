@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   __resetRetryBudgetForTests,
+  createRetryAttemptHistory,
   isCredentialWideFailure,
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
@@ -11,6 +12,7 @@ import {
   RETRY_INDEPENDENT_KEY_RATIO,
   RetrySlot,
   snapshotRetryBudget,
+  syncRetryAttemptHistory,
 } from '../apps/gateway/reliability/retry-budget.ts';
 
 assert.equal(RETRY_BUDGET_RATIO, 0.2);
@@ -53,6 +55,18 @@ assert.deepEqual(
   'a pool containing only a failed shared credential must not be retried',
 );
 
+const retryHistory = createRetryAttemptHistory();
+const preDispatchAttempt = { node_id: 'slot-a', dispatched: false, status: 401, kind: 'auth' };
+const dispatchedAttempt = { node_id: 'slot-a', dispatched: true, status: 429, kind: 'rate_limit' };
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt]);
+assert.equal(retryHistory.dispatchedAttempts.length, 0, 'pre-dispatch refusals do not influence retry preferences');
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt]);
+assert.deepEqual(retryHistory.dispatchedAttempts, [dispatchedAttempt], 'newly appended dispatch records are consumed once');
+assert.deepEqual(retryHistory.dispatchedNodeIds, ['slot-a']);
+assert.deepEqual(retryHistory.credentialWideFailureNodeIds, ['slot-a']);
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt]);
+assert.equal(retryHistory.dispatchedAttempts.length, 1, 'already consumed records are not rescanned or duplicated');
+
 __resetRetryBudgetForTests();
 const active = Array.from({ length: 10 }, () => new RetrySlot());
 assert.equal(active[0].tryAcquire(), true);
@@ -81,8 +95,9 @@ assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a
 assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
 assert.match(tierLoop, /retryBudgetDenial = null;/, 'a later tier admitted through the independent channel clears an earlier denial');
 assert.match(tierLoop, /preferUntriedCredentials\(/);
-assert.match(tierLoop, /state\.attempts\.filter\(\(attempt\) => attempt\.dispatched === true\)/, 'skip pre-dispatch refusals');
-assert.match(tierLoop, /dispatchedAttempts\.filter\(isCredentialWideFailure\)/, 'hard-exclude only proven credential-wide failures');
+assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts\)/, 'consume only appended retry records');
+assert.doesNotMatch(tierLoop, /state\.attempts\.filter\(/, 'avoid rescanning and reallocating the complete attempt history');
+assert.match(tierLoop, /retryHistory\.credentialWideFailureNodeIds/, 'hard-exclude only proven credential-wide failures');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
 assert.match(
   tierLoop,

@@ -12,22 +12,20 @@ export function evaluateRouteFeasibility({
   requestedModel,
   requestDescriptor,
   tiers,
-  knownModels,
   env,
 }: {
   route: string;
   requestedModel: string;
   requestDescriptor: RequestDescriptor;
   tiers: TierMap<RuntimeNode[]>;
-  knownModels: Set<string>;
   env: GatewayEnv;
 }): RouteFeasibilityResult {
-  const nativeSupported = TIER_ORDER.some((t) => tiers[t].some((n) => supportsRequest(n, requestDescriptor, knownModels)));
+  const nativeSupported = TIER_ORDER.some((t) => tiers[t].some((n) => supportsRequest(n, requestDescriptor)));
 
   const fallbacks: Array<{ protocol: Protocol; surface: Surface }> = [];
   for (const fb of getFallbackChain(route, env)) {
     const fbReqDescriptor = { model: requestedModel, protocol: fb.protocol, surface: fb.surface };
-    if (TIER_ORDER.some((t) => tiers[t].some((n) => supportsRequest(n, fbReqDescriptor, knownModels)))) {
+    if (TIER_ORDER.some((t) => tiers[t].some((n) => supportsRequest(n, fbReqDescriptor)))) {
       fallbacks.push({ protocol: fb.protocol, surface: fb.surface });
     }
   }
