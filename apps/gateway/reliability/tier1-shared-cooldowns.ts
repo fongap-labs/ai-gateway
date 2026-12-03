@@ -85,14 +85,15 @@ export async function hydrateSharedTier1Cooldowns(
 ): Promise<void> {
   const kv = kvOf(env);
   if (!kv || activeNodeIds.length === 0) return;
-  await Promise.all(
-    activeNodeIds.map(async (nodeId) => {
-      if (!nodeId || now < (readRetryAfterByNode.get(nodeId) ?? 0) || now - (readAtByNode.get(nodeId) ?? Number.NEGATIVE_INFINITY) < REFRESH_MS) {
-        return;
-      }
-      readAtByNode.set(nodeId, now);
-      const generation = ++readGeneration;
-      readGenerations.set(nodeId, generation);
+  let pendingReads: Promise<void>[] | undefined;
+  for (const nodeId of activeNodeIds) {
+    if (!nodeId || now < (readRetryAfterByNode.get(nodeId) ?? 0) || now - (readAtByNode.get(nodeId) ?? Number.NEGATIVE_INFINITY) < REFRESH_MS) {
+      continue;
+    }
+    readAtByNode.set(nodeId, now);
+    const generation = ++readGeneration;
+    readGenerations.set(nodeId, generation);
+    const task = (async () => {
       const load = (async () => {
         try {
           kvStats.reads++;
@@ -128,8 +129,11 @@ export async function hydrateSharedTier1Cooldowns(
         readAtByNode.delete(nodeId);
         readRetryAfterByNode.set(nodeId, Date.now() + READ_RETRY_MS);
       }
-    }),
-  );
+    })();
+    if (!pendingReads) pendingReads = [];
+    pendingReads.push(task);
+  }
+  if (pendingReads) await Promise.all(pendingReads);
 }
 
 export function shareLongTier1Cooldowns(env: GatewayEnv, ctx: ExecutionContextLike | undefined, accountId: string, now: number = Date.now()): void {

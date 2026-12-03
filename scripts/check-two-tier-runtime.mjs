@@ -1214,8 +1214,21 @@ const kv = {
   },
 };
 const kvEnv = { TIER1_AFFINITY: kv };
-await hydrateSharedTier1Cooldowns(kvEnv, Date.now(), ['metric-test-account', 'metric-test-account']);
+const warmReadClock = Date.now();
+await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, ['metric-test-account', 'metric-test-account']);
 assert.equal(snapshotSharedTier1Cooldowns().reads, 1);
+const originalPromiseAll = Promise.all;
+let warmReadPromiseBatches = 0;
+Promise.all = (values) => {
+  warmReadPromiseBatches++;
+  return originalPromiseAll.call(Promise, values);
+};
+try {
+  await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, ['metric-test-account']);
+} finally {
+  Promise.all = originalPromiseAll;
+}
+assert.equal(warmReadPromiseBatches, 0, 'warm cooldown hydration skips an empty read task batch');
 const tasks = [];
 const now = Date.now();
 adoptTier1Cooldown({ node: 'metric-test-account', until: now + 600_000, reason: 'auth' }, now);
