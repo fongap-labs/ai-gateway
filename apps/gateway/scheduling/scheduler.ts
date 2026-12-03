@@ -11,6 +11,16 @@ export function supportsRequest(node: RuntimeNode, req: RoutableRequest, knownMo
   return resolvePhysicalModel(node, req.model, knownModels) !== null;
 }
 
+export function hasAtLeastTwoSupportedNodes(nodes: ReadonlyArray<RuntimeNode>, req: RoutableRequest): boolean {
+  let hasSupportedNode = false;
+  for (const node of nodes) {
+    if (!supportsRequest(node, req)) continue;
+    if (hasSupportedNode) return true;
+    hasSupportedNode = true;
+  }
+  return false;
+}
+
 export function pickCandidate(
   tierNodes: ReadonlyArray<RuntimeNode>,
   req: RoutableRequest,
