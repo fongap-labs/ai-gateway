@@ -2,6 +2,8 @@ import { tier1ProviderModelHeatFactor } from '../reliability/tier1-heat.ts';
 import { getTier1ModelPerf, TIER1_FAILURE_STATES } from '../reliability/tier1-state.ts';
 import type { RuntimeNode } from '../types/node.ts';
 
+type Tier1ModelPerf = ReturnType<typeof getTier1ModelPerf>;
+
 export const TIER1_EXPLORATION_FACTOR = 0.9;
 export const TIER1_HALF_OPEN_SCORE_PENALTY = 1.4;
 export const TIER1_NEUTRAL_TTFT_MS = 800;
@@ -35,12 +37,11 @@ export function effectiveTier1Ttft(accountId: string, modelId: string, candidate
   return known.length ? median(known) : TIER1_NEUTRAL_TTFT_MS;
 }
 
-function failureFactor(accountId: string, modelId: string): number {
-  return getTier1ModelPerf(accountId, modelId)?.failureState === TIER1_FAILURE_STATES.HALF_OPEN ? TIER1_HALF_OPEN_SCORE_PENALTY : 1;
+function failureFactor(metric: Tier1ModelPerf): number {
+  return metric?.failureState === TIER1_FAILURE_STATES.HALF_OPEN ? TIER1_HALF_OPEN_SCORE_PENALTY : 1;
 }
 
-function explorationFactor(accountId: string, modelId: string): number {
-  const metric = getTier1ModelPerf(accountId, modelId);
+function explorationFactor(metric: Tier1ModelPerf): number {
   return !metric || metric.ttftEwma == null || metric.sampleCount === 0 ? TIER1_EXPLORATION_FACTOR : 1;
 }
 
@@ -55,8 +56,7 @@ export function tier1TtftBaseline(modelId: string, candidates: ReadonlyArray<Run
   return known.length ? median(known) : TIER1_NEUTRAL_TTFT_MS;
 }
 
-function ttftFactor(accountId: string, modelId: string, candidates: ReadonlyArray<RuntimeNode>, ttftBaseline?: number): number {
-  const metric = getTier1ModelPerf(accountId, modelId);
+function ttftFactor(metric: Tier1ModelPerf, modelId: string, candidates: ReadonlyArray<RuntimeNode>, ttftBaseline?: number): number {
   if (!metric || metric.ttftEwma == null || metric.sampleCount === 0) {
     return 1;
   }
@@ -78,13 +78,14 @@ export function calculateTier1Score(
   now: number = Date.now(),
   ttftBaseline?: number,
 ): number {
+  const metric = getTier1ModelPerf(node.id, modelId);
   return Math.max(
     1,
     TIER1_SCORE_BASE *
-      ttftFactor(node.id, modelId, candidates, ttftBaseline) *
-      failureFactor(node.id, modelId) *
+      ttftFactor(metric, modelId, candidates, ttftBaseline) *
+      failureFactor(metric) *
       tier1ProviderModelHeatFactor(node.provider, upstreamModelOf(node, modelId), now) *
       affinityFactor *
-      explorationFactor(node.id, modelId),
+      explorationFactor(metric),
   );
 }
