@@ -14,7 +14,13 @@ import type { TierMap } from '../../src/types/scheduler.ts';
 import { injectMissHeader, matchEdgeCache, resolveEdgeCachePlan, storeEdgeCacheResponse } from './cache/edge-cache.ts';
 import { isAutomaticImageToolCall, isExplicitImageToolCall, runAutomaticImageTool, runExplicitImageTool } from './chat-image-tool.ts';
 import { runFallbackChain } from './fallback.ts';
-import { buildModelFallbackPlan, failedDomainNodeIds, pickNextModelPass, rememberFailedDomains } from './policy/model-fallback.ts';
+import {
+  buildModelFallbackPlan,
+  failedDomainNodeIds,
+  type ModelFallbackPass,
+  pickNextModelPass,
+  rememberFailedDomains,
+} from './policy/model-fallback.ts';
 import { evaluateRouteFeasibility } from './policy/route-feasibility.ts';
 import { detectRoute, normalizePath, TIER_ORDER } from './policy/router.ts';
 import { preflight as runPreflight } from './preflight.ts';
@@ -190,18 +196,20 @@ async function runAdmittedRequest(
     route === 'openai_images'
       ? [[{ model: requestedModel, attemptCap: null }]]
       : buildModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
-  const modelPlan = configuredPlan
-    .map((round) =>
-      round.filter(({ model }) => {
-        const capabilities = modelRegistryEntry(env, model).catalog.capabilities;
-        const declared = modelsConfig[model]?.catalog.capabilities;
-        if (imageInputRequired && capabilities.vision !== true) return false;
-        if (requiresTools && declared?.tools === false) return false;
-        if (clientWantsStream && declared?.stream === false) return false;
-        return true;
-      }),
-    )
-    .filter((round) => round.length > 0);
+  const modelPlan: ModelFallbackPass[][] = [];
+  for (const round of configuredPlan) {
+    const supportedRound: ModelFallbackPass[] = [];
+    for (const pass of round) {
+      const { model } = pass;
+      const capabilities = modelRegistryEntry(env, model).catalog.capabilities;
+      const declared = modelsConfig[model]?.catalog.capabilities;
+      if (imageInputRequired && capabilities.vision !== true) continue;
+      if (requiresTools && declared?.tools === false) continue;
+      if (clientWantsStream && declared?.stream === false) continue;
+      supportedRound.push(pass);
+    }
+    if (supportedRound.length > 0) modelPlan.push(supportedRound);
+  }
   if (imageInputRequired && modelPlan.length === 0) {
     return gatewayError(
       request,
