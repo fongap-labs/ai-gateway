@@ -77,6 +77,7 @@ export function calculateTier1Score(
   affinityFactor: number = 1,
   now: number = Date.now(),
   ttftBaseline?: number,
+  providerModelHeatFactorOverride?: number,
 ): number {
   const metric = getTier1ModelPerf(node.id, modelId);
   return Math.max(
@@ -84,7 +85,7 @@ export function calculateTier1Score(
     TIER1_SCORE_BASE *
       ttftFactor(metric, modelId, candidates, ttftBaseline) *
       failureFactor(metric) *
-      tier1ProviderModelHeatFactor(node.provider, upstreamModelOf(node, modelId), now) *
+      (providerModelHeatFactorOverride ?? tier1ProviderModelHeatFactor(node.provider, upstreamModelOf(node, modelId), now)) *
       affinityFactor *
       explorationFactor(metric),
   );

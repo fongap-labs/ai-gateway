@@ -1,4 +1,4 @@
-import { tier1CanAcceptHedge, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
+import { tier1CanAcceptHedge, tier1ProviderModelHeatFactor, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
 import { claimTier1Slot, isTier1Eligible, makeTier1ReleaseToken, maybeTransitionToHalfOpen } from '../../../src/reliability/tier1-state.ts';
 import { calculateTier1Score, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
@@ -7,6 +7,20 @@ import { cryptoRng } from '../../../src/utils/crypto-rng.ts';
 import { affinityShouldEscape, tier1AffinityFactor } from './tier1-affinity.ts';
 
 const CONSERVATIVE_ATTEMPT_COST_MS = 500;
+
+function createProviderModelHeatFactorLookup(modelId: string, now: number): (node: RuntimeNode) => number {
+  const factors = new Map<string, number>();
+  return (node) => {
+    const upstreamModel = node.models[modelId] || modelId;
+    const key = `${node.provider}\u0000${upstreamModel}`;
+    const cachedFactor = factors.get(key);
+    if (cachedFactor !== undefined) return cachedFactor;
+    const factor = tier1ProviderModelHeatFactor(node.provider, upstreamModel, now);
+    factors.set(key, factor);
+    return factor;
+  };
+}
+
 export function tier1DeadlineTooSmall(remainingBudgetMs: number, p99TtftMs?: number | null): boolean {
   const cost = p99TtftMs && p99TtftMs > 0 ? p99TtftMs * 3 : CONSERVATIVE_ATTEMPT_COST_MS;
   return remainingBudgetMs < cost;
@@ -143,9 +157,13 @@ export function tier1ModelAvailability(
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);
+  const providerModelHeatFactorFor = createProviderModelHeatFactorLookup(req.model, now);
   let best = Infinity;
   for (const node of eligible) {
-    best = Math.min(best, calculateTier1Score(node, req.model, eligible, tier1SelectionHeatFactor(node, 1), now, baseline));
+    best = Math.min(
+      best,
+      calculateTier1Score(node, req.model, eligible, tier1SelectionHeatFactor(node, 1), now, baseline, providerModelHeatFactorFor(node)),
+    );
   }
   return best;
 }
