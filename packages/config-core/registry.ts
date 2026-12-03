@@ -112,7 +112,11 @@ export function servesModel(node: { models: Record<string, string> }, model: str
 
 export function canonicalLogicalNames(names: Iterable<string>, configured: Iterable<string> = []): Map<string, string> {
   const canonical = new Map<string, string>();
-  for (const name of [...configured, ...names]) {
+  for (const name of configured) {
+    const key = name.trim().toLowerCase();
+    if (!canonical.has(key)) canonical.set(key, name.trim());
+  }
+  for (const name of names) {
     const key = name.trim().toLowerCase();
     if (!canonical.has(key)) canonical.set(key, name.trim());
   }
@@ -125,7 +129,7 @@ export function collectKnownModels(
 ): Set<string> {
   const names: string[] = [];
   for (const n of nodes || []) {
-    names.push(...Object.keys(n?.models || {}));
+    for (const name of Object.keys(n?.models || {})) names.push(name);
   }
   let configured: string[] = [];
   if (env) {
@@ -134,5 +138,8 @@ export function collectKnownModels(
     } catch {}
   }
   const canonical = canonicalLogicalNames(names, configured);
-  return new Set([...names, ...configured].map((name) => canonical.get(name.trim().toLowerCase()) ?? name.trim()));
+  const known = new Set<string>();
+  for (const name of names) known.add(canonical.get(name.trim().toLowerCase()) ?? name.trim());
+  for (const name of configured) known.add(canonical.get(name.trim().toLowerCase()) ?? name.trim());
+  return known;
 }
