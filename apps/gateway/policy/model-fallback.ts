@@ -116,20 +116,25 @@ function firstRoundPlan(
   mode: 'one_way' | 'recheck',
   configuredCaps?: readonly number[],
 ): ModelFallbackPass[] {
-  const visible = round.slice(0, Math.min(round.length, maxAttempts));
-  const caps = visible.map(() => 1);
-  let remaining = Math.max(0, maxAttempts - visible.length);
+  const visibleCount = Math.min(round.length, maxAttempts);
+  let remaining = Math.max(0, maxAttempts - visibleCount);
   const sourcePreference = Math.max(1, Math.min(template.length, maxAttempts - template.length + 1));
-  for (const [i, model] of visible.entries()) {
-    if (!remaining) break;
+  const result: ModelFallbackPass[] = [];
+  let index = 0;
+  for (const model of round) {
+    if (index >= visibleCount) break;
+    let attemptCap = 1;
     const rank = template.findIndex((name) => keyOf(name) === keyOf(model));
-    if (rank < 0) continue;
-    const desired = configuredCaps?.[rank] ?? (mode === 'recheck' ? Math.max(1, template.length - rank) : rank === 0 ? sourcePreference : 1);
-    const extra = Math.min(remaining, Math.max(0, desired - (caps[i] ?? 1)));
-    caps[i] = (caps[i] ?? 1) + extra;
-    remaining -= extra;
+    if (remaining > 0 && rank >= 0) {
+      const desired = configuredCaps?.[rank] ?? (mode === 'recheck' ? Math.max(1, template.length - rank) : rank === 0 ? sourcePreference : 1);
+      const extra = Math.min(remaining, Math.max(0, desired - attemptCap));
+      attemptCap += extra;
+      remaining -= extra;
+    }
+    result.push({ model, attemptCap });
+    index++;
   }
-  return visible.map((model, i) => ({ model, attemptCap: caps[i] ?? 1 }));
+  return result;
 }
 
 export function buildModelFallbackPlan(
