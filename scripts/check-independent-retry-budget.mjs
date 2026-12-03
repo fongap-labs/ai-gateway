@@ -7,13 +7,16 @@ import {
   isCredentialWideFailure,
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
+  preferUntriedCredentialSlots,
   preferUntriedCredentials,
+  preferUntriedProviderIds,
   RETRY_BUDGET_RATIO,
   RETRY_INDEPENDENT_KEY_RATIO,
   RetrySlot,
   snapshotRetryBudget,
   syncRetryAttemptHistory,
 } from '../apps/gateway/reliability/retry-budget.ts';
+import { credentialSlotId } from '../src/reliability/shared-credential-group.ts';
 
 assert.equal(RETRY_BUDGET_RATIO, 0.2);
 assert.equal(RETRY_INDEPENDENT_KEY_RATIO, 0.4);
@@ -58,14 +61,32 @@ assert.deepEqual(
 const retryHistory = createRetryAttemptHistory();
 const preDispatchAttempt = { node_id: 'slot-a', dispatched: false, status: 401, kind: 'auth' };
 const dispatchedAttempt = { node_id: 'slot-a', dispatched: true, status: 429, kind: 'rate_limit' };
-syncRetryAttemptHistory(retryHistory, [preDispatchAttempt]);
-assert.equal(retryHistory.dispatchedAttempts.length, 0, 'pre-dispatch refusals do not influence retry preferences');
-syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt]);
-assert.deepEqual(retryHistory.dispatchedAttempts, [dispatchedAttempt], 'newly appended dispatch records are consumed once');
-assert.deepEqual(retryHistory.dispatchedNodeIds, ['slot-a']);
-assert.deepEqual(retryHistory.credentialWideFailureNodeIds, ['slot-a']);
-syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt]);
-assert.equal(retryHistory.dispatchedAttempts.length, 1, 'already consumed records are not rescanned or duplicated');
+const retryNodeById = new Map([[sameProvider.id, sameProvider]]);
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt], retryNodeById);
+assert.equal(retryHistory.dispatchedCredentialIds.size, 0, 'pre-dispatch refusals do not influence retry preferences');
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt], retryNodeById);
+assert.deepEqual([...retryHistory.dispatchedCredentialIds], [credentialSlotId(sameProvider)]);
+assert.deepEqual([...retryHistory.credentialWideFailureCredentialIds], [...retryHistory.dispatchedCredentialIds]);
+assert.equal(retryHistory.failedProviderIds.size, 0, 'model-scoped rate limits do not exclude a Provider');
+const providerFailureAttempt = { node_id: 'slot-a', dispatched: true, status: 504, kind: 'headers_timeout' };
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt, providerFailureAttempt], retryNodeById);
+assert.deepEqual([...retryHistory.failedProviderIds], ['tier-1:provider-a']);
+syncRetryAttemptHistory(retryHistory, [preDispatchAttempt, dispatchedAttempt, providerFailureAttempt], retryNodeById);
+assert.equal(retryHistory.dispatchedCredentialIds.size, 1, 'already consumed records are not rescanned or duplicated');
+assert.deepEqual(
+  [...(preferUntriedCredentialSlots([sameKeyPeer, otherKeyPeer], retryHistory.credentialWideFailureCredentialIds, attempted) ?? [])].sort(),
+  ['slot-a', 'slot-b'],
+);
+assert.deepEqual(
+  [
+    ...(preferUntriedProviderIds(
+      [sameProvider, sameKeyPeer, { ...otherKeyPeer, id: 'other-provider', provider: 'provider-b' }],
+      retryHistory.failedProviderIds,
+      attempted,
+    ) ?? []),
+  ].sort(),
+  ['slot-a', 'slot-b'],
+);
 
 __resetRetryBudgetForTests();
 const active = Array.from({ length: 10 }, () => new RetrySlot());
@@ -94,10 +115,10 @@ assert.doesNotMatch(retryHelper, /state\.retryShed\s*=/, 'budget denial must not
 assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a denied tier must yield to the next tier');
 assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
 assert.match(tierLoop, /retryBudgetDenial = null;/, 'a later tier admitted through the independent channel clears an earlier denial');
-assert.match(tierLoop, /preferUntriedCredentials\(/);
-assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts\)/, 'consume only appended retry records');
+assert.match(tierLoop, /preferUntriedCredentialSlots\(/);
+assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts, knownNodeById\)/, 'index only appended retry records');
 assert.doesNotMatch(tierLoop, /state\.attempts\.filter\(/, 'avoid rescanning and reallocating the complete attempt history');
-assert.match(tierLoop, /retryHistory\.credentialWideFailureNodeIds/, 'hard-exclude only proven credential-wide failures');
+assert.match(tierLoop, /retryHistory\.credentialWideFailureCredentialIds/, 'hard-exclude only proven credential-wide failures');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
 assert.match(
   tierLoop,

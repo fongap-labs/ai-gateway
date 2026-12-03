@@ -8,8 +8,8 @@ import {
   createRetryAttemptHistory,
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
-  preferUntriedCredentials,
-  preferUntriedFailureProviders,
+  preferUntriedCredentialSlots,
+  preferUntriedProviderIds,
   syncRetryAttemptHistory,
 } from './reliability/retry-budget.ts';
 import { buildBudgetExhaustedResponse } from './response/errors.ts';
@@ -98,23 +98,14 @@ export async function runTierLoop(
         raceLostIds,
         maxInFlight: policy.maxInFlight ?? null,
       };
-      syncRetryAttemptHistory(retryHistory, state.attempts);
+      syncRetryAttemptHistory(retryHistory, state.attempts, knownNodeById);
       const strictlyAttempted =
-        preferUntriedCredentials(tiers[tierNumber], knownNodes, retryHistory.credentialWideFailureNodeIds, state.attempted, knownNodeById) ??
-        state.attempted;
-      const providerPreferredAttempted = preferUntriedFailureProviders(
+        preferUntriedCredentialSlots(tiers[tierNumber], retryHistory.credentialWideFailureCredentialIds, state.attempted) ?? state.attempted;
+      const providerPreferredAttempted = preferUntriedProviderIds(tiers[tierNumber], retryHistory.failedProviderIds, strictlyAttempted);
+      const preferredAttempted = preferUntriedCredentialSlots(
         tiers[tierNumber],
-        knownNodes,
-        retryHistory.dispatchedAttempts,
-        strictlyAttempted,
-        knownNodeById,
-      );
-      const preferredAttempted = preferUntriedCredentials(
-        tiers[tierNumber],
-        knownNodes,
-        retryHistory.dispatchedNodeIds,
+        retryHistory.dispatchedCredentialIds,
         providerPreferredAttempted ?? strictlyAttempted,
-        knownNodeById,
       );
       const pick =
         (preferredAttempted ? pickForTier(tierNumber, tiers[tierNumber], reqDescriptor, preferredAttempted, pickOpts) : null) ??
