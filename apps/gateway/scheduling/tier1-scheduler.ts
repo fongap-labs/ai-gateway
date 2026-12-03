@@ -62,7 +62,8 @@ export function pickTier1Candidate(
   }
   if (eligible.length === 0) return null;
 
-  const affinityNode = affinityAccountId ? eligible.find((n) => n.id === affinityAccountId) : null;
+  const affinityIndex = affinityAccountId ? eligible.findIndex((n) => n.id === affinityAccountId) : -1;
+  const affinityNode = affinityIndex >= 0 ? (eligible[affinityIndex] ?? null) : null;
 
   let chosen: RuntimeNode;
   let hasEscapedFromAffinity = false;
@@ -86,7 +87,7 @@ export function pickTier1Candidate(
     if (!only) return null;
     chosen = only;
   } else {
-    const { a, b } = sampleTwo(eligible, rng, affinityNode);
+    const { a, b } = sampleTwo(eligible, rng, affinityNode, affinityIndex);
     const scoreA = scoreFor(a);
     const scoreB = scoreFor(b);
     const p2cWinner = scoreA <= scoreB ? a : b;
@@ -122,12 +123,16 @@ export function pickTier1Candidate(
   };
 }
 
-function sampleTwo(arr: RuntimeNode[], rng: () => number = cryptoRng, affinityNode: RuntimeNode | null = null): { a: RuntimeNode; b: RuntimeNode } {
+function sampleTwo(
+  arr: RuntimeNode[],
+  rng: () => number = cryptoRng,
+  affinityNode: RuntimeNode | null = null,
+  affinityIndex: number = -1,
+): { a: RuntimeNode; b: RuntimeNode } {
   if (affinityNode) {
-    const pinnedIndex = arr.indexOf(affinityNode);
-    if (pinnedIndex < 0) throw new Error('tier1 P2C invariant: affinity candidate is not eligible');
+    if (affinityIndex < 0 || arr[affinityIndex] !== affinityNode) throw new Error('tier1 P2C invariant: affinity candidate is not eligible');
     let peerIndex = Math.floor(rng() * (arr.length - 1));
-    if (peerIndex >= pinnedIndex) peerIndex += 1;
+    if (peerIndex >= affinityIndex) peerIndex += 1;
     const peer = arr[peerIndex];
     if (!peer) throw new Error('tier1 P2C invariant: affinity candidate requires a peer');
     return { a: affinityNode, b: peer };
