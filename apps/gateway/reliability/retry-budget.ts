@@ -24,29 +24,36 @@ export function isCredentialWideFailure(attempt: Readonly<Record<string, unknown
 
 export type RetryAttemptHistory = {
   nextIndex: number;
-  dispatchedAttempts: Array<Readonly<Record<string, unknown>>>;
-  dispatchedNodeIds: string[];
-  credentialWideFailureNodeIds: string[];
+  dispatchedCredentialIds: Set<string>;
+  credentialWideFailureCredentialIds: Set<string>;
+  failedProviderIds: Set<string>;
 };
 
 export function createRetryAttemptHistory(): RetryAttemptHistory {
   return {
     nextIndex: 0,
-    dispatchedAttempts: [],
-    dispatchedNodeIds: [],
-    credentialWideFailureNodeIds: [],
+    dispatchedCredentialIds: new Set(),
+    credentialWideFailureCredentialIds: new Set(),
+    failedProviderIds: new Set(),
   };
 }
 
-export function syncRetryAttemptHistory(history: RetryAttemptHistory, attempts: ReadonlyArray<Readonly<Record<string, unknown>>>): void {
+export function syncRetryAttemptHistory(
+  history: RetryAttemptHistory,
+  attempts: ReadonlyArray<Readonly<Record<string, unknown>>>,
+  nodeById: ReadonlyMap<string, RuntimeNode>,
+): void {
   while (history.nextIndex < attempts.length) {
     const attempt = attempts[history.nextIndex];
     history.nextIndex++;
     if (attempt?.dispatched !== true) continue;
     const nodeId = String(attempt.node_id ?? '');
-    history.dispatchedAttempts.push(attempt);
-    history.dispatchedNodeIds.push(nodeId);
-    if (isCredentialWideFailure(attempt)) history.credentialWideFailureNodeIds.push(nodeId);
+    const node = nodeById.get(nodeId);
+    if (!node) continue;
+    const credentialId = credentialSlotId(node);
+    history.dispatchedCredentialIds.add(credentialId);
+    if (isCredentialWideFailure(attempt)) history.credentialWideFailureCredentialIds.add(credentialId);
+    if (isUpstreamProviderFailure(attempt)) history.failedProviderIds.add(providerId(node));
   }
 }
 
@@ -63,6 +70,14 @@ export function preferUntriedCredentials(
     const node = resolvedNodeById.get(id);
     if (node) usedCredentialIds.add(credentialSlotId(node));
   }
+  return preferUntriedCredentialSlots(candidates, usedCredentialIds, attempted);
+}
+
+export function preferUntriedCredentialSlots(
+  candidates: ReadonlyArray<RuntimeNode>,
+  usedCredentialIds: ReadonlySet<string>,
+  attempted: ReadonlySet<string>,
+): Set<string> | null {
   if (!usedCredentialIds.size) return null;
   const preferredAttempted = new Set(attempted);
   let hasExcluded = false;
@@ -85,24 +100,40 @@ export function preferUntriedFailureProviders(
   const resolvedNodeById = nodeMapFor(allNodes, nodeById);
   const failedProviders = new Set<string>();
   for (const attempt of priorAttempts) {
-    if (attempt.dispatched !== true) continue;
-    const kind = attempt.kind;
-    const upstreamFailure =
-      kind === KIND.HEADERS_TIMEOUT ||
-      kind === KIND.FIRST_EVENT_TIMEOUT ||
-      kind === KIND.NETWORK ||
-      (kind === KIND.SERVER && (attempt.status === 502 || attempt.status === 504));
-    if (!upstreamFailure || typeof attempt.node_id !== 'string') continue;
+    if (!isUpstreamProviderFailure(attempt) || typeof attempt.node_id !== 'string') continue;
     const node = resolvedNodeById.get(attempt.node_id);
-    if (node) failedProviders.add(`${node.tier}:${node.provider}`);
+    if (node) failedProviders.add(providerId(node));
   }
+  return preferUntriedProviderIds(candidates, failedProviders, attempted);
+}
+
+export function preferUntriedProviderIds(
+  candidates: ReadonlyArray<RuntimeNode>,
+  failedProviders: ReadonlySet<string>,
+  attempted: ReadonlySet<string>,
+): Set<string> | null {
   if (!failedProviders.size) return null;
-  if (!candidates.some((node) => !attempted.has(node.id) && !failedProviders.has(`${node.tier}:${node.provider}`))) return null;
+  if (!candidates.some((node) => !attempted.has(node.id) && !failedProviders.has(providerId(node)))) return null;
   const preferredAttempted = new Set(attempted);
   for (const node of candidates) {
-    if (failedProviders.has(`${node.tier}:${node.provider}`)) preferredAttempted.add(node.id);
+    if (failedProviders.has(providerId(node))) preferredAttempted.add(node.id);
   }
   return preferredAttempted;
+}
+
+function isUpstreamProviderFailure(attempt: Readonly<Record<string, unknown>>): boolean {
+  if (attempt.dispatched !== true || typeof attempt.node_id !== 'string') return false;
+  const kind = attempt.kind;
+  return (
+    kind === KIND.HEADERS_TIMEOUT ||
+    kind === KIND.FIRST_EVENT_TIMEOUT ||
+    kind === KIND.NETWORK ||
+    (kind === KIND.SERVER && (attempt.status === 502 || attempt.status === 504))
+  );
+}
+
+function providerId(node: RuntimeNode): string {
+  return `${node.tier}:${node.provider}`;
 }
 
 let activeRequests = 0;
