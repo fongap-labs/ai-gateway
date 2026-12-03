@@ -367,6 +367,7 @@ async function runAdmittedRequest(
       tiers[1],
       { ...reqDescriptor, model },
       Date.now(),
+      knownModels,
       requestPolicy.maxInFlight ?? null,
       failedDomainNodeIds(config.nodes, model, failedDomains),
     );

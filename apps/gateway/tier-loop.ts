@@ -58,10 +58,12 @@ export async function runTierLoop(
     tier1EvaluateAffinity,
     tier1Rng,
     tier1Session,
+    knownModels,
     futureAttemptReserve,
   } = loopCtx;
   const tierCaps =
-    overrideTierCaps ?? computeTierCaps(tiers, reqDescriptor, state.attempted, policy, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+    overrideTierCaps ??
+    computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
   const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
   const knownNodeById = new Map(knownNodes.map((node) => [node.id, node]));
   const retryHistory = createRetryAttemptHistory();
@@ -83,11 +85,13 @@ export async function runTierLoop(
         tierNumber,
         usedInTier,
         policy.maxAttempts - state.logicalAttempts,
+        knownModels,
         policy.maxInFlight ?? null,
       );
       const requestRemaining = Math.max(1, state.maxAttempts - state.logicalAttempts);
       const remainingDispatchableAttempts = Math.max(1, Math.min(requestRemaining, currentPassRemaining + Math.max(0, futureAttemptReserve)));
       const pickOpts = {
+        knownModels,
         affinityAccountId: tierNumber === 1 ? tier1Affinity : null,
         evaluateAffinity: tierNumber === 1 && tier1EvaluateAffinity,
         rng: tier1Rng,

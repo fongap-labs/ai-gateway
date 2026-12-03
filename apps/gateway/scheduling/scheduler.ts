@@ -4,11 +4,11 @@ import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { ModelPerfEntry, NodeState } from '../../../src/types/reliability.ts';
 import type { PickedCandidate, RoutableRequest } from '../../../src/types/scheduler.ts';
 
-export function supportsRequest(node: RuntimeNode, req: RoutableRequest): boolean {
+export function supportsRequest(node: RuntimeNode, req: RoutableRequest, knownModels?: ReadonlySet<string> | null): boolean {
   if (!req || typeof req !== 'object') return false;
   if (node.protocol !== req.protocol) return false;
   if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return false;
-  return resolvePhysicalModel(node, req.model) !== null;
+  return resolvePhysicalModel(node, req.model, knownModels) !== null;
 }
 
 export function pickCandidate(
@@ -17,6 +17,7 @@ export function pickCandidate(
   attempted: Set<string>,
   now: number = Date.now(),
   excludeId: string | null = null,
+  knownModels?: ReadonlySet<string> | null,
   excludeIds?: ReadonlySet<string> | null,
 ): PickedCandidate | null {
   let best: RuntimeNode | null = null;
@@ -26,7 +27,7 @@ export function pickCandidate(
     if (node.id === excludeId) continue;
     if (excludeIds?.has(node.id)) continue;
     if (attempted.has(node.id)) continue;
-    if (!supportsRequest(node, req)) continue;
+    if (!supportsRequest(node, req, knownModels)) continue;
     if (peekAvailability(node.id, now) === 'no') continue;
     if (isModelCooling(node.id, req.model, now)) continue;
     const s = getNodeState(node.id);
@@ -47,8 +48,9 @@ export function tierHasDispatchableNode(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
 ): boolean {
-  return countDispatchableNodes(tierNodes, req, attempted, now) > 0;
+  return countDispatchableNodes(tierNodes, req, attempted, now, knownModels) > 0;
 }
 
 export function countDispatchableNodes(
@@ -56,11 +58,12 @@ export function countDispatchableNodes(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
 ): number {
   let count = 0;
   for (const node of tierNodes) {
     if (attempted.has(node.id)) continue;
-    if (!supportsRequest(node, req)) continue;
+    if (!supportsRequest(node, req, knownModels)) continue;
     if (peekAvailability(node.id, now) === 'no') continue;
     if (isModelCooling(node.id, req.model, now)) continue;
     count++;

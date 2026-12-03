@@ -297,6 +297,7 @@ for (const [rngValue, expected] of [
 const unmappedNode = { ...routingNodes[0], id: 'tier1-no-physical-map', models: {} };
 const mappedNode = { ...routingNodes[1], id: 'tier1-explicit-map' };
 const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [routingModel]: routingModel } };
+const knownRoutingModels = new Set([routingModel]);
 const eligibilityAt = Date.now();
 const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
 for (const node of routingNodes) {
@@ -310,32 +311,32 @@ const halfOpenState = getTier1Model(halfOpenNode.id, routingModel);
 halfOpenState.failureState = TIER1_FAILURE_STATES.COOLDOWN;
 halfOpenState.cooldownUntil = eligibilityAt;
 halfOpenState.inFlight = 1;
-assert.equal(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt), Infinity);
-assert.equal(pickTier1Candidate([halfOpenNode], routeRequest, new Set(), { now: eligibilityAt }), null);
+assert.equal(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt, knownRoutingModels), Infinity);
+assert.equal(pickTier1Candidate([halfOpenNode], routeRequest, new Set(), { now: eligibilityAt, knownModels: knownRoutingModels }), null);
 halfOpenState.inFlight = 0;
-assert.ok(Number.isFinite(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt)));
+assert.ok(Number.isFinite(tier1ModelAvailability([halfOpenNode], routeRequest, eligibilityAt, knownRoutingModels)));
 
-assert.equal(isTier1Eligible(unmappedNode, routeRequest, eligibilityAt), false);
-assert.equal(tier1CountDispatchableNodes([unmappedNode], routeRequest, new Set(), eligibilityAt), 0);
-assert.equal(pickTier1Candidate([unmappedNode], routeRequest, new Set()), null);
-assert.equal(isTier1Eligible(identityNode, routeRequest, eligibilityAt), true, 'explicit same-name mapping is valid');
-const onlyMapped = pickTier1Candidate([unmappedNode, mappedNode], routeRequest, new Set());
+assert.equal(isTier1Eligible(unmappedNode, routeRequest, eligibilityAt, knownRoutingModels), false);
+assert.equal(tier1CountDispatchableNodes([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), 0);
+assert.equal(pickTier1Candidate([unmappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels }), null);
+assert.equal(isTier1Eligible(identityNode, routeRequest, eligibilityAt, knownRoutingModels), true, 'explicit same-name mapping is valid');
+const onlyMapped = pickTier1Candidate([unmappedNode, mappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels });
 assert.equal(onlyMapped?.node?.id, mappedNode.id, 'unmapped wildcard must not consume a physical attempt');
 if (onlyMapped?.node) releaseTier1Slot(onlyMapped.node.id, onlyMapped.releaseToken);
 const resetNode = { ...mappedNode, id: 'tier1-reset-window' };
 const resetAt = eligibilityAt + 60_000;
 recordTier1QuotaReport(resetNode.id, { remainingRequests: 0, resetAtMs: resetAt }, eligibilityAt);
 recordTier1QuotaReport(resetNode.id, { remainingTokens: 5000, resetAtMs: resetAt }, resetAt - 1);
-assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt - 1), false);
+assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt - 1, knownRoutingModels), false);
 recordTier1QuotaReport(resetNode.id, { remainingTokens: 5000, resetAtMs: resetAt + 60_000 }, resetAt);
 assert.equal(getTier1Account(resetNode.id).quotaRemainingRequests, null);
 assert.equal(getTier1Account(resetNode.id).quotaRemainingTokens, 5000);
-assert.equal(tier1CountDispatchableNodes([resetNode], routeRequest, new Set(), resetAt), 1);
-const restored = pickTier1Candidate([resetNode], routeRequest, new Set(), { now: resetAt });
+assert.equal(tier1CountDispatchableNodes([resetNode], routeRequest, new Set(), resetAt, knownRoutingModels), 1);
+const restored = pickTier1Candidate([resetNode], routeRequest, new Set(), { now: resetAt, knownModels: knownRoutingModels });
 assert.equal(restored?.node?.id, resetNode.id);
 if (restored?.node) releaseTier1Slot(restored.node.id, restored.releaseToken);
 recordTier1QuotaReport(resetNode.id, { remainingRequests: 0, resetAtMs: resetAt + 60_000 }, resetAt);
-assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt), false);
+assert.equal(isTier1Eligible(resetNode, routeRequest, resetAt, knownRoutingModels), false);
 
 __resetTier1StateForTests();
 

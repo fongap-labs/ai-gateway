@@ -179,11 +179,17 @@ function modelBlocked(model: Tier1ModelRuntime | null | undefined, now: number):
   return model?.disabled || (model?.cooldownUntil ?? 0) > now;
 }
 
-export function isTier1Eligible(node: RuntimeNode, req: RoutableRequest, now: number = Date.now(), maxInFlight?: number | null): boolean {
+export function isTier1Eligible(
+  node: RuntimeNode,
+  req: RoutableRequest,
+  now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
+  maxInFlight?: number | null,
+): boolean {
   if (node?.tier !== 'tier-1') return false;
   if (node.protocol !== req.protocol) return false;
   if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return false;
-  if (!resolvePhysicalModel(node, req.model)) return false;
+  if (!resolvePhysicalModel(node, req.model, knownModels)) return false;
   const account = accounts.get(node.id);
   if (!account) return true;
   normalizeQuotaWindow(account, now);
@@ -213,13 +219,14 @@ export function tier1CountDispatchableNodes(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): number {
   let count = 0;
   for (const node of nodes ?? []) {
     if (attempted.has(node.id)) continue;
     maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (isTier1Eligible(node, req, now, maxInFlight)) count++;
+    if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) count++;
   }
   return count;
 }
@@ -229,9 +236,10 @@ export function tier1HasDispatchableNode(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): boolean {
-  return tier1CountDispatchableNodes(nodes, req, attempted, now, maxInFlight) > 0;
+  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight) > 0;
 }
 
 export function recordTier1Ttft(accountId: string, modelId: string, observedMs: number, now: number = Date.now()): boolean {

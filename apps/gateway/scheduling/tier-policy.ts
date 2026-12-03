@@ -13,9 +13,10 @@ function tier1Dispatchable(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number,
+  knownModels: ReadonlySet<string>,
   maxInFlight?: number | null,
 ): boolean {
-  return tier1HasDispatchableNode(nodes, req, attempted, now, maxInFlight);
+  return tier1HasDispatchableNode(nodes, req, attempted, now, knownModels, maxInFlight);
 }
 
 function tier1LiveCount(
@@ -23,9 +24,10 @@ function tier1LiveCount(
   req: RoutableRequest,
   attempted: Set<string>,
   now: number,
+  knownModels: ReadonlySet<string>,
   maxInFlight?: number | null,
 ): number {
-  return tier1CountDispatchableNodes(nodes, req, attempted, now, maxInFlight);
+  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight);
 }
 
 export type TierPickResult = {
@@ -46,6 +48,7 @@ export type TierPickResult = {
 } | null;
 
 type PickForTierOpts = {
+  knownModels?: ReadonlySet<string> | null;
   affinityAccountId?: string | null;
   evaluateAffinity?: boolean;
   now?: number;
@@ -97,6 +100,7 @@ export function computeTierCaps(
   reqDescriptor: RoutableRequest,
   attempted: Set<string>,
   policy: PolicyConfig,
+  knownModels: ReadonlySet<string>,
   maxInFlight?: number | null,
   consumed?: Partial<Record<Tier, number>>,
 ): TierMap<number> {
@@ -111,8 +115,8 @@ export function computeTierCaps(
 
   const dispatchable = TIER_ORDER.filter((t) =>
     t === 1
-      ? tier1Dispatchable(tiers[t], reqDescriptor, attempted, now, maxInFlight)
-      : tierHasDispatchableNode(tiers[t], reqDescriptor, attempted, now),
+      ? tier1Dispatchable(tiers[t], reqDescriptor, attempted, now, knownModels, maxInFlight)
+      : tierHasDispatchableNode(tiers[t], reqDescriptor, attempted, now, knownModels),
   );
   if (dispatchable.length === 0) return applyConsumed();
 
@@ -157,6 +161,7 @@ export function countRemainingDispatchableAttempts(
   currentTier: Tier,
   usedInTier: number,
   sharedRemaining: number,
+  knownModels: ReadonlySet<string>,
   maxInFlight?: number | null,
 ): number {
   const now = Date.now();
@@ -169,8 +174,8 @@ export function countRemainingDispatchableAttempts(
     if (capRemaining === 0) continue;
     const live =
       tierNumber === 1
-        ? tier1LiveCount(tiers[tierNumber], reqDescriptor, attempted, now, maxInFlight)
-        : countDispatchableNodes(tiers[tierNumber], reqDescriptor, attempted, now);
+        ? tier1LiveCount(tiers[tierNumber], reqDescriptor, attempted, now, knownModels, maxInFlight)
+        : countDispatchableNodes(tiers[tierNumber], reqDescriptor, attempted, now, knownModels);
     total += Math.min(capRemaining, live);
   }
   return Math.max(1, Math.min(Math.max(1, sharedRemaining), total || 1));

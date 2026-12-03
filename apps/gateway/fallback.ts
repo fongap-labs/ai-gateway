@@ -151,7 +151,15 @@ export async function runFallbackChain({
     }
 
     convertedTargetCount++;
-    const fbTierCaps = computeTierCaps(tiers, fbReqDescriptor, state.attempted, policy, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+    const fbTierCaps = computeTierCaps(
+      tiers,
+      fbReqDescriptor,
+      state.attempted,
+      policy,
+      loopCtx.knownModels,
+      policy.maxInFlight ?? null,
+      state.tierAttemptsUsed,
+    );
     const conversionContext: ConversionContext = {
       convertedBody: conversionResult.body,
       fallbackProtocol: fb.protocol,
