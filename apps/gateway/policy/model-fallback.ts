@@ -6,10 +6,35 @@ import { isCredentialWideFailure } from '../reliability/retry-budget.ts';
 import { inferMirroredModelSiblings } from './automatic-model-family.ts';
 
 const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
+const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
 export type ModelFallbackPass = { model: string; attemptCap: number | null };
 
 function keyOf(model: string): string {
   return model.trim().toLowerCase();
+}
+
+type ModelFallbackResolution = {
+  rounds: string[][];
+  requestedEntry: ModelEntry | undefined;
+  targets: readonly string[];
+  hasDeclaredFallback: boolean;
+  mode: 'one_way' | 'recheck';
+};
+
+function createModelEntryLookup(modelsConfig: Record<string, ModelEntry>): (model: string) => ModelEntry | undefined {
+  let byKey: Map<string, ModelEntry> | undefined;
+  return (model) => {
+    const exact = modelsConfig[model];
+    if (exact != null) return exact;
+    if (!byKey) {
+      byKey = new Map();
+      for (const [name, entry] of Object.entries(modelsConfig)) {
+        const key = keyOf(name);
+        if (!byKey.has(key)) byKey.set(key, entry);
+      }
+    }
+    return byKey.get(keyOf(model));
+  };
 }
 
 function catalogByKey(knownModels: ReadonlySet<string>): Map<string, string> {
@@ -21,49 +46,41 @@ function catalogByKey(knownModels: ReadonlySet<string>): Map<string, string> {
   return catalog;
 }
 
-function configuredTargets(requested: string, modelsConfig: Record<string, ModelEntry>): readonly string[] {
-  const exact = modelsConfig[requested];
-  if (exact) return exact.policy.fallback ?? [];
-  const key = keyOf(requested);
-  return Object.entries(modelsConfig).find(([name]) => keyOf(name) === key)?.[1].policy.fallback ?? [];
+function configuredTargets(requested: string, getModelEntry: (model: string) => ModelEntry | undefined): readonly string[] {
+  return getModelEntry(requested)?.policy.fallback ?? [];
 }
 
-function hasDeclaredFallback(requested: string, modelsConfig: Record<string, ModelEntry>): boolean {
+function fallbackMode(
+  requested: string,
+  requestedEntry: ModelEntry | undefined,
+  targets: readonly string[],
+  getModelEntry: (model: string) => ModelEntry | undefined,
+): 'one_way' | 'recheck' {
+  if (requestedEntry?.policy.fallback_mode) return requestedEntry.policy.fallback_mode;
   const requestedKey = keyOf(requested);
-  const entry = modelsConfig[requested] ?? Object.entries(modelsConfig).find(([name]) => keyOf(name) === requestedKey)?.[1];
-  return entry?.policy.fallback !== undefined;
+  for (const target of targets) {
+    if (configuredTargets(target, getModelEntry).some((reverse) => keyOf(reverse) === requestedKey)) return 'recheck';
+  }
+  return 'one_way';
 }
 
-function resolvedTargets(requested: string, knownModels: ReadonlySet<string>, modelsConfig: Record<string, ModelEntry>): readonly string[] {
-  return hasDeclaredFallback(requested, modelsConfig)
-    ? configuredTargets(requested, modelsConfig)
-    : inferMirroredModelSiblings(requested, knownModels);
+function configuredAttemptCaps(requestedEntry: ModelEntry | undefined): readonly number[] | undefined {
+  return requestedEntry?.policy.fallback_attempt_caps;
 }
 
-function fallbackMode(requested: string, modelsConfig: Record<string, ModelEntry>): 'one_way' | 'recheck' {
-  const requestedKey = keyOf(requested);
-  const entry = modelsConfig[requested] ?? Object.entries(modelsConfig).find(([name]) => keyOf(name) === requestedKey)?.[1];
-  if (entry?.policy.fallback_mode) return entry.policy.fallback_mode;
-  return configuredTargets(requested, modelsConfig).some((target) =>
-    configuredTargets(target, modelsConfig).some((reverse) => keyOf(reverse) === requestedKey),
-  )
-    ? 'recheck'
-    : 'one_way';
-}
-
-function configuredAttemptCaps(requested: string, modelsConfig: Record<string, ModelEntry>): readonly number[] | undefined {
-  const requestedKey = keyOf(requested);
-  return (modelsConfig[requested] ?? Object.entries(modelsConfig).find(([name]) => keyOf(name) === requestedKey)?.[1])?.policy.fallback_attempt_caps;
-}
-export function buildModelFallbackRounds(
+function resolveModelFallbackRounds(
   requestedModel: string,
   knownModels: ReadonlySet<string>,
-  modelsConfig: Record<string, ModelEntry> = {},
-): string[][] {
+  getModelEntry: (model: string) => ModelEntry | undefined,
+): ModelFallbackResolution {
+  const requestedEntry = getModelEntry(requestedModel);
+  const declaredTargets = requestedEntry?.policy.fallback;
+  const hasDeclaredFallback = declaredTargets !== undefined;
+  const targets = declaredTargets ?? inferMirroredModelSiblings(requestedModel, knownModels);
   const catalog = catalogByKey(knownModels);
   const first = [requestedModel];
   const seen = new Set([keyOf(requestedModel)]);
-  for (const target of resolvedTargets(requestedModel, knownModels, modelsConfig)) {
+  for (const target of targets) {
     const key = keyOf(target);
     const resolved = catalog.get(key);
     if (resolved && !seen.has(key)) {
@@ -71,9 +88,20 @@ export function buildModelFallbackRounds(
       seen.add(key);
     }
   }
-  if (first.length <= 1 || !hasDeclaredFallback(requestedModel, modelsConfig)) return [first];
-  const second = fallbackMode(requestedModel, modelsConfig) === 'one_way' ? first.slice(1) : [...first];
-  return second.length ? [first, second] : [first];
+  if (first.length <= 1 || !hasDeclaredFallback) {
+    return { rounds: [first], requestedEntry, targets, hasDeclaredFallback, mode: 'one_way' };
+  }
+  const mode = fallbackMode(requestedModel, requestedEntry, targets, getModelEntry);
+  const second = mode === 'one_way' ? first.slice(1) : [...first];
+  return { rounds: second.length ? [first, second] : [first], requestedEntry, targets, hasDeclaredFallback, mode };
+}
+
+export function buildModelFallbackRounds(
+  requestedModel: string,
+  knownModels: ReadonlySet<string>,
+  modelsConfig: Record<string, ModelEntry> = {},
+): string[][] {
+  return resolveModelFallbackRounds(requestedModel, knownModels, createModelEntryLookup(modelsConfig)).rounds;
 }
 
 function normalizedBudget(maxAttempts: number): number {
@@ -110,18 +138,18 @@ export function buildModelFallbackPlan(
   maxAttempts: number = DEFAULT_FAMILY_ATTEMPT_BUDGET,
   modelsConfig: Record<string, ModelEntry> = {},
 ): ModelFallbackPass[][] {
-  const rounds = buildModelFallbackRounds(requestedModel, knownModels, modelsConfig);
+  const getModelEntry = createModelEntryLookup(modelsConfig);
+  const { rounds, requestedEntry, targets, hasDeclaredFallback, mode } = resolveModelFallbackRounds(requestedModel, knownModels, getModelEntry);
   if ((rounds[0]?.length ?? 0) <= 1) return [[{ model: requestedModel, attemptCap: null }]];
   const attemptBudget = normalizedBudget(maxAttempts);
-  const inferred = !hasDeclaredFallback(requestedModel, modelsConfig);
-  const targets = resolvedTargets(requestedModel, knownModels, modelsConfig);
+  const isInferred = !hasDeclaredFallback;
   const fairCap = Math.max(1, Math.floor(attemptBudget / (rounds[0]?.length ?? 1)));
   const first = firstRoundPlan(
     rounds[0] ?? [requestedModel],
     attemptBudget,
     [requestedModel, ...targets],
-    inferred ? 'one_way' : fallbackMode(requestedModel, modelsConfig),
-    inferred ? Array(rounds[0]?.length ?? 1).fill(fairCap) : configuredAttemptCaps(requestedModel, modelsConfig),
+    isInferred ? 'one_way' : mode,
+    isInferred ? Array(rounds[0]?.length ?? 1).fill(fairCap) : configuredAttemptCaps(requestedEntry),
   );
   const allowed = new Set(first.map(({ model }) => keyOf(model)));
   const result: ModelFallbackPass[][] = [first];
@@ -151,8 +179,9 @@ export function pickNextModelPass(
 }
 
 export function hasModelFamilyFallback(requestedModel: string, modelsConfig: Record<string, ModelEntry> = {}): boolean {
-  if (configuredTargets(requestedModel, modelsConfig).length > 0) return true;
   const requestedKey = keyOf(requestedModel);
+  const requestedEntry = modelsConfig[requestedModel] ?? Object.entries(modelsConfig).find(([name]) => keyOf(name) === requestedKey)?.[1];
+  if ((requestedEntry?.policy.fallback ?? []).length > 0) return true;
   return Object.values(modelsConfig).some((entry) => (entry.policy.fallback ?? []).some((target) => keyOf(target) === requestedKey));
 }
 
@@ -161,7 +190,16 @@ export function modelFallbackCandidates(
   knownModels: ReadonlySet<string>,
   modelsConfig: Record<string, ModelEntry> = {},
 ): string[] {
-  return [...new Set(buildModelFallbackRounds(requestedModel, knownModels, modelsConfig).flat())];
+  const seen = new Set<string>();
+  const candidates: string[] = [];
+  for (const round of buildModelFallbackRounds(requestedModel, knownModels, modelsConfig)) {
+    for (const model of round) {
+      if (seen.has(model)) continue;
+      seen.add(model);
+      candidates.push(model);
+    }
+  }
+  return candidates;
 }
 
 export function modelFailureDomainKey(node: RuntimeNode, logicalModel: string): string {
@@ -207,12 +245,11 @@ export function rememberFailedDomains(
     const node = nodesById.get(nodeId);
     if (node) failedDomains.add(modelFailureDomainKey(node, logicalModel));
   }
-  const keyFailures = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
   for (const attempt of attempts) {
     if (attempt.dispatched !== true || typeof attempt.node_id !== 'string') continue;
     const node = nodesById.get(attempt.node_id);
     if (!node) continue;
-    if (keyFailures.has(String(attempt.kind)) || isCredentialWideFailure(attempt)) {
+    if (KEY_FAILURE_KINDS.has(String(attempt.kind)) || isCredentialWideFailure(attempt)) {
       failedDomains.add(keyFailureDomainKey(node));
     }
     const rejectedRoute =

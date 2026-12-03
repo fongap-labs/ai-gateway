@@ -137,6 +137,23 @@ assert.deepEqual(
   ],
   'reversible model fallback rechecks the requested model like v0.1.5',
 );
+const caseInsensitiveFallbacks = {
+  'Case-Model': { policy: { fallback: ['first-peer'] } },
+  'case-model': { policy: { fallback: ['second-peer'] } },
+  'first-peer': { policy: { fallback: [] } },
+  'second-peer': { policy: { fallback: [] } },
+};
+const caseInsensitiveCatalog = new Set(Object.keys(caseInsensitiveFallbacks));
+assert.deepEqual(
+  buildModelFallbackRounds('CASE-MODEL', caseInsensitiveCatalog, caseInsensitiveFallbacks),
+  [['CASE-MODEL', 'first-peer'], ['first-peer']],
+  'case-insensitive lookup preserves the first configured normalized model key',
+);
+assert.deepEqual(
+  buildModelFallbackRounds('case-model', caseInsensitiveCatalog, caseInsensitiveFallbacks),
+  [['case-model', 'second-peer'], ['second-peer']],
+  'an exact configured model key takes priority over normalized key order',
+);
 assert.deepEqual(
   buildModelFallbackPlan('entry', fallbackCatalog, 6, fallbackModels)[0].map((step) => step.attemptCap),
   [3, 1, 1, 1],
