@@ -8,6 +8,7 @@ import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildExhaustedResponse } from '../apps/gateway/response/errors.ts';
 import { hasConfirmedUpstreamFailure } from '../apps/gateway/response/failover-evidence.ts';
+import { countDispatchableNodes, tierHasDispatchableNode } from '../apps/gateway/scheduling/scheduler.ts';
 import { redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { getModelsConfigDiagnostics, loadModelsConfig } from '../src/config/models.ts';
@@ -266,6 +267,32 @@ const publicConfig = loadGatewayConfig({ ...base });
 assert.equal(publicConfig.ready, true);
 assert.equal(publicConfig.hasConfigErrors, false);
 assert.deepEqual(Object.keys(publicConfig.tiers).sort(), ['1', '2']);
+const tier2Now = Date.now();
+const firstDispatchableTier2Node = { ...publicConfig.tiers[2][0], id: 'tier2-short-circuit-first' };
+const secondDispatchableTier2Node = { ...firstDispatchableTier2Node, id: 'tier2-short-circuit-second' };
+const tier2AvailabilityRequest = {
+  model: CUTOVER_MODEL,
+  protocol: firstDispatchableTier2Node.protocol,
+  surface: firstDispatchableTier2Node.surfaces[0],
+};
+const unreadTier2Node = new Proxy(
+  {},
+  {
+    get() {
+      throw new Error('Tier 2 availability must stop after the first eligible node');
+    },
+  },
+);
+assert.equal(
+  tierHasDispatchableNode([firstDispatchableTier2Node, unreadTier2Node], tier2AvailabilityRequest, new Set(), tier2Now),
+  true,
+  'Tier 2 boolean availability stops after the first dispatchable node',
+);
+assert.equal(
+  countDispatchableNodes([firstDispatchableTier2Node, secondDispatchableTier2Node], tier2AvailabilityRequest, new Set(), tier2Now),
+  2,
+  'Tier 2 dispatchable counts still inspect every eligible node',
+);
 assert.deepEqual(
   publicConfig.tiers[1].map((n) => n.id),
   ['free-a'],
