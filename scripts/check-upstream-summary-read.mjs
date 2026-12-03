@@ -185,7 +185,7 @@ const usagePayload = {
   reports: 1,
   missing: 0,
 };
-const usageEvent = { now, model: 'Code-Ultra', usage: usagePayload, exactGlobal: true, includeModel: true };
+const usageEvent = { now, model: 'Code-Ultra', usage: usagePayload, ttftMs: 250, exactGlobal: true, includeModel: true };
 await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', usageEvent);
 const committed = snapshotUsageBuffer();
 assert.equal(committed.batchAttempts, 1);
@@ -217,11 +217,17 @@ assert.equal(snapshotUsageBuffer().batchAttempts, 3);
 assert.equal(snapshotUsageBuffer().batchSuccesses, 2);
 assert.equal(snapshotUsageBuffer().pendingEvents, 0);
 assert.equal(writeCalls, 3);
-const modelInputBindings = writeBindings
-  .slice(bufferedBindingOffset)
-  .filter((statement) => statement.sql.includes('token_usage_model_hourly'))
-  .map((statement) => statement.values[2]);
-assert.deepEqual(modelInputBindings, [2, 2], 'aggregated usage must stay isolated from later caller mutation across retries');
+const modelUsageBindings = writeBindings.slice(bufferedBindingOffset).filter((statement) => statement.sql.includes('token_usage_model_hourly'));
+assert.equal(modelUsageBindings.length, 2);
+for (const statement of modelUsageBindings) {
+  assert.deepEqual(statement.values.slice(2, 10), [2, 4, 0, 0, 6, 2, 2, 0]);
+  assert.deepEqual(statement.values.slice(10, 18), [2, 0, 2, 0, 0, 0, 0, 0], 'TTFT counts must merge across events');
+  assert.deepEqual(statement.values.slice(18), [2, 4, 0, 0, 6, 2, 2, 0, 2, 0, 0, 0]);
+}
+assert.ok(
+  modelUsageBindings.every((statement) => !statement.values.includes(987654321)),
+  'aggregated usage must stay isolated from later caller mutation across retries',
+);
 const finalMetrics = await metricsResponse(new Request('https://gateway.example/metrics'), {}, 'usage-d1-test').text();
 assert.match(finalMetrics, /gateway_usage_d1_batches_failed_total\{\} 1/);
 assert.match(finalMetrics, /gateway_usage_d1_buffer_pending_events\{\} 0/);

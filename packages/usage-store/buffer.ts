@@ -106,8 +106,10 @@ function emptyPayload(): UsagePayload {
   };
 }
 
+const PAYLOAD_FIELDS: ReadonlyArray<keyof UsagePayload> = Object.keys(emptyPayload()) as Array<keyof UsagePayload>;
+
 function addPayload(target: UsagePayload, source: UsagePayload): void {
-  for (const field of Object.keys(target) as Array<keyof UsagePayload>) target[field] += source[field];
+  for (const field of PAYLOAD_FIELDS) target[field] += source[field];
 }
 
 function mergeEntry(into: Map<string, UsageEntry>, entry: UsageEntry): void {
@@ -125,9 +127,9 @@ function mergeEntry(into: Map<string, UsageEntry>, entry: UsageEntry): void {
   addPayload(current.payload, entry.payload);
   if (current.modelUpstream && entry.modelUpstream) addPayload(current.modelUpstream, entry.modelUpstream);
   current.successTtftCount += entry.successTtftCount;
-  current.ttftBuckets.forEach((count, index) => {
-    current.ttftBuckets[index] = count + (entry.ttftBuckets[index] ?? 0);
-  });
+  for (let index = 0; index < current.ttftBuckets.length; index++) {
+    current.ttftBuckets[index] = (current.ttftBuckets[index] ?? 0) + (entry.ttftBuckets[index] ?? 0);
+  }
   current.updatedAt = Math.max(current.updatedAt, entry.updatedAt);
   current.events += entry.events;
 }
