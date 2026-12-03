@@ -86,7 +86,7 @@ export async function hydrateSharedTier1Cooldowns(
   const kv = kvOf(env);
   if (!kv || activeNodeIds.length === 0) return;
   await Promise.all(
-    [...new Set(activeNodeIds)].map(async (nodeId) => {
+    activeNodeIds.map(async (nodeId) => {
       if (!nodeId || now < (readRetryAfterByNode.get(nodeId) ?? 0) || now - (readAtByNode.get(nodeId) ?? Number.NEGATIVE_INFINITY) < REFRESH_MS) {
         return;
       }
