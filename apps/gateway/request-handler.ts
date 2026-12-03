@@ -247,11 +247,23 @@ async function runAdmittedRequest(
     );
   }
 
-  const familyModels = new Set(modelPlan.flat().map((pass) => pass.model.trim().toLowerCase()));
-  const familyFallback = familyModels.size > 1;
+  let familyModelKey: string | undefined;
+  let hasFamilyFallback = false;
+  for (const round of modelPlan) {
+    for (const { model } of round) {
+      const currentModelKey = model.trim().toLowerCase();
+      if (familyModelKey === undefined) familyModelKey = currentModelKey;
+      else if (familyModelKey !== currentModelKey) {
+        hasFamilyFallback = true;
+        break;
+      }
+    }
+    if (hasFamilyFallback) break;
+  }
 
   const failedDomains = new Set<string>();
-  const nodesById = new Map(config.nodes.map((node) => [node.id, node] as const));
+  const nodesById = new Map<string, RuntimeNode>();
+  for (const node of config.nodes) nodesById.set(node.id, node);
 
   const baseFeasibility = new Map<string, RouteFeasibilityResult>([[requestedModel, feasibility]]);
   const feasibilityForModel = (model: string, excludedNodeIds?: ReadonlySet<string> | null): RouteFeasibilityResult => {
@@ -277,7 +289,7 @@ async function runAdmittedRequest(
   };
 
   const futureAttemptReserveFor = (futurePasses: ReadonlyArray<{ model: string; attemptCap: number | null }>, passAttemptCeiling: number): number => {
-    if (!familyFallback) return 0;
+    if (!hasFamilyFallback) return 0;
     let slotsLeft = Math.max(0, requestPolicy.maxAttempts - passAttemptCeiling);
     if (slotsLeft === 0) return 0;
     let reserved = 0;
@@ -372,10 +384,16 @@ async function runAdmittedRequest(
       requestPolicy.maxInFlight ?? null,
       failedDomainNodeIds(config.nodes, model, failedDomains),
     );
-  const upcomingPasses = (roundIndex: number, pending: ReadonlyArray<{ model: string; attemptCap: number | null }>) => [
-    ...pending,
-    ...pendingRounds.slice(roundIndex + 1).flat(),
-  ];
+  const upcomingPasses = (roundIndex: number, pending: ReadonlyArray<{ model: string; attemptCap: number | null }>) => {
+    const upcoming = [...pending];
+    for (let futureRoundIndex = roundIndex + 1; futureRoundIndex < pendingRounds.length; futureRoundIndex++) {
+      const futureRound = pendingRounds[futureRoundIndex];
+      if (futureRound) {
+        for (const pass of futureRound) upcoming.push(pass);
+      }
+    }
+    return upcoming;
+  };
   modelRoundsLoop: for (let roundIndex = 0; roundIndex < pendingRounds.length; roundIndex++) {
     const pending = pendingRounds[roundIndex] ?? [];
     while (pending.length > 0) {
@@ -480,7 +498,7 @@ async function runAdmittedRequest(
     exposeUpstreamInfo,
     reqDescriptor,
     knownModels,
-    familyFallback,
+    hasFamilyFallback,
   );
 }
 
