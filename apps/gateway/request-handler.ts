@@ -415,13 +415,14 @@ async function runAdmittedRequest(
 
       state.requestedModel = effectiveModel;
       const modelKey = effectiveModel.trim().toLowerCase();
-      const untriedLater = upcomingPasses(roundIndex, pending).some((later) => {
+      const remainingPasses = upcomingPasses(roundIndex, pending);
+      const untriedLater = remainingPasses.some((later) => {
         const laterKey = later.model.trim().toLowerCase();
         return laterKey !== modelKey && !triedModels.has(laterKey);
       });
       const earlierModelTried = [...triedModels].some((tried) => tried !== modelKey);
       triedModels.add(modelKey);
-      const futureAttemptReserve = futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling);
+      const futureAttemptReserve = futureAttemptReserveFor(remainingPasses, passAttemptCeiling);
       const effectiveLoopCtx: LoopContext = {
         ...loopCtx,
         feasibility: effectiveFeasibility,
@@ -454,7 +455,7 @@ async function runAdmittedRequest(
 
       const fallbackLoopCtx: LoopContext = {
         ...effectiveLoopCtx,
-        futureAttemptReserve: futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling),
+        futureAttemptReserve: futureAttemptReserveFor(remainingPasses, passAttemptCeiling),
       };
       const fbResult = await runFallbackChain({
         loopCtx: fallbackLoopCtx,
