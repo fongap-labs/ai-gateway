@@ -121,6 +121,17 @@ const fallbackModels = {
   last: { policy: { fallback: ['middle', 'high'] } },
 };
 const fallbackCatalog = new Set(Object.keys(fallbackModels));
+const inferredFamilyModels = new Set(['Alpha', 'Beta', 'Gamma', 'Air', 'x-Alpha', 'x-Beta', 'x-Gamma', 'x-Air']);
+assert.deepEqual(
+  buildModelFallbackRounds('Alpha', inferredFamilyModels),
+  [['Alpha', 'Beta', 'Gamma']],
+  'mirrored siblings preserve namespace order and never fall back to Air',
+);
+assert.deepEqual(
+  buildModelFallbackRounds('Alpha', new Set(['Alpha', 'Beta', 'Gamma', 'x-Alpha', 'x-Beta'])),
+  [['Alpha']],
+  'fewer than three mirrored slots do not infer a family',
+);
 assert.deepEqual(
   buildModelFallbackRounds('entry', fallbackCatalog, fallbackModels),
   [

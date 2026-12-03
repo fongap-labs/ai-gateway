@@ -33,13 +33,22 @@ export function inferMirroredModelSiblings(requested: string, knownModels: Reado
   const verified = new Set<string>();
   for (const [namespace, members] of families) {
     if (namespace === origin.namespace || !members.has(origin.slot)) continue;
-    const shared = [...own.keys()].filter((slot) => members.has(slot));
-    if (shared.length < 3) continue;
-    for (const slot of shared) verified.add(slot);
+    let sharedCount = 0;
+    for (const slot of own.keys()) {
+      if (members.has(slot) && ++sharedCount === 3) break;
+    }
+    if (sharedCount < 3) continue;
+    for (const slot of own.keys()) {
+      if (members.has(slot)) verified.add(slot);
+    }
   }
   if (!verified.has(origin.slot)) return [];
 
-  return [...own]
-    .filter(([slot, model]) => slot !== origin.slot && slot !== 'air' && verified.has(slot) && model.toLowerCase() !== requested.trim().toLowerCase())
-    .map(([, model]) => model);
+  const requestedKey = requested.trim().toLowerCase();
+  const siblings: string[] = [];
+  for (const [slot, model] of own) {
+    if (slot === origin.slot || slot === 'air' || !verified.has(slot) || model.toLowerCase() === requestedKey) continue;
+    siblings.push(model);
+  }
+  return siblings;
 }
