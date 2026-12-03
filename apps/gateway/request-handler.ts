@@ -426,7 +426,7 @@ async function runAdmittedRequest(
       const passPolicy = passAttemptCeiling === requestPolicy.maxAttempts ? requestPolicy : { ...requestPolicy, maxAttempts: passAttemptCeiling };
 
       const effectiveReqDescriptor = { ...reqDescriptor, model: effectiveModel };
-      state.attempted = failedDomainNodeIds(config.nodes, effectiveModel, failedDomains, reqDescriptor.surface);
+      failedDomainNodeIds(config.nodes, effectiveModel, failedDomains, reqDescriptor.surface, state.attempted);
       const domainExcluded = state.attempted.size;
       const effectiveFeasibility = feasibilityForModel(effectiveModel, state.attempted);
 
