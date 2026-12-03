@@ -6,9 +6,9 @@ import { pickTier1Candidate } from './tier1-scheduler.ts';
 export type RoutingStrategyId = 'p2c_ttft' | 'priority_lru';
 
 export type RoutingPickOptions = {
+  knownModels?: ReadonlySet<string> | null;
   now?: number;
   rng?: () => number;
-  knownModels?: ReadonlySet<string> | null;
   affinityAccountId?: string | null;
   evaluateAffinity?: boolean;
   excludeId?: string | null;

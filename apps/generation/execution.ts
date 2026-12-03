@@ -18,15 +18,16 @@ const MAX_NATIVE_REPLY_BYTES = 16 * 1024 * 1024;
 const MAX_CONVERTED_REPLY_BYTES = 2 * 1024 * 1024;
 
 type Invocation = ExecutionInvocation;
+type GenerationRoute = { node: RuntimeNode; physicalModel: string };
 
-function generationNode(nodes: readonly RuntimeNode[], invocation: Invocation, env: GatewayEnv): RuntimeNode | null {
+function generationRoute(nodes: readonly RuntimeNode[], invocation: Invocation, env: GatewayEnv): GenerationRoute | null {
   const node = nodes.find((candidate) => candidate.id === invocation.nodeId);
   if (!node || !isImageGenerationProvider(node.provider)) return null;
   if (!node.surfaces.includes('images_generations')) return null;
   const knownModels = collectKnownModels(nodes, env);
   if (!knownModels.has(invocation.logicalModel)) return null;
-  if (!resolvePhysicalModel(node, invocation.logicalModel, knownModels)) return null;
-  return node;
+  const physicalModel = resolvePhysicalModel(node, invocation.logicalModel);
+  return physicalModel ? { node, physicalModel } : null;
 }
 
 function nativeHeaders(upstream: Response): Headers {
@@ -55,8 +56,9 @@ function nativeHeaders(upstream: Response): Headers {
 export async function execute(request: Request, env: GatewayEnv, invocation: Invocation): Promise<Response> {
   const cfg = loadExecutionConfig(env);
   if (!cfg.ready || cfg.hasConfigErrors) return problem(503, 'generation_config_invalid');
-  const node = generationNode(cfg.nodes, invocation, env);
-  if (!node) return problem(404, 'generation_node_unavailable');
+  const route = generationRoute(cfg.nodes, invocation, env);
+  if (!route) return problem(404, 'generation_node_unavailable');
+  const { node, physicalModel } = route;
   if (!request.headers.get('content-type')?.toLowerCase().includes('application/json')) {
     return problem(415, 'generation_content_type_invalid');
   }
@@ -77,8 +79,6 @@ export async function execute(request: Request, env: GatewayEnv, invocation: Inv
 
   const adapter = getProviderAdapter(node.provider).image;
   if (!adapter) return problem(503, 'generation_adapter_missing');
-  const physicalModel = resolvePhysicalModel(node, invocation.logicalModel, collectKnownModels(cfg.nodes, env));
-  if (!physicalModel) return problem(404, 'generation_node_unavailable');
   let prepared: PreparedImageRequest;
   try {
     const candidate = adapter.prepare(node.baseUrl, physicalModel, {

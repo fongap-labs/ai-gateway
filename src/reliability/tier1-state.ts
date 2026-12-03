@@ -537,28 +537,6 @@ export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: num
   return Infinity;
 }
 
-export function tier1HasDeferredCapacity(
-  nodes: ReadonlyArray<RuntimeNode>,
-  req: RoutableRequest,
-  attempted: Set<string>,
-  now: number = Date.now(),
-  knownModels?: ReadonlySet<string> | null,
-): boolean {
-  for (const node of nodes ?? []) {
-    if (attempted.has(node.id) || node.tier !== 'tier-1') continue;
-    if (node.protocol !== req.protocol || !node.surfaces?.includes(req.surface) || !resolvePhysicalModel(node, req.model, knownModels)) continue;
-    const account = accounts.get(node.id);
-    if (!account || account.accountDisabled || account.accountCooldownUntil > now) continue;
-    if (account.rateLimitRecoveryUntil > now) return true;
-    if (upstreamModelCooldownRemainingMs(account, node, req.model, now) > 0) continue;
-    const model = account.models.get(req.model);
-    if (modelBlocked(model, now)) continue;
-    if ((model?.rateLimitRecoveryUntil ?? 0) > now) return true;
-    if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return true;
-  }
-  return false;
-}
-
 export function adoptTier1Cooldown(entry: Tier1SharedCooldown, now: number = Date.now()): void {
   if (!(entry.until > now)) return;
   if (entry.model) {

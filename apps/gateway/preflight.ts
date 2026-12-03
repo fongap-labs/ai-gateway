@@ -423,7 +423,6 @@ export async function preflight(
     requestedModel,
     requestDescriptor,
     tiers,
-    knownModels: callableModels,
     env,
   });
   let familyReachable = feasibility.reachable;
@@ -436,7 +435,6 @@ export async function preflight(
         requestedModel: effectiveModel,
         requestDescriptor: effectiveDescriptor,
         tiers,
-        knownModels: callableModels,
         env,
       });
       if (candidateFeasibility.reachable) {

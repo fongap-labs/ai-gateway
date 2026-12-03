@@ -97,7 +97,7 @@ export function isWildcardNode(node: { models: Record<string, string> }): boolea
 export function resolvePhysicalModel(
   node: { models: Record<string, string> },
   logicalModel: string,
-  knownModels?: ReadonlySet<string> | null,
+  _knownModels?: ReadonlySet<string> | null,
 ): string | null {
   if (!Object.hasOwn(node.models, logicalModel)) return null;
   const physical = node.models[logicalModel];

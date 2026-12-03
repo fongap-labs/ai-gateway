@@ -182,7 +182,7 @@ async function runAdmittedRequest(
       }
     : configuredTiers;
   const feasibility = imageInputRequired
-    ? evaluateRouteFeasibility({ route, requestedModel, requestDescriptor: reqDescriptor, tiers, knownModels, env })
+    ? evaluateRouteFeasibility({ route, requestedModel, requestDescriptor: reqDescriptor, tiers, env })
     : initialFeasibility;
   const requiresTools = Array.isArray(bodyJson.tools) && bodyJson.tools.length > 0;
   const modelsConfig = loadModelsConfig(env);
@@ -270,7 +270,6 @@ async function runAdmittedRequest(
       requestedModel: model,
       requestDescriptor: descriptor,
       tiers: scopedTiers,
-      knownModels,
       env,
     });
     if (!excludedNodeIds?.size) baseFeasibility.set(model, result);
@@ -313,7 +312,7 @@ async function runAdmittedRequest(
     tierAttemptsUsed: {},
   };
 
-  const tier1Choices = tiers[1].filter((node) => supportsRequest(node, reqDescriptor, knownModels)).length;
+  const tier1Choices = tiers[1].filter((node) => supportsRequest(node, reqDescriptor)).length;
   const sessionId = tier1Choices >= 2 ? resolveTier1SessionId(request, env) : null;
   const [, affinityRead] = await Promise.all([
     tiers[1].length > 0

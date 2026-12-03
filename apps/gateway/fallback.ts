@@ -51,8 +51,7 @@ export async function runFallbackChain({
   requestedModel: string;
   runTierLoop: TierLoopRunner;
 }): Promise<Response | null> {
-  const { env, requestId, exposeUpstreamInfo, request, state, policy, failoverBudgetMs, requestStartMs, tiers, bodyJson, knownModels, feasibility } =
-    loopCtx;
+  const { env, requestId, exposeUpstreamInfo, request, state, policy, failoverBudgetMs, requestStartMs, tiers, bodyJson, feasibility } = loopCtx;
   const fallbacks = feasibility?.fallbacks ?? [];
   const logger = getLogger(env);
   let conversionRejectedCount = 0;
@@ -157,7 +156,7 @@ export async function runFallbackChain({
       fbReqDescriptor,
       state.attempted,
       policy,
-      knownModels,
+      loopCtx.knownModels,
       policy.maxInFlight ?? null,
       state.tierAttemptsUsed,
     );

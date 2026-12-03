@@ -333,7 +333,7 @@ function earliestBlockingRetryAfterSec(
   let minMs = Infinity;
   for (const t of TIER_ORDER) {
     for (const node of tiers[t] ?? []) {
-      if (!supportsRequest(node, reqDescriptor, knownModels)) continue;
+      if (!supportsRequest(node, reqDescriptor)) continue;
       const wait = blockingWaitMs(node, reqDescriptor.model, now);
       if (wait < minMs) minMs = wait;
     }

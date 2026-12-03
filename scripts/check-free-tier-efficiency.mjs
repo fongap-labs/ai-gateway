@@ -20,7 +20,6 @@ import {
   settleTier1Quota,
   TIER1_FAILURE_STATES,
   tier1CountDispatchableNodes,
-  tier1HasDeferredCapacity,
   tier1QuotaState,
 } from '../src/reliability/tier1-state.ts';
 import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
@@ -295,10 +294,10 @@ for (const [rngValue, expected] of [
   assert.equal(pick?.node?.id, expected, 'P2C must choose the deterministic eligible peer');
   assert.equal(pick?.escapedFromAffinity, true);
 }
-const knownRoutingModels = new Set([routingModel]);
 const unmappedNode = { ...routingNodes[0], id: 'tier1-no-physical-map', models: {} };
 const mappedNode = { ...routingNodes[1], id: 'tier1-explicit-map' };
 const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [routingModel]: routingModel } };
+const knownRoutingModels = new Set([routingModel]);
 const eligibilityAt = Date.now();
 const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
 for (const node of routingNodes) {
@@ -324,10 +323,6 @@ assert.equal(isTier1Eligible(identityNode, routeRequest, eligibilityAt, knownRou
 const onlyMapped = pickTier1Candidate([unmappedNode, mappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels });
 assert.equal(onlyMapped?.node?.id, mappedNode.id, 'unmapped wildcard must not consume a physical attempt');
 if (onlyMapped?.node) releaseTier1Slot(onlyMapped.node.id, onlyMapped.releaseToken);
-const recovery = getTier1Account(unmappedNode.id);
-recovery.rateLimitRecoveryUntil = eligibilityAt + 20_000;
-assert.equal(tier1HasDeferredCapacity([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), false);
-
 const resetNode = { ...mappedNode, id: 'tier1-reset-window' };
 const resetAt = eligibilityAt + 60_000;
 recordTier1QuotaReport(resetNode.id, { remainingRequests: 0, resetAtMs: resetAt }, eligibilityAt);

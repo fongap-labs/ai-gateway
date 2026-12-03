@@ -22,6 +22,34 @@ export function isCredentialWideFailure(attempt: Readonly<Record<string, unknown
   );
 }
 
+export type RetryAttemptHistory = {
+  nextIndex: number;
+  dispatchedAttempts: Array<Readonly<Record<string, unknown>>>;
+  dispatchedNodeIds: string[];
+  credentialWideFailureNodeIds: string[];
+};
+
+export function createRetryAttemptHistory(): RetryAttemptHistory {
+  return {
+    nextIndex: 0,
+    dispatchedAttempts: [],
+    dispatchedNodeIds: [],
+    credentialWideFailureNodeIds: [],
+  };
+}
+
+export function syncRetryAttemptHistory(history: RetryAttemptHistory, attempts: ReadonlyArray<Readonly<Record<string, unknown>>>): void {
+  while (history.nextIndex < attempts.length) {
+    const attempt = attempts[history.nextIndex];
+    history.nextIndex++;
+    if (attempt?.dispatched !== true) continue;
+    const nodeId = String(attempt.node_id ?? '');
+    history.dispatchedAttempts.push(attempt);
+    history.dispatchedNodeIds.push(nodeId);
+    if (isCredentialWideFailure(attempt)) history.credentialWideFailureNodeIds.push(nodeId);
+  }
+}
+
 export function preferUntriedCredentials(
   candidates: ReadonlyArray<RuntimeNode>,
   allNodes: ReadonlyArray<RuntimeNode>,
