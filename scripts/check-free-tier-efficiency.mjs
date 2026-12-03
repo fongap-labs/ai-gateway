@@ -7,6 +7,7 @@ import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/sche
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
+import { __resetTier1HeatForTests, recordTier1ProviderModelRateLimit, tier1ProviderModelHeatFactor } from '../src/reliability/tier1-heat.ts';
 import {
   __resetTier1StateForTests,
   claimTier1Slot,
@@ -326,6 +327,30 @@ for (const node of routingNodes) {
     calculateTier1Score(node, routingModel, routingNodes, 1, eligibilityAt),
   );
 }
+__resetTier1HeatForTests();
+const heatCandidates = routingNodes.map((node, index) => ({ ...node, id: `heat-peer-${index}` }));
+for (const accountId of ['heat-limited-a', 'heat-limited-b', 'heat-limited-c']) {
+  recordTier1ProviderModelRateLimit('test-provider', 'upstream-free-p2c', accountId, eligibilityAt);
+}
+const sharedProviderHeatFactor = tier1ProviderModelHeatFactor('test-provider', 'upstream-free-p2c', eligibilityAt);
+assert.equal(sharedProviderHeatFactor, 1.15, 'same provider/model candidates share one heat factor');
+const heatBaseline = tier1TtftBaseline(routingModel, heatCandidates);
+const expectedHeatAvailability = Math.min(
+  ...heatCandidates.map((node) => calculateTier1Score(node, routingModel, heatCandidates, 1, eligibilityAt, heatBaseline, sharedProviderHeatFactor)),
+);
+assert.equal(
+  tier1ModelAvailability(heatCandidates, routeRequest, eligibilityAt, knownRoutingModels),
+  expectedHeatAvailability,
+  'cached provider heat must preserve Tier 1 model availability scores',
+);
+const heatedPick = pickTier1Candidate(heatCandidates, routeRequest, new Set(), {
+  knownModels: knownRoutingModels,
+  now: eligibilityAt,
+  rng: () => 0,
+});
+assert.equal(heatedPick?.node?.id, heatCandidates[0].id, 'provider heat must preserve deterministic P2C selection');
+if (heatedPick?.node) releaseTier1Slot(heatedPick.node.id, heatedPick.releaseToken);
+__resetTier1HeatForTests();
 const halfOpenNode = { ...mappedNode, id: 'tier1-availability-half-open' };
 const halfOpenState = getTier1Model(halfOpenNode.id, routingModel);
 halfOpenState.failureState = TIER1_FAILURE_STATES.COOLDOWN;
