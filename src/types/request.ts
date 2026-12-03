@@ -55,6 +55,7 @@ export type LoopState = {
   maxDispatches: number;
   requestedModel: string;
   nodes: ReadonlyArray<RuntimeNode>;
+  nodeById?: ReadonlyMap<string, RuntimeNode>;
   knownModels?: ReadonlySet<string>;
 };
 

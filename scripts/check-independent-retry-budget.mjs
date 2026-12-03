@@ -109,6 +109,7 @@ assert.equal(active[4].tryAcquire(true), false, 'a completed request cannot reac
 assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 2 });
 
 const tierLoop = readFileSync(new URL('../apps/gateway/tier-loop.ts', import.meta.url), 'utf8');
+const requestHandler = readFileSync(new URL('../apps/gateway/request-handler.ts', import.meta.url), 'utf8');
 assert.match(tierLoop, /const retryDecision = mayDispatchNextAttempt\(state, node\)/);
 const retryHelper = tierLoop.slice(tierLoop.indexOf('function mayDispatchNextAttempt'), tierLoop.indexOf('export async function runTierLoop'));
 assert.doesNotMatch(retryHelper, /state\.retryShed\s*=/, 'budget denial must not stop later independent tiers before they are examined');
@@ -119,6 +120,8 @@ assert.match(tierLoop, /preferUntriedCredentialSlots\(/);
 assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts, knownNodeById\)/, 'index only appended retry records');
 assert.doesNotMatch(tierLoop, /state\.attempts\.filter\(/, 'avoid rescanning and reallocating the complete attempt history');
 assert.match(tierLoop, /retryHistory\.credentialWideFailureCredentialIds/, 'hard-exclude only proven credential-wide failures');
+assert.match(tierLoop, /state\.nodeById \?\? new Map/, 'reuse the request-scoped node index across fallback passes');
+assert.match(requestHandler, /nodeById: nodesById/, 'reuse the index already built for failure-domain tracking');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
 assert.match(
   tierLoop,

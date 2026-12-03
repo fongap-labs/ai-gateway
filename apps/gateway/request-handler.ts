@@ -308,6 +308,7 @@ async function runAdmittedRequest(
     maxDispatches: requestPolicy.maxAttempts + limits.maxHedgesPerRequest,
     requestedModel,
     nodes: config.nodes,
+    nodeById: nodesById,
     knownModels,
     tierAttemptsUsed: {},
   };
