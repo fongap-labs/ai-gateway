@@ -149,16 +149,21 @@ assert.match(broken.error, /loadUpstreamSummary: hourly unavailable/);
 __resetUsageBufferForTests();
 let writeCalls = 0;
 let failNextBatch = false;
+const writeBindings = [];
 const writeD1 = {
-  prepare() {
+  prepare(sql) {
     return {
-      bind() {
+      sql,
+      values: [],
+      bind(...values) {
+        this.values = values;
         return this;
       },
     };
   },
   async batch(statements) {
     writeCalls++;
+    writeBindings.push(...statements.map((statement) => ({ sql: statement.sql, values: statement.values })));
     if (failNextBatch) {
       failNextBatch = false;
       throw new Error('temporary D1 outage');
@@ -189,24 +194,34 @@ assert.equal(committed.batchFailures, 0);
 assert.ok(committed.reportedRowsWritten > 0);
 assert.equal(committed.statementsWithoutRowMetadata, 0);
 assert.equal(committed.pendingEvents, 0);
+const bufferedBindingOffset = writeBindings.length;
 await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', usageEvent);
-assert.equal(snapshotUsageBuffer().pendingEvents, 1);
+await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', usageEvent);
+assert.equal(snapshotUsageBuffer().pendingEvents, 2);
 assert.ok(snapshotUsageBuffer(Date.now() + 5_000).oldestPendingAgeSeconds >= 5, 'pending event age advances without D1 I/O');
 assert.equal(writeCalls, 1, 'buffered events must not trigger an extra D1 write');
 const beforeMetrics = await metricsResponse(new Request('https://gateway.example/metrics'), {}, 'usage-d1-test').text();
-assert.match(beforeMetrics, /gateway_usage_d1_buffer_pending_events\{\} 1/);
+assert.match(beforeMetrics, /gateway_usage_d1_buffer_pending_events\{\} 2/);
 assert.match(beforeMetrics, /gateway_usage_d1_buffer_oldest_pending_age_seconds\{\} \d+/);
 assert.equal(writeCalls, 1, 'metrics must never query or flush D1');
+const originalInputTokens = usagePayload.input;
+usagePayload.input = 987654321;
 failNextBatch = true;
 await assert.rejects(flushUsageBuffer(), /temporary D1 outage/);
 assert.equal(snapshotUsageBuffer().batchFailures, 1);
-assert.equal(snapshotUsageBuffer().pendingEvents, 1, 'a failed batch must requeue its usage increments');
+assert.equal(snapshotUsageBuffer().pendingEvents, 2, 'a failed batch must requeue its usage increments');
 assert.ok(snapshotUsageBuffer(Date.now() + 5_000).oldestPendingAgeSeconds >= 5, 'failed batch retains the oldest event age');
 await flushUsageBuffer();
+usagePayload.input = originalInputTokens;
 assert.equal(snapshotUsageBuffer().batchAttempts, 3);
 assert.equal(snapshotUsageBuffer().batchSuccesses, 2);
 assert.equal(snapshotUsageBuffer().pendingEvents, 0);
 assert.equal(writeCalls, 3);
+const modelInputBindings = writeBindings
+  .slice(bufferedBindingOffset)
+  .filter((statement) => statement.sql.includes('token_usage_model_hourly'))
+  .map((statement) => statement.values[2]);
+assert.deepEqual(modelInputBindings, [2, 2], 'aggregated usage must stay isolated from later caller mutation across retries');
 const finalMetrics = await metricsResponse(new Request('https://gateway.example/metrics'), {}, 'usage-d1-test').text();
 assert.match(finalMetrics, /gateway_usage_d1_batches_failed_total\{\} 1/);
 assert.match(finalMetrics, /gateway_usage_d1_buffer_pending_events\{\} 0/);
