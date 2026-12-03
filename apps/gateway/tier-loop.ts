@@ -65,7 +65,8 @@ export async function runTierLoop(
     overrideTierCaps ??
     computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
   const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
-  const knownNodeById = new Map(knownNodes.map((node) => [node.id, node]));
+  const knownNodeById = state.nodeById ?? new Map(knownNodes.map((node) => [node.id, node]));
+  state.nodeById ??= knownNodeById;
   const retryHistory = createRetryAttemptHistory();
   let retryBudgetDenial: { kind: string; independentKey: boolean; tierNumber: number } | null = null;
   for (const tierNumber of TIER_ORDER) {
