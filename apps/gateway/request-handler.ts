@@ -185,15 +185,16 @@ async function runAdmittedRequest(
     ? evaluateRouteFeasibility({ route, requestedModel, requestDescriptor: reqDescriptor, tiers, knownModels, env })
     : initialFeasibility;
   const requiresTools = Array.isArray(bodyJson.tools) && bodyJson.tools.length > 0;
+  const modelsConfig = loadModelsConfig(env);
   const configuredPlan =
     route === 'openai_images'
       ? [[{ model: requestedModel, attemptCap: null }]]
-      : buildModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, loadModelsConfig(env));
+      : buildModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
   const modelPlan = configuredPlan
     .map((round) =>
       round.filter(({ model }) => {
         const capabilities = modelRegistryEntry(env, model).catalog.capabilities;
-        const declared = loadModelsConfig(env)[model]?.catalog.capabilities;
+        const declared = modelsConfig[model]?.catalog.capabilities;
         if (imageInputRequired && capabilities.vision !== true) return false;
         if (requiresTools && declared?.tools === false) return false;
         if (clientWantsStream && declared?.stream === false) return false;

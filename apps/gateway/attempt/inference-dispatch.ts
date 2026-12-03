@@ -144,16 +144,10 @@ export async function dispatchInferenceAttempt(
   }
   const windowMs = c.attemptCapMs ? Math.min(attemptBudgetMs, c.attemptCapMs) : attemptBudgetMs;
   c.attemptDeadlineMs = Math.min(Date.now() + windowMs, c.requestStartMs + c.failoverBudgetMs, Date.now() + 540_000);
-  const headersTimeout = attemptHeadersTimeoutMs(
-    hasBufferedResponse || c.takeRemainingWindow ? Math.max(streamingHeadersMs, windowMs) : streamingHeadersMs,
-    Math.max(1, c.attemptDeadlineMs - Date.now()),
-    1,
-  );
-  const upstreamHeadersTimeoutMs = attemptHeadersTimeoutMs(
-    hasBufferedResponse || c.takeRemainingWindow ? Math.max(streamingHeadersMs, windowMs) : streamingHeadersMs,
-    Math.max(1, c.attemptDeadlineMs - Date.now()),
-    1,
-  );
+  const attemptDeadlineRemainingMs = Math.max(1, c.attemptDeadlineMs - Date.now());
+  const boundedHeadersTimeoutMs = hasBufferedResponse || c.takeRemainingWindow ? Math.max(streamingHeadersMs, windowMs) : streamingHeadersMs;
+  const headersTimeout = attemptHeadersTimeoutMs(boundedHeadersTimeoutMs, attemptDeadlineRemainingMs, 1);
+  const upstreamHeadersTimeoutMs = headersTimeout;
   const upstreamHeadersDeadlineMs = centerResponseDeadlineMs(Date.now() + upstreamHeadersTimeoutMs);
   const bufferedResponseDeadlineMs = returnTranslatedObject ? centerResponseDeadlineMs(c.attemptDeadlineMs) : undefined;
 

@@ -54,14 +54,18 @@ export function pickTier1Candidate(
   let hasEscapedFromAffinity = false;
   let updateAffinity = !affinityAccountId;
 
-  const scoreFor = (node: RuntimeNode, shouldIncludeAffinity: boolean = true): number =>
-    calculateTier1Score(
+  let ttftBaseline: number | undefined;
+  const scoreFor = (node: RuntimeNode, shouldIncludeAffinity: boolean = true): number => {
+    ttftBaseline ??= tier1TtftBaseline(req.model, eligible);
+    return calculateTier1Score(
       node,
       req.model,
       eligible,
       tier1SelectionHeatFactor(node, shouldIncludeAffinity ? tier1AffinityFactor(node.id, affinityAccountId) : 1),
       now,
+      ttftBaseline,
     );
+  };
 
   if (eligible.length === 1) {
     const only = eligible[0];
