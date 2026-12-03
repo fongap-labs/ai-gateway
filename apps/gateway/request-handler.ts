@@ -28,7 +28,7 @@ import { RetrySlot } from './reliability/retry-budget.ts';
 import { hydrateSharedTier1Cooldowns, waitForSharedTier1CooldownWrites } from './reliability/tier1-shared-cooldowns.ts';
 import { buildBudgetExhaustedResponse, buildExhaustedResponse, gatewayError } from './response/errors.ts';
 import { hasConfirmedUpstreamFailure } from './response/failover-evidence.ts';
-import { supportsRequest } from './scheduling/scheduler.ts';
+import { hasAtLeastTwoSupportedNodes } from './scheduling/scheduler.ts';
 import { makeTier1Rng } from './scheduling/tier-policy.ts';
 import { readTier1Affinity, resolveTier1SessionId, shouldEvaluateAffinity } from './scheduling/tier1-affinity.ts';
 import { tier1ModelAvailability } from './scheduling/tier1-scheduler.ts';
@@ -336,11 +336,7 @@ async function runAdmittedRequest(
     tierAttemptsUsed: {},
   };
 
-  let tier1Choices = 0;
-  for (const node of tiers[1]) {
-    if (supportsRequest(node, reqDescriptor)) tier1Choices++;
-  }
-  const sessionId = tier1Choices >= 2 ? resolveTier1SessionId(request, env) : null;
+  const sessionId = hasAtLeastTwoSupportedNodes(tiers[1], reqDescriptor) ? resolveTier1SessionId(request, env) : null;
   const [, affinityRead] = await Promise.all([
     tiers[1].length > 0
       ? hydrateSharedTier1Cooldowns(

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { hasAtLeastTwoSupportedNodes } from '../apps/gateway/scheduling/scheduler.ts';
 import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
@@ -282,6 +283,15 @@ for (const [id, ttft] of [
   for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) recordTier1Ttft(id, routingModel, ttft);
 }
 const routeRequest = { model: routingModel, protocol: 'openai', surface: 'chat_completions', bodyChars: 100 };
+assert.equal(hasAtLeastTwoSupportedNodes([routingNodes[0], routingNodes[1]], routeRequest), true);
+assert.equal(hasAtLeastTwoSupportedNodes([routingNodes[0]], routeRequest), false);
+const unreadTier1Node = { ...routingNodes[0], id: 'tier1-unread-candidate' };
+Object.defineProperty(unreadTier1Node, 'protocol', {
+  get() {
+    throw new Error('candidate scan must stop after finding two supported nodes');
+  },
+});
+assert.equal(hasAtLeastTwoSupportedNodes([routingNodes[0], routingNodes[1], unreadTier1Node], routeRequest), true);
 for (const [rngValue, expected] of [
   [0, 'peer-a'],
   [0.99999, 'peer-b'],
