@@ -8,12 +8,12 @@ import type { FailureKind } from '../../../src/reliability/classify.ts';
 import { KIND as FAILURE_KIND } from '../../../src/reliability/classify.ts';
 import { getCooldownRemainingMs, getModelCooldownRemainingMs } from '../../../src/reliability/node-state.ts';
 import { tier1BlockingWaitMs } from '../../../src/reliability/tier1-state.ts';
-import { supportsRequest } from '../../../src/scheduler/scheduler.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { LoopState, RequestDescriptor } from '../../../src/types/request.ts';
 import type { TierMap } from '../../../src/types/scheduler.ts';
 import { modelFallbackCandidates } from '../policy/model-fallback.ts';
 import { TIER_ORDER } from '../policy/router.ts';
+import { supportsRequest } from '../scheduling/scheduler.ts';
 
 const GATEWAY_ERROR_CODE = Object.freeze({
   FAILOVER_BUDGET_EXHAUSTED: 'gateway_failover_budget_exhausted',

@@ -63,6 +63,8 @@ export async function runTierLoop(
   const tierCaps =
     overrideTierCaps ??
     computeTierCaps(tiers, reqDescriptor, state.attempted, policy, knownModels, policy.maxInFlight ?? null, state.tierAttemptsUsed);
+  const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
+  const knownNodeById = new Map(knownNodes.map((node) => [node.id, node]));
   let retryBudgetDenial: { kind: string; independentKey: boolean; tierNumber: number } | null = null;
   for (const tierNumber of TIER_ORDER) {
     const cap = tierCaps[tierNumber] ?? 0;
@@ -94,7 +96,6 @@ export async function runTierLoop(
         raceLostIds,
         maxInFlight: policy.maxInFlight ?? null,
       };
-      const knownNodes = state.nodes ?? [...tiers[1], ...tiers[2]];
       const dispatchedAttempts = state.attempts.filter((attempt) => attempt.dispatched === true);
       const strictlyAttempted =
         preferUntriedCredentials(
@@ -102,13 +103,21 @@ export async function runTierLoop(
           knownNodes,
           dispatchedAttempts.filter(isCredentialWideFailure).map((attempt) => String(attempt.node_id ?? '')),
           state.attempted,
+          knownNodeById,
         ) ?? state.attempted;
-      const providerPreferredAttempted = preferUntriedFailureProviders(tiers[tierNumber], knownNodes, dispatchedAttempts, strictlyAttempted);
+      const providerPreferredAttempted = preferUntriedFailureProviders(
+        tiers[tierNumber],
+        knownNodes,
+        dispatchedAttempts,
+        strictlyAttempted,
+        knownNodeById,
+      );
       const preferredAttempted = preferUntriedCredentials(
         tiers[tierNumber],
         knownNodes,
         dispatchedAttempts.map((attempt) => String(attempt.node_id ?? '')),
         providerPreferredAttempted ?? strictlyAttempted,
+        knownNodeById,
       );
       const pick =
         (preferredAttempted ? pickForTier(tierNumber, tiers[tierNumber], reqDescriptor, preferredAttempted, pickOpts) : null) ??

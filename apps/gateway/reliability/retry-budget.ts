@@ -27,11 +27,12 @@ export function preferUntriedCredentials(
   allNodes: ReadonlyArray<RuntimeNode>,
   priorAttemptNodeIds: Iterable<string>,
   attempted: ReadonlySet<string>,
+  nodeById?: ReadonlyMap<string, RuntimeNode>,
 ): Set<string> | null {
-  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
   const usedCredentialIds = new Set<string>();
   for (const id of priorAttemptNodeIds) {
-    const node = nodeById.get(id);
+    const node = resolvedNodeById.get(id);
     if (node) usedCredentialIds.add(credentialSlotId(node));
   }
   if (!usedCredentialIds.size) return null;
@@ -51,8 +52,9 @@ export function preferUntriedFailureProviders(
   allNodes: ReadonlyArray<RuntimeNode>,
   priorAttempts: ReadonlyArray<Readonly<Record<string, unknown>>>,
   attempted: ReadonlySet<string>,
+  nodeById?: ReadonlyMap<string, RuntimeNode>,
 ): Set<string> | null {
-  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
   const failedProviders = new Set<string>();
   for (const attempt of priorAttempts) {
     if (attempt.dispatched !== true) continue;
@@ -63,7 +65,7 @@ export function preferUntriedFailureProviders(
       kind === KIND.NETWORK ||
       (kind === KIND.SERVER && (attempt.status === 502 || attempt.status === 504));
     if (!upstreamFailure || typeof attempt.node_id !== 'string') continue;
-    const node = nodeById.get(attempt.node_id);
+    const node = resolvedNodeById.get(attempt.node_id);
     if (node) failedProviders.add(`${node.tier}:${node.provider}`);
   }
   if (!failedProviders.size) return null;
@@ -141,4 +143,7 @@ export function __resetRetryBudgetForTests(): void {
   activeRequests = 0;
   retryingRequests = 0;
   deniedTotal = 0;
+}
+function nodeMapFor(allNodes: ReadonlyArray<RuntimeNode>, nodeById?: ReadonlyMap<string, RuntimeNode>): ReadonlyMap<string, RuntimeNode> {
+  return nodeById ?? new Map(allNodes.map((node) => [node.id, node]));
 }

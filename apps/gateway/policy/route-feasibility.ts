@@ -1,10 +1,10 @@
 import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import { getFallbackChain } from '../../../src/config/protocol-fallbacks.ts';
-import { supportsRequest } from '../../../src/scheduler/scheduler.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { Protocol, Surface } from '../../../src/types/protocol.ts';
 import type { RequestDescriptor, RouteFeasibilityResult } from '../../../src/types/request.ts';
 import type { TierMap } from '../../../src/types/scheduler.ts';
+import { supportsRequest } from '../scheduling/scheduler.ts';
 import { TIER_ORDER } from './router.ts';
 
 export function evaluateRouteFeasibility({
