@@ -66,7 +66,7 @@ export async function authorizeCredentials(credentials: readonly string[], env: 
           mode: 'grouped',
           group: key.group,
           allowAll: key.allowAll,
-          allowlist: key.allowAll ? undefined : new Set(key.allowlist),
+          allowlist: key.allowAll ? undefined : key.allowlist,
         };
       }
     }

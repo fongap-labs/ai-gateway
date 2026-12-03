@@ -20,7 +20,7 @@ export type RawBody = { text: string };
 
 export type AuthResult =
   | { authorized: false; mode: 'none' | 'grouped' }
-  | { authorized: true; mode: 'grouped'; group: string; allowAll: boolean; allowlist: Set<string> | undefined }
+  | { authorized: true; mode: 'grouped'; group: string; allowAll: boolean; allowlist: ReadonlySet<string> | undefined }
   | { authorized: true; mode: 'skip'; group: null };
 
 export type RouteFeasibilityResult = {
