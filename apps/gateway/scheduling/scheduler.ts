@@ -60,7 +60,10 @@ export function tierHasDispatchableNode(
   now: number = Date.now(),
   knownModels?: ReadonlySet<string> | null,
 ): boolean {
-  return countDispatchableNodes(tierNodes, req, attempted, now, knownModels) > 0;
+  for (const node of tierNodes) {
+    if (isDispatchableNode(node, req, attempted, now, knownModels)) return true;
+  }
+  return false;
 }
 
 export function countDispatchableNodes(
@@ -72,13 +75,22 @@ export function countDispatchableNodes(
 ): number {
   let count = 0;
   for (const node of tierNodes) {
-    if (attempted.has(node.id)) continue;
-    if (!supportsRequest(node, req, knownModels)) continue;
-    if (peekAvailability(node.id, now) === 'no') continue;
-    if (isModelCooling(node.id, req.model, now)) continue;
-    count++;
+    if (isDispatchableNode(node, req, attempted, now, knownModels)) count++;
   }
   return count;
+}
+
+function isDispatchableNode(
+  node: RuntimeNode,
+  req: RoutableRequest,
+  attempted: Set<string>,
+  now: number,
+  knownModels?: ReadonlySet<string> | null,
+): boolean {
+  if (attempted.has(node.id)) return false;
+  if (!supportsRequest(node, req, knownModels)) return false;
+  if (peekAvailability(node.id, now) === 'no') return false;
+  return !isModelCooling(node.id, req.model, now);
 }
 
 const HEALTH_TIE_BAND = 10;
