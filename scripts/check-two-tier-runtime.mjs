@@ -1187,7 +1187,7 @@ const kv = {
   },
 };
 const kvEnv = { TIER1_AFFINITY: kv };
-await hydrateSharedTier1Cooldowns(kvEnv, Date.now(), ['metric-test-account']);
+await hydrateSharedTier1Cooldowns(kvEnv, Date.now(), ['metric-test-account', 'metric-test-account']);
 assert.equal(snapshotSharedTier1Cooldowns().reads, 1);
 const tasks = [];
 const now = Date.now();
