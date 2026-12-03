@@ -300,6 +300,16 @@ const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [
 const knownRoutingModels = new Set([routingModel]);
 const eligibilityAt = Date.now();
 const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
+assert.equal(sharedBaseline, 200, 'odd TTFT sample counts must use the middle value');
+const evenBaselineModel = 'free-p2c-even-baseline';
+const evenBaselineNodes = ['even-peer-a', 'even-peer-b'].map((id) => ({
+  ...routingNodes[0],
+  id,
+}));
+for (const [node, ttft] of evenBaselineNodes.map((node, index) => [node, index === 0 ? 100 : 300])) {
+  for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) recordTier1Ttft(node.id, evenBaselineModel, ttft);
+}
+assert.equal(tier1TtftBaseline(evenBaselineModel, evenBaselineNodes), 200, 'even TTFT sample counts must average the two middle values');
 for (const node of routingNodes) {
   assert.equal(
     calculateTier1Score(node, routingModel, routingNodes, 1, eligibilityAt, sharedBaseline),
