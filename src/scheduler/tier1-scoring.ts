@@ -14,14 +14,14 @@ export const TIER1_TTFT_CONFIDENCE_SAMPLES = 2;
 export const TIER1_TTFT_FACTOR_MIN = 0.85;
 export const TIER1_TTFT_FACTOR_MAX = 1.5;
 
-function median(values: ReadonlyArray<number>): number {
-  const ordered = [...values].sort((a, b) => a - b);
-  if (ordered.length === 0) return TIER1_NEUTRAL_TTFT_MS;
-  const middle = Math.floor(ordered.length / 2);
-  const upper = ordered[middle];
+function median(values: number[]): number {
+  values.sort((a, b) => a - b);
+  if (values.length === 0) return TIER1_NEUTRAL_TTFT_MS;
+  const middle = Math.floor(values.length / 2);
+  const upper = values[middle];
   if (upper === undefined) return TIER1_NEUTRAL_TTFT_MS;
-  if (ordered.length % 2) return upper;
-  const lower = ordered[middle - 1] ?? upper;
+  if (values.length % 2) return upper;
+  const lower = values[middle - 1] ?? upper;
   return (lower + upper) / 2;
 }
 
