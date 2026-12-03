@@ -22,7 +22,8 @@ function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): Retry
   if (state.retryShed) return { allowed: false };
   const last = state.attempts.at(-1);
   if (!last || !isSpeculativeRetryAfter(last.kind)) return { allowed: true };
-  const lastNode = typeof last.node_id === 'string' ? state.nodes?.find((node) => node.id === last.node_id) : undefined;
+  const lastNodeId = typeof last.node_id === 'string' ? last.node_id : null;
+  const lastNode = lastNodeId === null ? undefined : (state.nodeById?.get(lastNodeId) ?? state.nodes?.find((node) => node.id === lastNodeId));
   const independentKey = isIndependentKeyRecovery(lastNode, candidate);
   if (!state.retrySlot || state.retrySlot.tryAcquire(independentKey)) return { allowed: true };
   return { allowed: false, budgetDenied: { kind: String(last.kind), independentKey } };
