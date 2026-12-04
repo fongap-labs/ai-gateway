@@ -9,7 +9,8 @@ import {
   type UsageStatement,
 } from './statements.ts';
 
-const FLUSH_INTERVAL_MS = 60_000;
+const FLUSH_INTERVAL_MS = 300_000;
+const FLUSH_RETRY_BACKOFF_MS = 60_000;
 const FLUSH_EVENT_THRESHOLD = 500;
 const MAX_BUFFERED_EVENTS = 1_000;
 const EMPTY_TTFT_BUCKETS: number[] = [];
@@ -143,12 +144,14 @@ function clearFlushTimer(): void {
 
 function armFlushTimer(): void {
   if (flushTimer !== null || pendingByDatabase.size === 0) return;
+  const retryDelayMs = lastFailureAt > 0 ? lastFailureAt + FLUSH_RETRY_BACKOFF_MS - Date.now() : 0;
+  const flushDelayMs = retryDelayMs > 0 ? Math.min(FLUSH_INTERVAL_MS, retryDelayMs) : FLUSH_INTERVAL_MS;
   flushTimer = setTimeout(() => {
     flushTimer = null;
     void flushUsageBuffer().catch((error) => {
       console.error('token-stats buffered flush failed:', (error as Error)?.message || error);
     });
-  }, FLUSH_INTERVAL_MS);
+  }, flushDelayMs);
   (flushTimer as unknown as { unref?: () => void }).unref?.();
 }
 
@@ -214,7 +217,7 @@ export function bufferPersist(env: GatewayEnv, kind: UsageKind, event: UsageEven
 
   const now = Date.now();
   if (lastFlushAt === 0) lastFlushAt = now;
-  const isRetryWindowOpen = now - lastFailureAt >= FLUSH_INTERVAL_MS;
+  const isRetryWindowOpen = now - lastFailureAt >= FLUSH_RETRY_BACKOFF_MS;
   const isFlushDue = bufferedEvents >= FLUSH_EVENT_THRESHOLD || now - lastFlushAt >= FLUSH_INTERVAL_MS;
   if (!databasesWithInitialFlush.has(database) && isRetryWindowOpen) {
     databasesWithInitialFlush.add(database);

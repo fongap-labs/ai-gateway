@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { __resetUsageBufferForTests, bufferPersist, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
+import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
 
@@ -343,5 +343,77 @@ const boundedMetrics = await metricsResponse(new Request('https://gateway.exampl
 assert.match(boundedMetrics, /gateway_usage_d1_buffer_dropped_events_total\{\} 1/);
 __resetUsageBufferForTests();
 assert.equal(snapshotUsageBuffer().droppedEvents, 0, 'test reset clears the dropped-event counter');
+
+__resetUsageBufferForTests();
+const originalDateNow = Date.now;
+let fakeNow = originalDateNow();
+Date.now = () => fakeNow;
+let cadenceWrites = 0;
+const cadenceD1 = {
+  ...writeD1,
+  async batch(statements) {
+    cadenceWrites++;
+    return statements.map(() => ({ success: true, meta: { rows_written: 1 } }));
+  },
+};
+try {
+  await bufferPersist({ TOKEN_STATS_DB: cadenceD1 }, 'delivered', usageEvent);
+  assert.equal(cadenceWrites, 1, 'the first successful usage event is persisted immediately');
+  fakeNow += 60_000;
+  await bufferPersist({ TOKEN_STATS_DB: cadenceD1 }, 'delivered', usageEvent);
+  assert.equal(cadenceWrites, 1, 'normal usage events remain buffered before the five-minute window');
+  fakeNow += 240_000;
+  await flushBeforeRead();
+  assert.equal(cadenceWrites, 2, 'a due aggregate read flushes the five-minute usage batch');
+  assert.equal(snapshotUsageBuffer().pendingEvents, 0);
+} finally {
+  Date.now = originalDateNow;
+  __resetUsageBufferForTests();
+}
+
+__resetUsageBufferForTests();
+const originalSetTimeout = globalThis.setTimeout;
+const originalClearTimeout = globalThis.clearTimeout;
+const retryTimers = new Map();
+let nextRetryTimerId = 0;
+globalThis.setTimeout = (callback, delay) => {
+  const timerId = ++nextRetryTimerId;
+  retryTimers.set(timerId, { callback, delay: Number(delay) });
+  return timerId;
+};
+globalThis.clearTimeout = (timerId) => {
+  retryTimers.delete(timerId);
+};
+fakeNow = originalDateNow();
+Date.now = () => fakeNow;
+let shouldFailRetry = true;
+let retryWrites = 0;
+const retryD1 = {
+  ...writeD1,
+  async batch(statements) {
+    retryWrites++;
+    if (shouldFailRetry) throw new Error('temporary D1 outage');
+    return statements.map(() => ({ success: true, meta: { rows_written: 1 } }));
+  },
+};
+try {
+  await assert.rejects(bufferPersist({ TOKEN_STATS_DB: retryD1 }, 'delivered', usageEvent), /temporary D1 outage/);
+  const retryTimerEntry = retryTimers.entries().next().value;
+  assert.ok(retryTimerEntry, 'a failed D1 batch schedules a retry');
+  const [retryTimerId, retryTimer] = retryTimerEntry;
+  assert.equal(retryTimer.delay, 60_000, 'a failed D1 batch keeps the 60-second retry backoff');
+  retryTimers.delete(retryTimerId);
+  shouldFailRetry = false;
+  fakeNow += 60_000;
+  retryTimer.callback();
+  await flushUsageBuffer();
+  assert.equal(retryWrites, 2, 'the scheduled D1 retry drains the preserved batch');
+  assert.equal(snapshotUsageBuffer().pendingEvents, 0);
+} finally {
+  Date.now = originalDateNow;
+  globalThis.setTimeout = originalSetTimeout;
+  globalThis.clearTimeout = originalClearTimeout;
+  __resetUsageBufferForTests();
+}
 
 console.log('Upstream D1 summary and buffered write diagnostics passed without extra D1 reads or writes.');
