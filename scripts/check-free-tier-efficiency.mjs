@@ -20,6 +20,7 @@ import {
   claimTier1Slot,
   getTier1Account,
   getTier1Model,
+  isTier1CandidateEligible,
   isTier1Eligible,
   makeTier1ReleaseToken,
   recordTier1QuotaReport,
@@ -350,6 +351,32 @@ const physicalModelNode = {
 getTier1Account(physicalModelNode.id).upstreamModelCooldowns.set(mappedNode.models[routingModel], eligibilityAt + 1);
 assert.equal(isTier1Eligible(physicalModelNode, routeRequest, eligibilityAt, knownRoutingModels), false);
 assert.equal(physicalModelLookupCount, 1, 'eligibility must reuse the resolved physical model for cooldown checks');
+const halfOpenCandidateNode = { ...mappedNode, id: 'tier1-half-open-candidate' };
+const halfOpenCandidateAccount = getTier1Account(halfOpenCandidateNode.id);
+const halfOpenCandidateModel = getTier1Model(halfOpenCandidateNode.id, routingModel);
+halfOpenCandidateModel.failureState = TIER1_FAILURE_STATES.COOLDOWN;
+halfOpenCandidateModel.cooldownUntil = eligibilityAt;
+let candidateModelLookupCount = 0;
+const halfOpenCandidateModels = halfOpenCandidateAccount.models;
+halfOpenCandidateAccount.models = new Proxy(halfOpenCandidateModels, {
+  get(target, property) {
+    if (property === 'get') {
+      return (modelId) => {
+        if (modelId === routingModel) candidateModelLookupCount++;
+        return target.get(modelId);
+      };
+    }
+    return Reflect.get(target, property, target);
+  },
+});
+assert.equal(isTier1Eligible(halfOpenCandidateNode, routeRequest, eligibilityAt, knownRoutingModels), true);
+assert.equal(halfOpenCandidateModel.failureState, TIER1_FAILURE_STATES.COOLDOWN, 'availability eligibility must not transition recovery state');
+assert.equal(candidateModelLookupCount, 1);
+candidateModelLookupCount = 0;
+assert.equal(isTier1CandidateEligible(halfOpenCandidateNode, routeRequest, eligibilityAt, knownRoutingModels), true);
+assert.equal(candidateModelLookupCount, 1, 'candidate eligibility must reuse model state read for half-open transition');
+assert.equal(halfOpenCandidateModel.failureState, TIER1_FAILURE_STATES.HALF_OPEN);
+halfOpenCandidateAccount.models = halfOpenCandidateModels;
 const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
 assert.equal(sharedBaseline, 200, 'odd TTFT sample counts must use the middle value');
 const evenBaselineModel = 'free-p2c-even-baseline';
