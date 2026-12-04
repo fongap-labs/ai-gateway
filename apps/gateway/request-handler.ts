@@ -338,13 +338,7 @@ async function runAdmittedRequest(
 
   const sessionId = hasAtLeastTwoSupportedNodes(tiers[1], reqDescriptor) ? resolveTier1SessionId(request, env) : null;
   const [, affinityRead] = await Promise.all([
-    tiers[1].length > 0
-      ? hydrateSharedTier1Cooldowns(
-          env,
-          Date.now(),
-          tiers[1].map((node) => node.id),
-        )
-      : undefined,
+    tiers[1].length > 0 ? hydrateSharedTier1Cooldowns(env, Date.now(), tiers[1]) : undefined,
     sessionId ? readTier1Affinity(env, sessionId, ctx) : null,
   ]);
   const tier1Session = affinityRead === undefined ? null : sessionId;
