@@ -26,8 +26,9 @@ function tier1LiveCount(
   now: number,
   knownModels: ReadonlySet<string>,
   maxInFlight?: number | null,
+  maxCount?: number,
 ): number {
-  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight);
+  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight, maxCount);
 }
 
 export type TierPickResult = {
@@ -166,17 +167,21 @@ export function countRemainingDispatchableAttempts(
 ): number {
   const now = Date.now();
   let total = 0;
+  const usefulCountLimit = Math.max(1, sharedRemaining);
   let hasReachedCurrentTier = false;
   for (const tierNumber of TIER_ORDER) {
     if (tierNumber === currentTier) hasReachedCurrentTier = true;
     if (!hasReachedCurrentTier) continue;
     const capRemaining = Math.max(0, (tierCaps[tierNumber] ?? 0) - (tierNumber === currentTier ? usedInTier : 0));
     if (capRemaining === 0) continue;
+    const maxUsefulCount = Math.min(capRemaining, usefulCountLimit - total);
+    if (maxUsefulCount <= 0) break;
     const live =
       tierNumber === 1
-        ? tier1LiveCount(tiers[tierNumber], reqDescriptor, attempted, now, knownModels, maxInFlight)
-        : countDispatchableNodes(tiers[tierNumber], reqDescriptor, attempted, now, knownModels);
-    total += Math.min(capRemaining, live);
+        ? tier1LiveCount(tiers[tierNumber], reqDescriptor, attempted, now, knownModels, maxInFlight, maxUsefulCount)
+        : countDispatchableNodes(tiers[tierNumber], reqDescriptor, attempted, now, knownModels, maxUsefulCount);
+    total += Math.min(maxUsefulCount, live);
+    if (total >= usefulCountLimit) break;
   }
-  return Math.max(1, Math.min(Math.max(1, sharedRemaining), total || 1));
+  return Math.max(1, Math.min(usefulCountLimit, total || 1));
 }

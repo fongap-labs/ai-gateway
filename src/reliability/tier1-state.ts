@@ -256,10 +256,17 @@ export function tier1CountDispatchableNodes(
   now: number = Date.now(),
   knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
+  maxCount?: number | null,
 ): number {
+  const countLimit = maxCount == null || !Number.isFinite(maxCount) ? Infinity : Math.max(0, Math.trunc(maxCount));
+  if (countLimit === 0) return 0;
   let count = 0;
   for (const node of nodes ?? []) {
     if (attempted.has(node.id)) continue;
+    if (count >= countLimit) {
+      maybeTransitionToHalfOpen(node.id, req.model, now);
+      continue;
+    }
     if (isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) count++;
   }
   return count;

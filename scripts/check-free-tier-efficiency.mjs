@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasAtLeastTwoSupportedNodes } from '../apps/gateway/scheduling/scheduler.ts';
+import { countRemainingDispatchableAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
@@ -430,6 +431,31 @@ assert.ok(Number.isFinite(tier1ModelAvailability([halfOpenNode], routeRequest, e
 
 assert.equal(isTier1Eligible(unmappedNode, routeRequest, eligibilityAt, knownRoutingModels), false);
 assert.equal(tier1CountDispatchableNodes([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), 0);
+const limitedCountAt = Date.now();
+const limitedCountTailNode = { ...mappedNode, id: 'tier1-limited-count-tail' };
+const limitedCountTailModel = getTier1Model(limitedCountTailNode.id, routingModel);
+limitedCountTailModel.failureState = TIER1_FAILURE_STATES.COOLDOWN;
+limitedCountTailModel.cooldownUntil = limitedCountAt;
+Object.defineProperty(limitedCountTailNode, 'protocol', {
+  get() {
+    throw new Error('capped counting must skip later Tier 1 eligibility checks');
+  },
+});
+assert.equal(
+  countRemainingDispatchableAttempts(
+    { 1: [mappedNode, limitedCountTailNode], 2: [] },
+    routeRequest,
+    new Set(),
+    { 1: 1, 2: 0 },
+    1,
+    0,
+    1,
+    knownRoutingModels,
+  ),
+  1,
+  'attempt budgeting caps Tier 1 live counting at its useful ceiling',
+);
+assert.equal(limitedCountTailModel.failureState, TIER1_FAILURE_STATES.HALF_OPEN, 'capped counting preserves later recovery transitions');
 const firstBooleanDispatchableNode = { ...mappedNode, id: 'tier1-boolean-first-dispatchable' };
 const secondBooleanDispatchableNode = { ...mappedNode, id: 'tier1-boolean-second-dispatchable' };
 const secondBooleanDispatchableState = getTier1Model(secondBooleanDispatchableNode.id, routingModel);
