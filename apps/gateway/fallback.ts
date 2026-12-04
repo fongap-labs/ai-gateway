@@ -4,12 +4,12 @@ import { getLimits } from '../../src/config/timeouts.ts';
 import type { IrProtocol } from '../../src/conversion/matrix/ir.ts';
 import type { ConversionResult } from '../../src/conversion/result.ts';
 import { ConversionError } from '../../src/conversion/validation.ts';
-import { InferenceCenterUnavailable } from '../../src/inference/inference-client-request.ts';
 import { getLogger } from '../../src/observability/logger.ts';
 import type { ConversionContext, LoopContext } from '../../src/types/request.ts';
 import type { RoutableRequest, TierMap } from '../../src/types/scheduler.ts';
 import { buildBudgetExhaustedResponse, gatewayError } from './response/errors.ts';
 import { computeTierCaps } from './scheduling/tier-policy.ts';
+import { InferenceCenterUnavailable } from './transport/inference-client-request.ts';
 import { checkInferenceConversion } from './transport/inference-preflight-client.ts';
 import { reuseRequestConversionPreflight } from './transport/request-conversion-cache.ts';
 
