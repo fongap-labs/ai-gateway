@@ -1,5 +1,5 @@
 import type { RegistryEntry } from '../config/registry.ts';
-import { collectKnownModels, loadModelRegistry, servesModel } from '../config/registry.ts';
+import { collectKnownModels, loadModelRegistry } from '../config/registry.ts';
 import { normalizeModelKey } from '../observability/token-usage-store.ts';
 import type { RuntimeNode } from '../types/node.ts';
 import { getRuntimeAvailability } from './availability.ts';
@@ -71,11 +71,32 @@ export function getPublicModelStatus(
     if (canonical) canonicalHistorical.add(canonical);
   }
   const knownModels = collectKnownModels(nodes, env ?? undefined);
+  const modelNames = [...names].filter((name) => visibility[name] !== 'internal' && uiVisible[name] !== false);
+  const servingNodeIndexesByModel = new Map(modelNames.map((name) => [name, [] as number[]]));
+  const wildcardNodeIndexes: number[] = [];
+  const nodeList = nodes || [];
+  for (const [nodeIndex, node] of nodeList.entries()) {
+    const nodeModels = Object.keys(node.models || {});
+    if (nodeModels.length === 0) {
+      wildcardNodeIndexes.push(nodeIndex);
+      continue;
+    }
+    for (const name of nodeModels) {
+      const servingNodeIndexes = servingNodeIndexesByModel.get(name);
+      if (servingNodeIndexes) servingNodeIndexes.push(nodeIndex);
+    }
+  }
+
   const models: PublicModelStatusEntry[] = [];
-  for (const name of [...names]) {
-    if (visibility[name] === 'internal') continue;
-    if (uiVisible[name] === false) continue;
-    const serving = (nodes || []).filter((n) => servesModel(n, name, knownModels));
+  for (const name of modelNames) {
+    const modelNodeIndexes = servingNodeIndexesByModel.get(name) ?? [];
+    const shouldIncludeWildcardNodes = wildcardNodeIndexes.length > 0 && knownModels.has(name);
+    const servingNodeIndexes = shouldIncludeWildcardNodes ? mergeNodeIndexes(modelNodeIndexes, wildcardNodeIndexes) : modelNodeIndexes;
+    const serving: RuntimeNode[] = [];
+    for (const nodeIndex of servingNodeIndexes) {
+      const node = nodeList[nodeIndex];
+      if (node) serving.push(node);
+    }
     const status = modelStatus(name, serving, canonicalEvidence, canonicalHistorical, now);
     const entry: RegistryEntry | undefined = registry[name];
     models.push({
@@ -96,6 +117,26 @@ export function getPublicModelStatus(
     return pa !== pb ? pa - pb : a.id.localeCompare(b.id);
   });
   return { observed_at: new Date(now).toISOString(), models };
+}
+
+function mergeNodeIndexes(modelNodeIndexes: ReadonlyArray<number>, wildcardNodeIndexes: ReadonlyArray<number>): number[] {
+  const merged = new Array<number>(modelNodeIndexes.length + wildcardNodeIndexes.length);
+  let modelIndex = 0;
+  let wildcardIndex = 0;
+  let mergedIndex = 0;
+  while (modelIndex < modelNodeIndexes.length || wildcardIndex < wildcardNodeIndexes.length) {
+    const modelNodeIndex = modelNodeIndexes[modelIndex];
+    const wildcardNodeIndex = wildcardNodeIndexes[wildcardIndex];
+    if (wildcardNodeIndex === undefined || (modelNodeIndex !== undefined && modelNodeIndex < wildcardNodeIndex)) {
+      merged[mergedIndex] = modelNodeIndex as number;
+      modelIndex++;
+    } else {
+      merged[mergedIndex] = wildcardNodeIndex;
+      wildcardIndex++;
+    }
+    mergedIndex++;
+  }
+  return merged;
 }
 
 function modelStatus(
