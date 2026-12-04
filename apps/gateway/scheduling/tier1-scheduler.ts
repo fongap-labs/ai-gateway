@@ -1,5 +1,5 @@
 import { tier1CanAcceptHedge, tier1ProviderModelHeatFactor, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
-import { claimTier1Slot, isTier1Eligible, makeTier1ReleaseToken, maybeTransitionToHalfOpen } from '../../../src/reliability/tier1-state.ts';
+import { claimTier1Slot, isTier1CandidateEligible, makeTier1ReleaseToken } from '../../../src/reliability/tier1-state.ts';
 import { calculateTier1Score, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { PickedCandidate, RoutableRequest } from '../../../src/types/scheduler.ts';
@@ -55,8 +55,7 @@ export function pickTier1Candidate(
     if (node.id === excludeId) continue;
     if (raceLostIds?.has(node.id)) continue;
     if (attempted.has(node.id)) continue;
-    maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (!isTier1Eligible(node, req, now, knownModels, maxInFlight)) continue;
+    if (!isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) continue;
     if (excludeId && !tier1CanAcceptHedge(node)) continue;
     eligible.push(node);
   }
@@ -160,8 +159,7 @@ export function tier1ModelAvailability(
   const eligible: RuntimeNode[] = [];
   for (const node of tier1Nodes) {
     if (excludedNodeIds?.has(node.id)) continue;
-    maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) eligible.push(node);
+    if (isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) eligible.push(node);
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);

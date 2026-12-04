@@ -186,18 +186,49 @@ export function isTier1Eligible(
   knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): boolean {
-  if (node?.tier !== 'tier-1') return false;
-  if (node.protocol !== req.protocol) return false;
-  if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return false;
-  const upstreamModel = resolvePhysicalModel(node, req.model, knownModels);
+  const upstreamModel = tier1UpstreamModelForRequest(node, req, knownModels);
   if (!upstreamModel) return false;
   const account = accounts.get(node.id);
+  return isTier1RuntimeEligible(account, undefined, false, req, upstreamModel, now, maxInFlight);
+}
+
+export function isTier1CandidateEligible(
+  node: RuntimeNode,
+  req: RoutableRequest,
+  now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
+  maxInFlight?: number | null,
+): boolean {
+  const account = accounts.get(node.id);
+  const model = account?.models.get(req.model);
+  transitionModelToHalfOpen(model, now);
+  const upstreamModel = tier1UpstreamModelForRequest(node, req, knownModels);
+  if (!upstreamModel) return false;
+  return isTier1RuntimeEligible(account, model, true, req, upstreamModel, now, maxInFlight);
+}
+
+function tier1UpstreamModelForRequest(node: RuntimeNode, req: RoutableRequest, knownModels?: ReadonlySet<string> | null): string | null {
+  if (node?.tier !== 'tier-1') return null;
+  if (node.protocol !== req.protocol) return null;
+  if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return null;
+  return resolvePhysicalModel(node, req.model, knownModels);
+}
+
+function isTier1RuntimeEligible(
+  account: Tier1AccountRuntime | undefined,
+  cachedModel: Tier1ModelRuntime | undefined,
+  hasCachedModel: boolean,
+  req: RoutableRequest,
+  upstreamModel: string,
+  now: number,
+  maxInFlight?: number | null,
+): boolean {
   if (!account) return true;
   normalizeQuotaWindow(account, now);
   if (account.accountDisabled || account.accountCooldownUntil > now) return false;
   if (rateLimitProbeBlocked(account, account.inFlight, now)) return false;
   if (upstreamModelCooldownRemainingMs(account, upstreamModel, now) > 0) return false;
-  const model = account.models.get(req.model);
+  const model = hasCachedModel ? cachedModel : account.models.get(req.model);
   if (modelBlocked(model, now) || (model && rateLimitProbeBlocked(model, model.inFlight, now))) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
   if (exceedsOversizeCeiling(account, req.model, req.bodyChars, now)) return false;
@@ -207,12 +238,15 @@ export function isTier1Eligible(
   return true;
 }
 
-export function maybeTransitionToHalfOpen(accountId: string, modelId: string, now: number = Date.now()): void {
-  const model = accounts.get(accountId)?.models.get(modelId);
+function transitionModelToHalfOpen(model: Tier1ModelRuntime | undefined, now: number): void {
   if (model?.failureState === FAILURE_STATE.COOLDOWN && model.cooldownUntil <= now) {
     model.failureState = FAILURE_STATE.HALF_OPEN;
     model.halfOpenSuccesses = 0;
   }
+}
+
+export function maybeTransitionToHalfOpen(accountId: string, modelId: string, now: number = Date.now()): void {
+  transitionModelToHalfOpen(accounts.get(accountId)?.models.get(modelId), now);
 }
 
 export function tier1CountDispatchableNodes(
@@ -226,8 +260,7 @@ export function tier1CountDispatchableNodes(
   let count = 0;
   for (const node of nodes ?? []) {
     if (attempted.has(node.id)) continue;
-    maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (isTier1Eligible(node, req, now, knownModels, maxInFlight)) count++;
+    if (isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) count++;
   }
   return count;
 }
@@ -243,8 +276,11 @@ export function tier1HasDispatchableNode(
   let hasDispatchableNode = false;
   for (const node of nodes ?? []) {
     if (attempted.has(node.id)) continue;
-    maybeTransitionToHalfOpen(node.id, req.model, now);
-    if (!hasDispatchableNode && isTier1Eligible(node, req, now, knownModels, maxInFlight)) hasDispatchableNode = true;
+    if (hasDispatchableNode) {
+      maybeTransitionToHalfOpen(node.id, req.model, now);
+      continue;
+    }
+    if (isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) hasDispatchableNode = true;
   }
   return hasDispatchableNode;
 }
