@@ -37,6 +37,7 @@ import {
   waitForSharedTier1CooldownWrites,
 } from '../src/reliability/tier1-shared-cooldowns.ts';
 import { __resetTier1StateForTests, adoptTier1Cooldown, getTier1Account } from '../src/reliability/tier1-state.ts';
+import { getPublicModelStatus } from '../src/runtime/model-status.ts';
 import { routingStrategyFor } from '../src/scheduler/routing-strategy.ts';
 import { collectSecretsFromEnv, collectVarsFromEnv, normalizeRuntimeConfig } from './github-deployment-config.mjs';
 
@@ -74,6 +75,52 @@ assert.deepEqual(summarizeTokenStats().totals, {
   reports: 1,
   missing: 0,
 });
+
+__resetAllStateForTests();
+const dashboardStatusNow = Date.now();
+const dashboardStatusNodes = [
+  {
+    id: 'dashboard-status-down-a',
+    tier: 'tier-2',
+    provider: 'openai',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    baseUrl: 'https://example.invalid',
+    credential: 'test',
+    priority: 1,
+    models: { 'dashboard-model-a': 'physical-a' },
+  },
+  {
+    id: 'dashboard-status-down-b',
+    tier: 'tier-2',
+    provider: 'openai',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    baseUrl: 'https://example.invalid',
+    credential: 'test',
+    priority: 1,
+    models: { 'dashboard-model-b': 'physical-b' },
+  },
+  {
+    id: 'dashboard-status-wildcard',
+    tier: 'tier-2',
+    provider: 'openai',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    baseUrl: 'https://example.invalid',
+    credential: 'test',
+    priority: 2,
+    models: {},
+  },
+];
+for (const node of dashboardStatusNodes.slice(0, 2)) {
+  for (let failure = 0; failure < 3; failure++) recordFailure(node.id, { counted: true }, dashboardStatusNow - 2 + failure);
+}
+const dashboardStatus = getPublicModelStatus(dashboardStatusNodes, {}, new Set(), dashboardStatusNow, new Set());
+assert.equal(dashboardStatus.models.find((model) => model.id === 'dashboard-model-a')?.status, 'no_record');
+assert.equal(dashboardStatus.models.find((model) => model.id === 'dashboard-model-b')?.status, 'no_record');
+assert.equal(getPublicModelStatus([dashboardStatusNodes[0]], {}, new Set(), dashboardStatusNow, new Set()).models[0]?.status, 'down');
+__resetAllStateForTests();
 
 const sessionRequest = (headers = {}) => new Request('https://gateway.invalid/v1/chat/completions', { headers });
 assert.equal(resolveTier1SessionId(sessionRequest()), null);
