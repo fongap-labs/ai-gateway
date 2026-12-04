@@ -27,7 +27,11 @@ function catalogHas(models: ReadonlySet<string>, value: string): boolean {
   return false;
 }
 
-export function filterVisibleModels(knownModels: ReadonlySet<string>, authz: AuthzShape): ReadonlySet<string> {
+export function filterVisibleModels(knownModels: ReadonlySet<string>, authz: AuthzShape): string[] {
+  return [...getVisibleModelSet(knownModels, authz)];
+}
+
+export function getVisibleModelSet(knownModels: ReadonlySet<string>, authz: AuthzShape): ReadonlySet<string> {
   if (!knownModels || knownModels.size === 0 || !authz?.authorized) return EMPTY_VISIBLE_MODELS;
   if (authz.allowAll) {
     let visibleModels = allVisibleModelsByCatalog.get(knownModels);

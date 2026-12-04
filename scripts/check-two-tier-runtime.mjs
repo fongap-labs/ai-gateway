@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
-import { filterVisibleModels } from '../apps/gateway/policy/model-authz.ts';
+import { filterVisibleModels, getVisibleModelSet } from '../apps/gateway/policy/model-authz.ts';
 import { buildModelFallbackPlan, buildModelFallbackRounds } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
@@ -274,14 +274,15 @@ assert.ok(publicKnownModels);
 assert.ok(publicKnownModels.has(CUTOVER_MODEL));
 assert.equal(loadGatewayConfig(publicConfigEnv).knownModels, publicKnownModels, 'cached GatewayConfig reuses its known model catalog');
 const allowedModelNames = new Set([CUTOVER_MODEL]);
-const allowedCallableModels = filterVisibleModels(publicKnownModels, { authorized: true, allowlist: allowedModelNames });
+const allowedCallableModels = getVisibleModelSet(publicKnownModels, { authorized: true, allowlist: allowedModelNames });
 assert.deepEqual([...allowedCallableModels], [CUTOVER_MODEL]);
 assert.equal(
-  filterVisibleModels(publicKnownModels, { authorized: true, allowlist: allowedModelNames }),
+  getVisibleModelSet(publicKnownModels, { authorized: true, allowlist: allowedModelNames }),
   allowedCallableModels,
   'same model catalog and allowlist reuse the visible model set',
 );
-assert.deepEqual([...filterVisibleModels(publicKnownModels, { authorized: true, allowlist: new Set(['unlisted-model']) })], []);
+assert.deepEqual(filterVisibleModels(publicKnownModels, { authorized: true, allowlist: allowedModelNames }), [CUTOVER_MODEL]);
+assert.deepEqual([...getVisibleModelSet(publicKnownModels, { authorized: true, allowlist: new Set(['unlisted-model']) })], []);
 const publicImageInputTiers = publicConfig.imageInputTiers;
 assert.ok(publicImageInputTiers);
 assert.deepEqual(publicImageInputTiers[1], publicConfig.tiers[1]);
