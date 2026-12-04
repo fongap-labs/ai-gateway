@@ -15,8 +15,8 @@ import { injectMissHeader, matchEdgeCache, resolveEdgeCachePlan, storeEdgeCacheR
 import { isAutomaticImageToolCall, isExplicitImageToolCall, runAutomaticImageTool, runExplicitImageTool } from './chat-image-tool.ts';
 import { runFallbackChain } from './fallback.ts';
 import {
-  buildModelFallbackPlan,
   failedDomainNodeIds,
+  getCachedModelFallbackPlan,
   type ModelFallbackPass,
   pickNextModelPass,
   rememberFailedDomains,
@@ -195,7 +195,7 @@ async function runAdmittedRequest(
   const configuredPlan =
     route === 'openai_images'
       ? [[{ model: requestedModel, attemptCap: null }]]
-      : buildModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
+      : getCachedModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
   const modelPlan: ModelFallbackPass[][] = [];
   for (const round of configuredPlan) {
     const supportedRound: ModelFallbackPass[] = [];

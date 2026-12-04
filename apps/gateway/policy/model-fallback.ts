@@ -8,7 +8,10 @@ import { inferMirroredModelSiblings } from './automatic-model-family.ts';
 const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
 const EMPTY_FAILED_DOMAIN_NODE_IDS: ReadonlySet<string> = new Set();
 const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
-export type ModelFallbackPass = { model: string; attemptCap: number | null };
+export type ModelFallbackPass = Readonly<{ model: string; attemptCap: number | null }>;
+export type ModelFallbackPlan = ReadonlyArray<ReadonlyArray<ModelFallbackPass>>;
+
+const cachedPlans = new WeakMap<ReadonlySet<string>, WeakMap<Record<string, ModelEntry>, Map<string, Map<number, ModelFallbackPlan>>>>();
 
 function keyOf(model: string): string {
   return model.trim().toLowerCase();
@@ -170,6 +173,39 @@ export function buildModelFallbackPlan(
   }
   if (second.length) result.push(second);
   return result;
+}
+
+function freezeModelFallbackPlan(plan: ModelFallbackPass[][]): ModelFallbackPlan {
+  return Object.freeze(plan.map((round) => Object.freeze(round.map((pass) => Object.freeze(pass)))));
+}
+
+export function getCachedModelFallbackPlan(
+  requestedModel: string,
+  knownModels: ReadonlySet<string>,
+  maxAttempts: number,
+  modelsConfig: Record<string, ModelEntry>,
+): ModelFallbackPlan {
+  let plansByConfig = cachedPlans.get(knownModels);
+  if (!plansByConfig) {
+    plansByConfig = new WeakMap();
+    cachedPlans.set(knownModels, plansByConfig);
+  }
+  let plansByModel = plansByConfig.get(modelsConfig);
+  if (!plansByModel) {
+    plansByModel = new Map();
+    plansByConfig.set(modelsConfig, plansByModel);
+  }
+  let plansByAttemptBudget = plansByModel.get(requestedModel);
+  if (!plansByAttemptBudget) {
+    plansByAttemptBudget = new Map();
+    plansByModel.set(requestedModel, plansByAttemptBudget);
+  }
+  const cachedPlan = plansByAttemptBudget.get(maxAttempts);
+  if (cachedPlan) return cachedPlan;
+
+  const plan = freezeModelFallbackPlan(buildModelFallbackPlan(requestedModel, knownModels, maxAttempts, modelsConfig));
+  plansByAttemptBudget.set(maxAttempts, plan);
+  return plan;
 }
 
 export function pickNextModelPass(
