@@ -239,7 +239,13 @@ export function tier1HasDispatchableNode(
   knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,
 ): boolean {
-  return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight) > 0;
+  let hasDispatchableNode = false;
+  for (const node of nodes ?? []) {
+    if (attempted.has(node.id)) continue;
+    maybeTransitionToHalfOpen(node.id, req.model, now);
+    if (!hasDispatchableNode && isTier1Eligible(node, req, now, knownModels, maxInFlight)) hasDispatchableNode = true;
+  }
+  return hasDispatchableNode;
 }
 
 export function recordTier1Ttft(accountId: string, modelId: string, observedMs: number, now: number = Date.now()): boolean {

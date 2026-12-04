@@ -22,6 +22,7 @@ import {
   settleTier1Quota,
   TIER1_FAILURE_STATES,
   tier1CountDispatchableNodes,
+  tier1HasDispatchableNode,
   tier1QuotaState,
 } from '../src/reliability/tier1-state.ts';
 import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
@@ -363,6 +364,32 @@ assert.ok(Number.isFinite(tier1ModelAvailability([halfOpenNode], routeRequest, e
 
 assert.equal(isTier1Eligible(unmappedNode, routeRequest, eligibilityAt, knownRoutingModels), false);
 assert.equal(tier1CountDispatchableNodes([unmappedNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels), 0);
+const firstBooleanDispatchableNode = { ...mappedNode, id: 'tier1-boolean-first-dispatchable' };
+const secondBooleanDispatchableNode = { ...mappedNode, id: 'tier1-boolean-second-dispatchable' };
+const secondBooleanDispatchableState = getTier1Model(secondBooleanDispatchableNode.id, routingModel);
+secondBooleanDispatchableState.failureState = TIER1_FAILURE_STATES.COOLDOWN;
+secondBooleanDispatchableState.cooldownUntil = eligibilityAt;
+Object.defineProperty(secondBooleanDispatchableNode, 'protocol', {
+  get() {
+    throw new Error('boolean dispatchability must skip eligibility checks after the first match');
+  },
+});
+assert.equal(
+  tier1HasDispatchableNode(
+    [firstBooleanDispatchableNode, secondBooleanDispatchableNode],
+    routeRequest,
+    new Set(),
+    eligibilityAt,
+    knownRoutingModels,
+  ),
+  true,
+  'Tier 1 dispatchability must stop expensive eligibility checks after the first match',
+);
+assert.equal(
+  secondBooleanDispatchableState.failureState,
+  TIER1_FAILURE_STATES.HALF_OPEN,
+  'later Tier 1 cooldowns still transition to half-open during the boolean scan',
+);
 assert.equal(pickTier1Candidate([unmappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels }), null);
 assert.equal(isTier1Eligible(identityNode, routeRequest, eligibilityAt, knownRoutingModels), true, 'explicit same-name mapping is valid');
 const onlyMapped = pickTier1Candidate([unmappedNode, mappedNode], routeRequest, new Set(), { knownModels: knownRoutingModels });
