@@ -17,7 +17,14 @@ import {
 } from './keys.ts';
 
 type DailyWindowRow = { total: number; requests: number; reports: number; missing: number };
-type TtftEntry = { available: true; p50: number | null; p95: number | null; sampleCount: number; p50Insufficient: boolean; p95Insufficient: boolean };
+export type TtftEntry = {
+  available: true;
+  p50: number | null;
+  p95: number | null;
+  sampleCount: number;
+  p50Insufficient: boolean;
+  p95Insufficient: boolean;
+};
 type NumericCell = number | null;
 type TotalsRow = {
   total_tokens?: NumericCell;
@@ -50,7 +57,7 @@ type HourlyDailyRow = {
 };
 type ModelUsageRow = { model?: string | null; total?: NumericCell; requests?: NumericCell };
 type ModelKeyRow = { model?: string | null };
-type TtftRow = {
+export type TtftRow = {
   model?: string | null;
   total_ttft?: NumericCell;
   b0?: NumericCell;
@@ -349,37 +356,41 @@ export async function queryAllModelsTtftPercentiles(env: GatewayEnv, windowMs: n
       .bind(startHour)
       .all<TtftRow>();
     const rows = Array.isArray(res?.results) ? res.results : [];
-    const ttft = new Map<string, TtftEntry>();
-    for (const row of rows) {
-      const key = normalizeModelKey(row?.model);
-      if (!key) continue;
-      const total = Number(row.total_ttft) || 0;
-      if (total < TTFT_P50_MIN_SAMPLES) {
-        ttft.set(key, { available: true, p50: null, p95: null, sampleCount: total, p50Insufficient: true, p95Insufficient: true });
-        continue;
-      }
-      const buckets = [
-        Number(row.b0) || 0,
-        Number(row.b1) || 0,
-        Number(row.b2) || 0,
-        Number(row.b3) || 0,
-        Number(row.b4) || 0,
-        Number(row.b5) || 0,
-        Number(row.b6) || 0,
-      ];
-      ttft.set(key, {
-        available: true,
-        p50: percentileFromBuckets(buckets, total, 0.5),
-        p95: total >= TTFT_P95_MIN_SAMPLES ? percentileFromBuckets(buckets, total, 0.95) : null,
-        sampleCount: total,
-        p50Insufficient: false,
-        p95Insufficient: total < TTFT_P95_MIN_SAMPLES,
-      });
-    }
-    return { available: true, ttft };
+    return { available: true, ttft: buildTtftPercentiles(rows) };
   } catch (e) {
     return { available: false, error: `queryAllModelsTtftPercentiles: ${asMessage(e)}` };
   }
+}
+
+export function buildTtftPercentiles(rows: readonly TtftRow[]): Map<string, TtftEntry> {
+  const ttft = new Map<string, TtftEntry>();
+  for (const row of rows) {
+    const key = normalizeModelKey(row?.model);
+    if (!key) continue;
+    const total = Number(row.total_ttft) || 0;
+    if (total < TTFT_P50_MIN_SAMPLES) {
+      ttft.set(key, { available: true, p50: null, p95: null, sampleCount: total, p50Insufficient: true, p95Insufficient: true });
+      continue;
+    }
+    const buckets = [
+      Number(row.b0) || 0,
+      Number(row.b1) || 0,
+      Number(row.b2) || 0,
+      Number(row.b3) || 0,
+      Number(row.b4) || 0,
+      Number(row.b5) || 0,
+      Number(row.b6) || 0,
+    ];
+    ttft.set(key, {
+      available: true,
+      p50: percentileFromBuckets(buckets, total, 0.5),
+      p95: total >= TTFT_P95_MIN_SAMPLES ? percentileFromBuckets(buckets, total, 0.95) : null,
+      sampleCount: total,
+      p50Insufficient: false,
+      p95Insufficient: total < TTFT_P95_MIN_SAMPLES,
+    });
+  }
+  return ttft;
 }
 
 const TTFT_P50_MIN_SAMPLES = 5;
@@ -439,3 +450,4 @@ export async function queryModelUsageCoverage(env: GatewayEnv, days: number = 7,
     return { available: false, error: `queryModelUsageCoverage: ${asMessage(e)}` };
   }
 }
+

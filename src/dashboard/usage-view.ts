@@ -410,21 +410,24 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
   const dow = (new Date(isoDayUtc8(gridStartUtc8)).getUTCDay() + 6) % 7;
   const currentWeekStartUtc8 = gridStartUtc8 - dow * DAY_MS;
   const startIso = isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
-  const [summary, daily, modelStats, ttftQuery] = await Promise.all([
+  const [summary, daily, modelStats] = await Promise.all([
     loadUpstreamSummary(env, now),
     loadUpstreamDaily(env, startIso, now),
     loadDashboardModelStats(env, now),
-    queryAllModelsTtftPercentiles(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
   ]);
   let recentEvidence = modelStats.recentEvidence;
   let historicalEvidence = modelStats.historicalEvidence;
+  let ttft: Map<string, TtftEntry> | null = modelStats.hasEvidence ? modelStats.ttft : null;
   if (!modelStats.hasEvidence) {
-    [recentEvidence, historicalEvidence] = await Promise.all([
+    const [fallbackRecentEvidence, fallbackHistoricalEvidence, fallbackTtftQuery] = await Promise.all([
       queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
       queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
+      queryAllModelsTtftPercentiles(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
     ]);
+    recentEvidence = fallbackRecentEvidence;
+    historicalEvidence = fallbackHistoricalEvidence;
+    ttft = fallbackTtftQuery?.available && fallbackTtftQuery.ttft instanceof Map ? fallbackTtftQuery.ttft : null;
   }
-  const ttft = ttftQuery?.available && ttftQuery.ttft instanceof Map ? ttftQuery.ttft : null;
   return {
     summary,
     daily,
@@ -436,3 +439,4 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
     observedAt: new Date(now).toISOString(),
   };
 }
+

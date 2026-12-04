@@ -145,8 +145,8 @@ const dashboardModelD1 = {
       async all() {
         return {
           results: [
-            { model: 'code-ultra', total: 120, attempts: 3, recent_requests: 1, historical_requests: 1 },
-            { model: 'legacy-model', total: 0, attempts: 0, recent_requests: 0, historical_requests: 1 },
+            { model: 'code-ultra', total: 120, attempts: 3, recent_requests: 1, historical_requests: 1, total_ttft: 5, b0: 5 },
+            { model: 'legacy-model', total: 0, attempts: 0, recent_requests: 0, historical_requests: 1, total_ttft: 0 },
           ],
         };
       },
@@ -156,7 +156,18 @@ const dashboardModelD1 = {
 const dashboardModelStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardModelD1 }, now);
 assert.equal(dashboardModelQueries.length, 1, 'The dashboard loads model usage and evidence with one D1 scan.');
 assert.match(dashboardModelQueries[0], /SUM\(upstream_total_tokens\), 0\) AS total/);
-assert.match(dashboardModelQueries[0], /MAX\(CASE WHEN hour >= \? AND requests > 0 THEN 1 ELSE 0 END\) AS recent_requests/);
+assert.match(
+  dashboardModelQueries[0],
+  /MAX\(CASE WHEN hour >= dashboard_window\.recent_start AND requests > 0 THEN 1 ELSE 0 END\) AS recent_requests/,
+);
+assert.match(
+  dashboardModelQueries[0],
+  /MAX\(CASE WHEN hour >= dashboard_window\.historical_start AND requests > 0 THEN 1 ELSE 0 END\) AS historical_requests/,
+);
+assert.match(
+  dashboardModelQueries[0],
+  /SUM\(CASE WHEN hour >= dashboard_window\.recent_start THEN successful_ttft_count ELSE 0 END\), 0\) AS total_ttft/,
+);
 assert.equal(dashboardModelValues[0].length, 3, 'The combined query binds the evidence windows and scan limit.');
 assert.deepEqual(dashboardModelValues[0], [
   normalizeHour(now - 24 * 60 * 60 * 1000),
@@ -170,6 +181,8 @@ assert.deepEqual(dashboardModelStats.modelUsage, {
 assert.equal(dashboardModelStats.hasEvidence, true);
 assert.deepEqual([...dashboardModelStats.recentEvidence], ['code-ultra']);
 assert.deepEqual([...dashboardModelStats.historicalEvidence], ['code-ultra', 'legacy-model']);
+assert.equal(dashboardModelStats.ttft.get('code-ultra')?.sampleCount, 5);
+assert.equal(dashboardModelStats.ttft.get('legacy-model')?.sampleCount, 0);
 
 const fallbackEvidenceQueries = [];
 const dashboardFallbackD1 = {
@@ -488,3 +501,4 @@ try {
 }
 
 console.log('Upstream D1 summary and buffered write diagnostics passed without extra D1 reads or writes.');
+
