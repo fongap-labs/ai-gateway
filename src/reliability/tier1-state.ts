@@ -99,8 +99,8 @@ function tier1UpstreamModelOf(node: RuntimeNode, logicalModel: string): string {
   return node.models[logicalModel] || logicalModel;
 }
 
-function upstreamModelCooldownRemainingMs(account: Tier1AccountRuntime, node: RuntimeNode, logicalModel: string, now: number): number {
-  const until = account.upstreamModelCooldowns.get(tier1UpstreamModelOf(node, logicalModel)) ?? 0;
+function upstreamModelCooldownRemainingMs(account: Tier1AccountRuntime, upstreamModel: string, now: number): number {
+  const until = account.upstreamModelCooldowns.get(upstreamModel) ?? 0;
   return until > now ? until - now : 0;
 }
 
@@ -127,7 +127,7 @@ export function claimTier1Slot(
   if (account.accountDisabled || account.accountCooldownUntil > now) return false;
   if (rateLimitProbeBlocked(account, account.inFlight, now)) return false;
   const model = modelId ? account.models.get(modelId) : null;
-  if (modelId && upstreamModelCooldownRemainingMs(account, node, modelId, now) > 0) return false;
+  if (modelId && upstreamModelCooldownRemainingMs(account, tier1UpstreamModelOf(node, modelId), now) > 0) return false;
   if (model && rateLimitProbeBlocked(model, model.inFlight, now)) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
   if (maxInFlight !== null && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
@@ -189,13 +189,14 @@ export function isTier1Eligible(
   if (node?.tier !== 'tier-1') return false;
   if (node.protocol !== req.protocol) return false;
   if (!Array.isArray(node.surfaces) || !node.surfaces.includes(req.surface)) return false;
-  if (!resolvePhysicalModel(node, req.model, knownModels)) return false;
+  const upstreamModel = resolvePhysicalModel(node, req.model, knownModels);
+  if (!upstreamModel) return false;
   const account = accounts.get(node.id);
   if (!account) return true;
   normalizeQuotaWindow(account, now);
   if (account.accountDisabled || account.accountCooldownUntil > now) return false;
   if (rateLimitProbeBlocked(account, account.inFlight, now)) return false;
-  if (upstreamModelCooldownRemainingMs(account, node, req.model, now) > 0) return false;
+  if (upstreamModelCooldownRemainingMs(account, upstreamModel, now) > 0) return false;
   const model = account.models.get(req.model);
   if (modelBlocked(model, now) || (model && rateLimitProbeBlocked(model, model.inFlight, now))) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
@@ -533,7 +534,7 @@ export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: num
   if (account.quotaState === 'exhausted_until' && account.quotaResetAt > now) {
     return account.quotaResetAt - now;
   }
-  const upstreamModelWait = upstreamModelCooldownRemainingMs(account, node, modelId, now);
+  const upstreamModelWait = upstreamModelCooldownRemainingMs(account, tier1UpstreamModelOf(node, modelId), now);
   if (upstreamModelWait > 0) return upstreamModelWait;
   const model = account.models.get(modelId);
   if (model?.disabled) return Infinity;
