@@ -70,8 +70,10 @@ export function pickTier1Candidate(
   let updateAffinity = !affinityAccountId;
 
   let ttftBaseline: number | undefined;
+  let providerModelHeatFactorFor: ((node: RuntimeNode) => number) | undefined;
   const scoreFor = (node: RuntimeNode, shouldIncludeAffinity: boolean = true): number => {
     ttftBaseline ??= tier1TtftBaseline(req.model, eligible);
+    providerModelHeatFactorFor ??= createProviderModelHeatFactorLookup(req.model, now);
     return calculateTier1Score(
       node,
       req.model,
@@ -79,6 +81,7 @@ export function pickTier1Candidate(
       tier1SelectionHeatFactor(node, shouldIncludeAffinity ? tier1AffinityFactor(node.id, affinityAccountId) : 1),
       now,
       ttftBaseline,
+      providerModelHeatFactorFor(node),
     );
   };
 
