@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { observeUpstreamAttemptUsage, recordTokens } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
+import { storeEdgeCacheResponse } from '../apps/gateway/cache/edge-cache.ts';
 import gatewayWorker from '../apps/gateway/index.ts';
 import { authorizeCredentials } from '../apps/gateway/policy/auth.ts';
 import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
@@ -1595,10 +1596,13 @@ try {
 
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 const previousTextEncoder = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
+const previousTextDecoder = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
 const NativeTextEncoder = globalThis.TextEncoder;
+const NativeTextDecoder = globalThis.TextDecoder;
 const cacheWrites = [];
 const cacheTasks = [];
 let requestTextEncoderCreations = 0;
+let requestTextDecoderCreations = 0;
 Object.defineProperty(globalThis, 'TextEncoder', {
   configurable: true,
   writable: true,
@@ -1606,6 +1610,16 @@ Object.defineProperty(globalThis, 'TextEncoder', {
     constructor() {
       super();
       requestTextEncoderCreations++;
+    }
+  },
+});
+Object.defineProperty(globalThis, 'TextDecoder', {
+  configurable: true,
+  writable: true,
+  value: class extends NativeTextDecoder {
+    constructor(...args) {
+      super(...args);
+      requestTextDecoderCreations++;
     }
   },
 });
@@ -1719,11 +1733,38 @@ try {
   });
   assert.equal(authorizeExecutionRequest(executionRequest, perceptionSecret, 'x-aig-execution-auth'), true);
   assert.equal(requestTextEncoderCreations, 0, 'request paths reuse stateless UTF-8 encoders created at module startup');
+
+  const decoderCreationsBeforeCacheSafetyCheck = requestTextDecoderCreations;
+  const cacheSafetyTasks = [];
+  await storeEdgeCacheResponse(
+    {
+      waitUntil(task) {
+        cacheSafetyTasks.push(task);
+      },
+    },
+    new Request('https://gateway.example.invalid/v1/chat/completions'),
+    new Response(JSON.stringify({ id: 'cache-safe-response' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+    60,
+    false,
+    'openai_chat',
+  );
+  await Promise.all(cacheSafetyTasks);
+  assert.equal(cacheWrites.at(-1), JSON.stringify({ id: 'cache-safe-response' }));
+  assert.equal(
+    requestTextDecoderCreations,
+    decoderCreationsBeforeCacheSafetyCheck,
+    'cache JSON safety checks reuse the UTF-8 decoder created at module startup',
+  );
 } finally {
   if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
   else delete globalThis.caches;
   if (previousTextEncoder) Object.defineProperty(globalThis, 'TextEncoder', previousTextEncoder);
   else delete globalThis.TextEncoder;
+  if (previousTextDecoder) Object.defineProperty(globalThis, 'TextDecoder', previousTextDecoder);
+  else delete globalThis.TextDecoder;
 }
 
 console.log(
