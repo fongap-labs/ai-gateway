@@ -35,6 +35,8 @@ import { acceptsHtml, detectRoute, normalizePath, type RequestRouteContext } fro
 import { gatewayError } from './response/errors.ts';
 import { jsonResponse } from './response/response-helpers.ts';
 
+const authFingerprintEncoder = new TextEncoder();
+
 const ROUTE_PROTOCOL_SURFACE = Object.freeze({
   openai_chat: { protocol: 'openai', surface: 'chat_completions' },
   openai_responses: { protocol: 'openai', surface: 'responses' },
@@ -79,7 +81,7 @@ export type PreflightResult = PreflightTerminal | PreflightOk;
 async function authAttemptFingerprint(request: Request): Promise<string> {
   const credentials = presentedCredentials(request);
   if (credentials.length === 0) return 'ANON';
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credentials.join('\n'))));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', authFingerprintEncoder.encode(credentials.join('\n'))));
   return Array.from(digest.slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 

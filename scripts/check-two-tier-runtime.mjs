@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { observeUpstreamAttemptUsage, recordTokens } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
 import gatewayWorker from '../apps/gateway/index.ts';
+import { authorizeCredentials } from '../apps/gateway/policy/auth.ts';
 import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
 import {
   buildModelFallbackPlan,
@@ -18,7 +19,9 @@ import { buildExhaustedResponse } from '../apps/gateway/response/errors.ts';
 import { hasConfirmedUpstreamFailure } from '../apps/gateway/response/failover-evidence.ts';
 import { countDispatchableNodes, tierHasDispatchableNode } from '../apps/gateway/scheduling/scheduler.ts';
 import { countRemainingDispatchableAttempts, redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
-import { resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
+import { readTier1Affinity, resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
+import { buildPerceptionRequest } from '../apps/gateway/transport/perception-client-request.ts';
+import { authorizeExecutionRequest } from '../packages/contracts/execution.ts';
 import { getModelsConfigDiagnostics, loadModelsConfig } from '../src/config/models.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { getPoliciesConfigDiagnostics } from '../src/config/policies.ts';
@@ -1561,9 +1564,51 @@ const readiness = await gatewayWorker.fetch(entrypointRequest, {}, { waitUntil()
 assert.equal(readiness.status, 503);
 assert.equal(entrypointUrlReads, 1, 'Worker entrypoint reuses parsed routing context instead of rereading the request URL');
 
+const multiKeyAuthEnv = {
+  AIG_ACCESS_KEY_AIR: 'allocation-air-key',
+  AIG_ACCESS_KEY_PRO: 'allocation-pro-key',
+  AIG_ACCESS_KEY_MAX: 'allocation-max-key',
+};
+assert.equal((await authorizeCredentials(['allocation-invalid-key'], multiKeyAuthEnv)).authorized, false);
+const previousUint8Array = Object.getOwnPropertyDescriptor(globalThis, 'Uint8Array');
+const NativeUint8Array = globalThis.Uint8Array;
+let candidateDigestViews = 0;
+Object.defineProperty(globalThis, 'Uint8Array', {
+  configurable: true,
+  writable: true,
+  value: new Proxy(NativeUint8Array, {
+    construct(target, args) {
+      candidateDigestViews++;
+      return Reflect.construct(target, args, target);
+    },
+  }),
+});
+try {
+  const authorization = await authorizeCredentials(['allocation-invalid-key', 'allocation-max-key'], multiKeyAuthEnv);
+  assert.equal(authorization.authorized, true);
+  assert.equal(authorization.group, 'MAX');
+  assert.equal(candidateDigestViews, 2, 'candidate digest views are created once per credential across all Key comparisons');
+} finally {
+  if (previousUint8Array) Object.defineProperty(globalThis, 'Uint8Array', previousUint8Array);
+  else delete globalThis.Uint8Array;
+}
+
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+const previousTextEncoder = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
+const NativeTextEncoder = globalThis.TextEncoder;
 const cacheWrites = [];
 const cacheTasks = [];
+let requestTextEncoderCreations = 0;
+Object.defineProperty(globalThis, 'TextEncoder', {
+  configurable: true,
+  writable: true,
+  value: class extends NativeTextEncoder {
+    constructor() {
+      super();
+      requestTextEncoderCreations++;
+    }
+  },
+});
 Object.defineProperty(globalThis, 'caches', {
   configurable: true,
   value: {
@@ -1636,9 +1681,49 @@ try {
   assert.equal(cacheRequestUrlReads, 1, 'cache-enabled Worker requests reuse the entrypoint URL');
   await Promise.all(cacheTasks);
   assert.equal(cacheWrites.length, 1, 'known cache route avoids reparsing the generated cache URL');
+  const affinityEnv = {
+    AIG_AFFINITY_WRITE: '1',
+    TIER1_AFFINITY: {
+      async get() {
+        return null;
+      },
+      async put() {},
+    },
+  };
+  assert.equal(await readTier1Affinity(affinityEnv, 'encoder-reuse-session-001'), null);
+
+  const perceptionSecret = 'p'.repeat(32);
+  const perceptionBody = JSON.stringify({ model: CUTOVER_MODEL, messages: [] });
+  const perception = buildPerceptionRequest(
+    {
+      AIG_PERCEPTION_AUTH_KEY: perceptionSecret,
+      AIG_PERCEPTION_SERVICE: {
+        async fetch() {
+          return new Response(null, { status: 200 });
+        },
+      },
+    },
+    {
+      request: new Request('https://gateway.example.invalid/v1/chat/completions'),
+      requestId: 'perception-encoder-reuse',
+      node: { id: 'perception-encoder-node' },
+      logicalModel: CUTOVER_MODEL,
+      surface: 'chat_completions',
+      deadlineMs: Date.now() + 10_000,
+      body: perceptionBody,
+    },
+  );
+  assert.equal(Number(perception.headers.get('content-length')) > 0, true);
+  const executionRequest = new Request('https://gateway.example.invalid/internal/execute', {
+    headers: { 'x-aig-execution-auth': perceptionSecret },
+  });
+  assert.equal(authorizeExecutionRequest(executionRequest, perceptionSecret, 'x-aig-execution-auth'), true);
+  assert.equal(requestTextEncoderCreations, 0, 'request paths reuse stateless UTF-8 encoders created at module startup');
 } finally {
   if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
   else delete globalThis.caches;
+  if (previousTextEncoder) Object.defineProperty(globalThis, 'TextEncoder', previousTextEncoder);
+  else delete globalThis.TextEncoder;
 }
 
 console.log(

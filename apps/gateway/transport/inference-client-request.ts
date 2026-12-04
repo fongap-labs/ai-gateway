@@ -7,6 +7,8 @@ import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { Surface } from '../../../src/types/protocol.ts';
 
+const privateRequestBodyEncoder = new TextEncoder();
+
 export type InferenceInvocation = {
   request: Request;
   requestId: string;
@@ -74,7 +76,7 @@ function buildPrivateCenterRequest(invocation: InferenceInvocation, authHeader: 
     const value = invocation.request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const body = new TextEncoder().encode(invocation.body);
+  const body = privateRequestBodyEncoder.encode(invocation.body);
   headers.set('content-length', String(body.byteLength));
   return new Request(`https://${destination}.internal/internal/execute`, {
     method: 'POST',

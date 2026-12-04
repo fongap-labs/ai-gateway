@@ -4,8 +4,10 @@ import type { AuthResult } from '../../../src/types/request.ts';
 
 export type { AuthResult };
 
+const credentialDigestEncoder = new TextEncoder();
+
 function sha256Digest(text: unknown): Promise<ArrayBuffer> {
-  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text ?? '')));
+  return crypto.subtle.digest('SHA-256', credentialDigestEncoder.encode(String(text ?? '')));
 }
 
 const MAX_CACHED_SECRET_DIGESTS = 32;
@@ -55,12 +57,12 @@ export async function authorizeCredentials(credentials: readonly string[], env: 
   const access = loadAccessKeysConfig(env);
   if (access.keys.length === 0) return { authorized: false, mode: 'none' };
 
-  const candidateDigests = await Promise.all(presented.map((c) => sha256Digest(c)));
+  const candidateDigests = (await Promise.all(presented.map((c) => sha256Digest(c)))).map((digest) => new Uint8Array(digest));
   for (const key of access.keys) {
     if (!key.secret) continue;
     const expected = await secretDigest(key.secret);
     for (const candidate of candidateDigests) {
-      if (constantTimeEquals(new Uint8Array(candidate), expected)) {
+      if (constantTimeEquals(candidate, expected)) {
         return {
           authorized: true,
           mode: 'grouped',
