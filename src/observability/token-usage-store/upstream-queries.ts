@@ -520,8 +520,8 @@ async function queryUpstreamModelRows(
       : 'COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_attempts ELSE 0 END), 0) AS attempts';
   const evidenceColumns = shouldIncludeEvidence
     ? `,
-              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS recent_requests,
-              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS historical_requests`
+              MAX(CASE WHEN hour >= ? AND requests > 0 THEN 1 ELSE 0 END) AS recent_requests,
+              MAX(CASE WHEN hour >= ? AND requests > 0 THEN 1 ELSE 0 END) AS historical_requests`
     : '';
   const values: string[] = [];
   if (usageStart !== scanStart) values.push(usageStart, usageStart);

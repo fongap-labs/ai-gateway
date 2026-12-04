@@ -145,7 +145,7 @@ const dashboardModelD1 = {
       async all() {
         return {
           results: [
-            { model: 'code-ultra', total: 120, attempts: 3, recent_requests: 2, historical_requests: 5 },
+            { model: 'code-ultra', total: 120, attempts: 3, recent_requests: 1, historical_requests: 1 },
             { model: 'legacy-model', total: 0, attempts: 0, recent_requests: 0, historical_requests: 1 },
           ],
         };
@@ -156,7 +156,7 @@ const dashboardModelD1 = {
 const dashboardModelStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardModelD1 }, now);
 assert.equal(dashboardModelQueries.length, 1, 'The dashboard loads model usage and evidence with one D1 scan.');
 assert.match(dashboardModelQueries[0], /SUM\(upstream_total_tokens\), 0\) AS total/);
-assert.match(dashboardModelQueries[0], /SUM\(CASE WHEN hour >= \? AND requests > 0/);
+assert.match(dashboardModelQueries[0], /MAX\(CASE WHEN hour >= \? AND requests > 0 THEN 1 ELSE 0 END\) AS recent_requests/);
 assert.equal(dashboardModelValues[0].length, 3, 'The combined query binds the evidence windows and scan limit.');
 assert.deepEqual(dashboardModelValues[0], [
   normalizeHour(now - 24 * 60 * 60 * 1000),
