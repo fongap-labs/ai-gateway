@@ -113,12 +113,16 @@ export function preferUntriedProviderIds(
   attempted: ReadonlySet<string>,
 ): Set<string> | null {
   if (!failedProviders.size) return null;
-  if (!candidates.some((node) => !attempted.has(node.id) && !failedProviders.has(providerId(node)))) return null;
   const preferredAttempted = new Set(attempted);
+  let hasUnfailedCandidate = false;
   for (const node of candidates) {
-    if (failedProviders.has(providerId(node))) preferredAttempted.add(node.id);
+    if (failedProviders.has(providerId(node))) {
+      preferredAttempted.add(node.id);
+    } else if (!attempted.has(node.id)) {
+      hasUnfailedCandidate = true;
+    }
   }
-  return preferredAttempted;
+  return hasUnfailedCandidate ? preferredAttempted : null;
 }
 
 function isUpstreamProviderFailure(attempt: Readonly<Record<string, unknown>>): boolean {
