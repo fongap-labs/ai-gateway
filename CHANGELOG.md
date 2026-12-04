@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 复用 GatewayConfig 的 RuntimeNode 索引，移除每次推理重建 Map；节点映射与调度结果保持不变。
+
 - 维护: 共享冷却预热直接遍历 Tier 1 节点，移除每请求 ID 数组映射；KV 刷新窗口与重复节点行为保持不变。
 
 - 维护: 用量缓冲复用无 TTFT 的零桶数据，仅为有模型且有有效首 Token 延迟的 delivered 事件创建桶数组。
