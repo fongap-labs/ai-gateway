@@ -80,6 +80,36 @@ try {
 } finally {
   JSON.stringify = stringifyOriginal;
 }
+const rawVariantState = {};
+const rawVariantBody = { model: 'Code-Max', messages: [{ role: 'user', content: 'raw patch reuse' }] };
+const rawVariant = JSON.stringify(rawVariantBody);
+const parseOriginal = JSON.parse;
+let rawPatchParses = 0;
+let rawPatchSerializations = 0;
+let firstRawVariant;
+let secondRawVariant;
+try {
+  JSON.parse = (...args) => {
+    rawPatchParses++;
+    return parseOriginal(...args);
+  };
+  JSON.stringify = (...args) => {
+    rawPatchSerializations++;
+    return stringifyOriginal(...args);
+  };
+  firstRawVariant = requestBodyForAttempt(rawVariantState, rawVariantBody, rawVariant, 'Code-Pro', false);
+  secondRawVariant = requestBodyForAttempt(rawVariantState, rawVariantBody, rawVariant, 'Code-Pro', false);
+  assert.equal(rawPatchParses, 1, 'raw model mapping should parse once across same-model retries');
+  assert.equal(rawPatchSerializations, 1, 'raw model mapping should serialize once across same-model retries');
+} finally {
+  JSON.parse = parseOriginal;
+  JSON.stringify = stringifyOriginal;
+}
+assert.equal(secondRawVariant, firstRawVariant, 'same-model retries should reuse the patched raw body');
+assert.deepEqual(JSON.parse(firstRawVariant), { ...rawVariantBody, model: 'Code-Pro' });
+rawVariantBody.messages = [{ role: 'user', content: 'changed source body' }];
+const changedRawVariant = requestBodyForAttempt(rawVariantState, rawVariantBody, JSON.stringify(rawVariantBody), 'Code-Pro', false);
+assert.deepEqual(JSON.parse(changedRawVariant), { ...rawVariantBody, model: 'Code-Pro' }, 'changed raw input must invalidate the patched variant');
 const textFixture = JSON.stringify({ model: 'Code-Max', messages: [{ content: '中文'.repeat(150_000) + 'A'.repeat(1_000_000) }] });
 const encodedFixture = new TextEncoder().encode(textFixture);
 const chunkSizes = [1, 2, 3, 17, 1_024, 65_537];
