@@ -57,22 +57,6 @@ export function syncRetryAttemptHistory(
   }
 }
 
-export function preferUntriedCredentials(
-  candidates: ReadonlyArray<RuntimeNode>,
-  allNodes: ReadonlyArray<RuntimeNode>,
-  priorAttemptNodeIds: Iterable<string>,
-  attempted: ReadonlySet<string>,
-  nodeById?: ReadonlyMap<string, RuntimeNode>,
-): Set<string> | null {
-  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
-  const usedCredentialIds = new Set<string>();
-  for (const id of priorAttemptNodeIds) {
-    const node = resolvedNodeById.get(id);
-    if (node) usedCredentialIds.add(credentialSlotId(node));
-  }
-  return preferUntriedCredentialSlots(candidates, usedCredentialIds, attempted);
-}
-
 export function preferUntriedCredentialSlots(
   candidates: ReadonlyArray<RuntimeNode>,
   usedCredentialIds: ReadonlySet<string>,
@@ -88,23 +72,6 @@ export function preferUntriedCredentialSlots(
     }
   }
   return hasExcluded ? preferredAttempted : null;
-}
-
-export function preferUntriedFailureProviders(
-  candidates: ReadonlyArray<RuntimeNode>,
-  allNodes: ReadonlyArray<RuntimeNode>,
-  priorAttempts: ReadonlyArray<Readonly<Record<string, unknown>>>,
-  attempted: ReadonlySet<string>,
-  nodeById?: ReadonlyMap<string, RuntimeNode>,
-): Set<string> | null {
-  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
-  const failedProviders = new Set<string>();
-  for (const attempt of priorAttempts) {
-    if (!isUpstreamProviderFailure(attempt) || typeof attempt.node_id !== 'string') continue;
-    const node = resolvedNodeById.get(attempt.node_id);
-    if (node) failedProviders.add(providerId(node));
-  }
-  return preferUntriedProviderIds(candidates, failedProviders, attempted);
 }
 
 export function preferUntriedProviderIds(
@@ -206,7 +173,4 @@ export function __resetRetryBudgetForTests(): void {
   activeRequests = 0;
   retryingRequests = 0;
   deniedTotal = 0;
-}
-function nodeMapFor(allNodes: ReadonlyArray<RuntimeNode>, nodeById?: ReadonlyMap<string, RuntimeNode>): ReadonlyMap<string, RuntimeNode> {
-  return nodeById ?? new Map(allNodes.map((node) => [node.id, node]));
 }

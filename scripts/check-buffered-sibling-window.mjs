@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { preferUntriedFailureProviders } from '../apps/gateway/reliability/retry-budget.ts';
+import { createRetryAttemptHistory, preferUntriedProviderIds, syncRetryAttemptHistory } from '../apps/gateway/reliability/retry-budget.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { attemptBudgetWindowMs, requestSizeAllowanceMs, viableFailoverWindowMs } from '../src/config/timeouts.ts';
 import { __resetAllStateForTests } from '../src/reliability/node-state.ts';
@@ -120,10 +120,15 @@ const providerNodes = [
   { id: 'independent', tier: 'tier-1', provider: 'openrouter' },
 ];
 const providerFailure = [{ dispatched: true, node_id: 'slow-a', kind: 'headers_timeout', status: 504 }];
-const preferred = preferUntriedFailureProviders(providerNodes, providerNodes, providerFailure, new Set(['slow-a']));
+const providerHistory = createRetryAttemptHistory();
+const providerNodeById = new Map(providerNodes.map((node) => [node.id, node]));
+syncRetryAttemptHistory(providerHistory, providerFailure, providerNodeById);
+const preferred = preferUntriedProviderIds(providerNodes, providerHistory.failedProviderIds, new Set(['slow-a']));
 assert.equal(preferred?.has('slow-b'), true, 'prefer an independent Provider after NVIDIA timeout');
 assert.equal(preferred?.has('independent'), false, 'the healthy alternate remains dispatchable');
-assert.equal(preferUntriedFailureProviders(providerNodes.slice(0, 2), providerNodes, providerFailure, new Set(['slow-a'])), null);
-assert.equal(preferUntriedFailureProviders(providerNodes, providerNodes, [{ ...providerFailure[0], kind: 'client', status: 400 }], new Set()), null);
+assert.equal(preferUntriedProviderIds(providerNodes.slice(0, 2), providerHistory.failedProviderIds, new Set(['slow-a'])), null);
+const clientFailureHistory = createRetryAttemptHistory();
+syncRetryAttemptHistory(clientFailureHistory, [{ ...providerFailure[0], kind: 'client', status: 400 }], providerNodeById);
+assert.equal(preferUntriedProviderIds(providerNodes, clientFailureHistory.failedProviderIds, new Set()), null);
 
 console.log('Buffered sibling hop caps and single-model full-window contracts passed offline.');
