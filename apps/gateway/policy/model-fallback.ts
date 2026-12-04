@@ -227,13 +227,6 @@ export function pickNextModelPass(
   return best;
 }
 
-export function hasModelFamilyFallback(requestedModel: string, modelsConfig: Record<string, ModelEntry> = {}): boolean {
-  const requestedKey = keyOf(requestedModel);
-  const requestedEntry = modelsConfig[requestedModel] ?? Object.entries(modelsConfig).find(([name]) => keyOf(name) === requestedKey)?.[1];
-  if ((requestedEntry?.policy.fallback ?? []).length > 0) return true;
-  return Object.values(modelsConfig).some((entry) => (entry.policy.fallback ?? []).some((target) => keyOf(target) === requestedKey));
-}
-
 export function modelFallbackCandidates(
   requestedModel: string,
   knownModels: ReadonlySet<string>,
