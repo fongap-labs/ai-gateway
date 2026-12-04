@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
 import { filterVisibleModels, getVisibleModelSet } from '../apps/gateway/policy/model-authz.ts';
-import { buildModelFallbackPlan, buildModelFallbackRounds } from '../apps/gateway/policy/model-fallback.ts';
+import { buildModelFallbackPlan, buildModelFallbackRounds, getCachedModelFallbackPlan } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
 import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
@@ -228,6 +228,13 @@ assert.deepEqual(
   ],
   'recheck candidates retain their order and one-attempt caps',
 );
+const cachedPlanCatalog = new Set(Object.keys(sameGraph));
+const cachedFallbackPlan = getCachedModelFallbackPlan('start', cachedPlanCatalog, 6, sameGraph);
+assert.equal(getCachedModelFallbackPlan('start', cachedPlanCatalog, 6, sameGraph), cachedFallbackPlan);
+assert.ok(Object.isFrozen(cachedFallbackPlan));
+assert.ok(Object.isFrozen(cachedFallbackPlan[0]));
+assert.ok(Object.isFrozen(cachedFallbackPlan[0][0]));
+assert.notEqual(getCachedModelFallbackPlan('start', cachedPlanCatalog, 5, sameGraph), cachedFallbackPlan);
 const parsedModelEnv = {
   AIG_MODELS_CONFIG: JSON.stringify({
     start: { fallback: ['leaf-a', 'leaf-b'], fallback_mode: 'recheck', fallback_attempt_caps: [2, 1, 3] },
