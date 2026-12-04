@@ -182,10 +182,10 @@ async function runAdmittedRequest(
 
   const requestPolicy = policy;
   const tiers: TierMap<RuntimeNode[]> = imageInputRequired
-    ? {
+    ? (config.imageInputTiers ?? {
         1: configuredTiers[1].filter((node) => getProviderProfile(node.provider).imageInput),
         2: configuredTiers[2].filter((node) => getProviderProfile(node.provider).imageInput),
-      }
+      })
     : configuredTiers;
   const feasibility = imageInputRequired
     ? evaluateRouteFeasibility({ route, requestedModel, requestDescriptor: reqDescriptor, tiers, env })
