@@ -7,7 +7,14 @@ import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/sche
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
-import { __resetTier1HeatForTests, recordTier1ProviderModelRateLimit, tier1ProviderModelHeatFactor } from '../src/reliability/tier1-heat.ts';
+import {
+  __resetTier1HeatForTests,
+  recordTier1ProviderModelRateLimit,
+  tier1AffinityHeatFactor,
+  tier1InFlightFactor,
+  tier1ProviderModelHeatFactor,
+  tier1SelectionHeatFactor,
+} from '../src/reliability/tier1-heat.ts';
 import {
   __resetTier1StateForTests,
   claimTier1Slot,
@@ -103,6 +110,18 @@ assert.equal(retryLater.explicitRetryAfter, true);
 const ordinaryServerError = classifyUpstreamStatus(503, new Headers(), {}, Date.now());
 assert.equal(ordinaryServerError.cooldownMs, 0, 'do not fabricate backoff where provider gave none');
 assert.equal(classifyUpstreamStatus(502, new Headers({ 'Retry-After': '9' }), {}, Date.now()).cooldownMs, 0);
+
+const selectionHeatNode = { id: 'tier1-selection-heat' };
+for (const inFlight of [0, 1, 3, Number.MAX_SAFE_INTEGER, Infinity, -1]) {
+  getTier1Account(selectionHeatNode.id).inFlight = inFlight;
+  for (const affinityFactor of [0.85, 1, 1.2, Number.NaN]) {
+    assert.equal(
+      tier1SelectionHeatFactor(selectionHeatNode, affinityFactor),
+      tier1InFlightFactor(selectionHeatNode) * tier1AffinityHeatFactor(selectionHeatNode, affinityFactor),
+      'combined Tier 1 selection heat must preserve separate in-flight and affinity factors',
+    );
+  }
+}
 
 const minute = classifyUpstreamStatus(429, new Headers({ 'Retry-After': '28' }), {}, Date.now(), 'quota exceeded');
 assert.equal(minute.kind, 'rate_limit');
