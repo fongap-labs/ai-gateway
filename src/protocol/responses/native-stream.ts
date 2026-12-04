@@ -74,55 +74,55 @@ export async function collectResponsesObject(
   return collected;
 }
 
+function* responsesObjectSseEvents(object: Record<string, unknown>, events: ResponsesEventBuilder): Generator<string, void, undefined> {
+  yield events.response_created({ ...object, status: 'in_progress' });
+  const output = Array.isArray(object.output) ? object.output : [];
+  for (let i = 0; i < output.length; i++) {
+    const item = output[i];
+    const inProgress = { ...item, status: 'in_progress' };
+    yield events.output_item_added(i, inProgress);
+    if (item?.type === 'message') {
+      const text = item.content?.[0]?.text || '';
+      yield events.content_part_added(item.id, i);
+      if (text) yield events.output_text_delta(item.id, i, text);
+      yield events.output_text_done(item.id, i, text);
+      yield events.content_part_done(item.id, i, text);
+    } else if (item?.type === 'reasoning') {
+      const text = item.content?.[0]?.text || '';
+      if (text) {
+        yield events.reasoning_text_delta(item.id, i, text);
+        yield events.reasoning_text_done(item.id, i, text);
+      }
+    } else if (item?.type === 'function_call') {
+      yield events.function_call_arguments_delta(item.id, i, item.arguments);
+      yield events.function_call_arguments_done(item.id, i, item.arguments);
+    }
+    yield events.output_item_done(i, item);
+  }
+  yield object.status === 'incomplete' ? events.response_incomplete(object) : events.response_completed(object);
+}
+
 export function synthesizeResponsesFromObject(
   response: Record<string, unknown> | null | undefined,
   requestedModel: string,
   extraHeaders?: Record<string, string>,
 ): Response {
   const events = new ResponsesEventBuilder();
-  const chunks: string[] = [];
   const object: Record<string, unknown> = response && typeof response === 'object' ? response : {};
   if (object.model !== undefined) object.model = requestedModel;
-
-  chunks.push(events.response_created({ ...object, status: 'in_progress' }));
-  const output = Array.isArray(object.output) ? object.output : [];
-  for (let i = 0; i < output.length; i++) {
-    const item = output[i];
-    const inProgress = { ...item, status: 'in_progress' };
-    chunks.push(events.output_item_added(i, inProgress));
-    if (item?.type === 'message') {
-      const text = item.content?.[0]?.text || '';
-      chunks.push(events.content_part_added(item.id, i));
-      if (text) chunks.push(events.output_text_delta(item.id, i, text));
-      chunks.push(events.output_text_done(item.id, i, text));
-      chunks.push(events.content_part_done(item.id, i, text));
-    } else if (item?.type === 'reasoning') {
-      const text = item.content?.[0]?.text || '';
-      if (text) {
-        chunks.push(events.reasoning_text_delta(item.id, i, text));
-        chunks.push(events.reasoning_text_done(item.id, i, text));
-      }
-    } else if (item?.type === 'function_call') {
-      chunks.push(events.function_call_arguments_delta(item.id, i, item.arguments));
-      chunks.push(events.function_call_arguments_done(item.id, i, item.arguments));
-    }
-    chunks.push(events.output_item_done(i, item));
-  }
-  chunks.push(object.status === 'incomplete' ? events.response_incomplete(object) : events.response_completed(object));
-
-  let nextChunkIndex = 0;
+  const eventsIterator = responsesObjectSseEvents(object, events);
   const stream = new ReadableStream(
     {
       pull(controller) {
-        if (nextChunkIndex >= chunks.length) {
+        const nextEvent = eventsIterator.next();
+        if (nextEvent.done) {
           controller.close();
-          chunks.length = 0;
           return;
         }
-        controller.enqueue(responsesStreamEncoder.encode(chunks[nextChunkIndex++]));
+        controller.enqueue(responsesStreamEncoder.encode(nextEvent.value));
       },
       cancel() {
-        chunks.length = 0;
+        eventsIterator.return(undefined);
       },
     },
     { highWaterMark: 0 },
