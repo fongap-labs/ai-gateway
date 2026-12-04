@@ -334,9 +334,11 @@ export function parseExecutionInvocation(
   };
 }
 
+const executionAuthEncoder = new TextEncoder();
+
 function constantTimeMatch(received: string, expected: string): boolean {
-  const a = new TextEncoder().encode(received);
-  const b = new TextEncoder().encode(expected);
+  const a = executionAuthEncoder.encode(received);
+  const b = executionAuthEncoder.encode(expected);
   let diff = a.length ^ b.length;
   for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   return diff === 0;

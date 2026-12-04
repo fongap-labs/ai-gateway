@@ -2,6 +2,8 @@ import { DEFAULT_SESSION_HEADER_ALIASES } from '../../../packages/config-core/ru
 import type { ExecutionContextLike, GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import { getLimits } from '../../../src/config/timeouts.ts';
 
+const affinityEncoder = new TextEncoder();
+
 const AIG_AFFINITY_KV_FACTOR = 0.85;
 const KV_BINDING = 'TIER1_AFFINITY';
 const KEY_PREFIX = 'affinity:v1:';
@@ -111,7 +113,7 @@ function kvOf(env: GatewayEnv): AffinityKV | null {
 }
 
 async function affinityKey(sessionId: string): Promise<string> {
-  const bytes = new TextEncoder().encode(sessionId);
+  const bytes = affinityEncoder.encode(sessionId);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hash = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   return KEY_PREFIX + hash;

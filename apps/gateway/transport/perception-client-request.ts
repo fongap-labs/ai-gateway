@@ -3,6 +3,8 @@ import { buildExecutionHeaders } from '../../../packages/contracts/execution.ts'
 import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import type { InferenceInvocation } from './inference-client-request.ts';
 
+const privateRequestBodyEncoder = new TextEncoder();
+
 export class PerceptionCenterUnavailable extends Error {
   constructor() {
     super('Private perception center is not configured.');
@@ -47,7 +49,7 @@ export function buildPerceptionRequest(env: GatewayEnv, invocation: InferenceInv
     const value = invocation.request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const body = new TextEncoder().encode(invocation.body);
+  const body = privateRequestBodyEncoder.encode(invocation.body);
   headers.set('content-length', String(body.byteLength));
   return new Request('https://perception.internal/internal/execute', {
     method: 'POST',
