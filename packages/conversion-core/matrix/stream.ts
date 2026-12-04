@@ -11,6 +11,8 @@ import { ChatStreamDecoder, ChatStreamEncoder } from './chat-stream.ts';
 import { replyToObject, replyToResponsesObject } from './response.ts';
 import { ResponsesStreamDecoder, ResponsesStreamEncoder } from './responses-stream.ts';
 
+const matrixStreamTextEncoder = new TextEncoder();
+
 export type MatrixStreamHandle = {
   clientStream: ReadableStream<Uint8Array>;
   collector: IrCollector;
@@ -37,7 +39,7 @@ export function openMatrixStream(
   const collector = new IrCollector();
   const decoder = makeDecoder(from);
   const encoder = makeEncoder(to);
-  const textEncoder = new TextEncoder();
+  const textEncoder = matrixStreamTextEncoder;
   let finalReply: IrReply | null = null;
   const budget = createMatrixBudget(options.budget?.cfg ?? null);
   let budgetStop: BudgetStopReason | null = null;
@@ -255,24 +257,23 @@ export async function collectMatrixObject(
 }
 
 export function synthesizeMatrixStreamFromObject(reply: IrReply, to: IrProtocol): Response {
-  const encoded = new TextEncoder();
-  const chunks: string[] = [];
-  if (to === 'openai_responses') {
-    chunks.push(...synthesizeResponsesChunks(reply));
-  } else {
-    const encoder: MatrixStreamEncoder = to === 'openai_chat' ? new ChatStreamEncoder() : new AnthropicStreamEncoder();
-    chunks.push(...encoder.write({ type: 'start', id: reply.id, model: reply.model }));
-    for (const part of reply.parts) {
-      for (const event of partToEvents(part)) chunks.push(...encoder.write(event));
-    }
-    chunks.push(...encoder.finish(reply));
-  }
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoded.encode(chunk));
-      controller.close();
+  const chunks = synthesizeMatrixChunks(reply, to);
+  const stream = new ReadableStream(
+    {
+      pull(controller) {
+        const chunk = chunks.next();
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(matrixStreamTextEncoder.encode(chunk.value));
+      },
+      cancel() {
+        chunks.return(undefined);
+      },
     },
-  });
+    { highWaterMark: 0 },
+  );
   return new Response(stream, {
     status: 200,
     headers: markSyntheticClientStreamHeaders({
@@ -284,36 +285,48 @@ export function synthesizeMatrixStreamFromObject(reply: IrReply, to: IrProtocol)
   });
 }
 
-function synthesizeResponsesChunks(reply: IrReply): string[] {
+function* synthesizeMatrixChunks(reply: IrReply, to: IrProtocol): Generator<string, void, undefined> {
+  if (to === 'openai_responses') {
+    yield* synthesizeResponsesChunks(reply);
+    return;
+  }
+  const encoder: MatrixStreamEncoder = to === 'openai_chat' ? new ChatStreamEncoder() : new AnthropicStreamEncoder();
+  yield* encoder.write({ type: 'start', id: reply.id, model: reply.model });
+  for (const part of reply.parts) {
+    for (const event of partToEvents(part)) yield* encoder.write(event);
+  }
+  yield* encoder.finish(reply);
+}
+
+function* synthesizeResponsesChunks(reply: IrReply): Generator<string, void, undefined> {
   const builder = new ResponsesEventBuilder();
   const object = replyToResponsesObject(reply);
-  const chunks: string[] = [builder.response_created({ ...object, status: 'in_progress' })];
+  yield builder.response_created({ ...object, status: 'in_progress' });
   const output = Array.isArray(object.output) ? object.output : [];
   for (let i = 0; i < output.length; i++) {
     const item = isRecord(output[i]) ? output[i] : {};
     const itemId = typeof item.id === 'string' && item.id ? item.id : `item_${i}`;
-    chunks.push(builder.output_item_added(i, { ...item, status: 'in_progress' }));
+    yield builder.output_item_added(i, { ...item, status: 'in_progress' });
     if (item.type === 'message') {
       const text = firstTextOf(item.content, 'text');
-      chunks.push(builder.content_part_added(itemId, i));
-      if (text) chunks.push(builder.output_text_delta(itemId, i, text));
-      chunks.push(builder.output_text_done(itemId, i, text));
-      chunks.push(builder.content_part_done(itemId, i, text));
+      yield builder.content_part_added(itemId, i);
+      if (text) yield builder.output_text_delta(itemId, i, text);
+      yield builder.output_text_done(itemId, i, text);
+      yield builder.content_part_done(itemId, i, text);
     } else if (item.type === 'reasoning') {
       const text = firstTextOf(item.summary, 'text');
       if (text) {
-        chunks.push(builder.reasoning_text_delta(itemId, i, text));
-        chunks.push(builder.reasoning_text_done(itemId, i, text));
+        yield builder.reasoning_text_delta(itemId, i, text);
+        yield builder.reasoning_text_done(itemId, i, text);
       }
     } else if (item.type === 'function_call') {
       const args = typeof item.arguments === 'string' ? item.arguments : '';
-      chunks.push(builder.function_call_arguments_delta(itemId, i, args));
-      chunks.push(builder.function_call_arguments_done(itemId, i, args));
+      yield builder.function_call_arguments_delta(itemId, i, args);
+      yield builder.function_call_arguments_done(itemId, i, args);
     }
-    chunks.push(builder.output_item_done(i, item));
+    yield builder.output_item_done(i, item);
   }
-  chunks.push(object.status === 'incomplete' ? builder.response_incomplete(object) : builder.response_completed(object));
-  return chunks;
+  yield object.status === 'incomplete' ? builder.response_incomplete(object) : builder.response_completed(object);
 }
 
 function firstTextOf(container: unknown, field: string): string {
@@ -322,25 +335,25 @@ function firstTextOf(container: unknown, field: string): string {
   return head && isRecord(head) ? (head[field] as string) : '';
 }
 
-function partToEvents(part: IrPart): IrEvent[] {
+function* partToEvents(part: IrPart): Generator<IrEvent, void, undefined> {
   switch (part.type) {
     case 'text':
-      return part.text ? [{ type: 'text', text: part.text }] : [];
+      if (part.text) yield { type: 'text', text: part.text };
+      return;
     case 'thinking':
-      if (part.sealed) return [{ type: 'sealed', text: part.data || '' }];
-      if (!part.text) return [];
-      return part.signature
-        ? [
-            { type: 'think', text: part.text },
-            { type: 'sig', signature: part.signature },
-          ]
-        : [{ type: 'think', text: part.text }];
+      if (part.sealed) {
+        yield { type: 'sealed', text: part.data || '' };
+        return;
+      }
+      if (!part.text) return;
+      yield { type: 'think', text: part.text };
+      if (part.signature) yield { type: 'sig', signature: part.signature };
+      return;
     case 'tool_call':
-      return [
-        { type: 'tool_start', id: part.id, name: part.name },
-        { type: 'tool_args', args: part.args },
-      ];
+      yield { type: 'tool_start', id: part.id, name: part.name };
+      yield { type: 'tool_args', args: part.args };
+      return;
     default:
-      return [];
+      return;
   }
 }

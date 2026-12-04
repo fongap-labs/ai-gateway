@@ -44,6 +44,45 @@ assert.equal(streamed.budgetExceeded(), null);
 const assembled = await ownedCollect(body(), 'openai_chat', 'openai_responses', 'reply-fallback');
 assert.equal(assembled.object.output[0].content[0].text, 'hello');
 
+async function assertLazyMatrixSynthesis(reply, to) {
+  const NativeTextEncoder = globalThis.TextEncoder;
+  const originalEncode = NativeTextEncoder.prototype.encode;
+  const originalStringify = JSON.stringify;
+  let encodeCalls = 0;
+  let stringifyCalls = 0;
+  NativeTextEncoder.prototype.encode = function (...args) {
+    encodeCalls++;
+    return originalEncode.apply(this, args);
+  };
+  JSON.stringify = function (...args) {
+    stringifyCalls++;
+    return originalStringify.apply(this, args);
+  };
+  try {
+    const synthetic = ownedSynthesize(reply, to);
+    assert.equal(encodeCalls, 0, `${to}: synthetic Matrix SSE waits for a downstream pull before encoding`);
+    assert.equal(stringifyCalls, 0, `${to}: synthetic Matrix SSE waits for a downstream pull before serializing events`);
+    const reader = synthetic.body?.getReader();
+    assert.ok(reader);
+    assert.equal((await reader.read()).done, false);
+    assert.equal(encodeCalls, 1, `${to}: synthetic Matrix SSE encodes only the demanded frame`);
+    assert.equal(stringifyCalls, 1, `${to}: synthetic Matrix SSE serializes only the demanded frame`);
+    await reader.cancel();
+    assert.equal(encodeCalls, 1, `${to}: synthetic Matrix SSE stops encoding after cancellation`);
+    assert.equal(stringifyCalls, 1, `${to}: synthetic Matrix SSE stops serializing after cancellation`);
+  } finally {
+    NativeTextEncoder.prototype.encode = originalEncode;
+    JSON.stringify = originalStringify;
+  }
+}
+
+for (const protocol of ['openai_chat', 'anthropic', 'openai_responses']) {
+  await assertLazyMatrixSynthesis({ ...assembled.reply, parts: [] }, protocol);
+}
+
+const chatSynthetic = await ownedSynthesize(assembled.reply, 'openai_chat').text();
+assert.match(chatSynthetic, /hello/);
+assert.match(chatSynthetic, /data: \[DONE\]/);
 const synthetic = ownedSynthesize(assembled.reply, 'openai_responses');
 assert.match(synthetic.headers.get('content-type') ?? '', /text\/event-stream/);
 assert.match(await synthetic.text(), /response\.completed/);

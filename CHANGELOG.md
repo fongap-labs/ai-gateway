@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: OpenAI Chat、Anthropic 与矩阵合成 SSE 按客户端拉取生成事件，减少取消或慢客户端时预构造和保留的帧。
+
 - 维护: Responses JSON 回退 SSE 延迟生成事件字符串，按下游需求构造并序列化，减少取消和慢客户端场景的临时数据。
 
 - 维护: Responses JSON 回退 SSE 按客户端拉取逐帧编码并及时释放未发送事件，降低积压字节和取消时的保留内存。

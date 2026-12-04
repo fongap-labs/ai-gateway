@@ -152,7 +152,6 @@ function anthropicBlockFromState(
 }
 
 export function synthesizeAnthropicFromMessage(message: Record<string, unknown> | null | undefined, extraHeaders?: Record<string, string>): Response {
-  const emit = (chunks: string[], event: string, data: unknown) => chunks.push(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const object: Record<string, unknown> = message && typeof message === 'object' ? message : {};
   const content = Array.isArray(object.content) ? object.content : [];
   const usageObj =
@@ -164,56 +163,68 @@ export function synthesizeAnthropicFromMessage(message: Record<string, unknown> 
     output_tokens: Number(usageObj.output_tokens ?? 0) || 0,
   };
 
-  const chunks: string[] = [];
-  emit(chunks, 'message_start', {
-    type: 'message_start',
-    message: {
-      id: object.id || `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
-      type: 'message',
-      role: 'assistant',
-      model: object.model || '',
-      content: [],
-      stop_reason: null,
-      stop_sequence: null,
-      usage: {
-        input_tokens: usage.input_tokens,
-        cache_creation_input_tokens: usage.cache_creation_input_tokens,
-        cache_read_input_tokens: usage.cache_read_input_tokens,
-        output_tokens: 0,
+  const chunks = (function* () {
+    const emit = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    yield emit('message_start', {
+      type: 'message_start',
+      message: {
+        id: object.id || `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
+        type: 'message',
+        role: 'assistant',
+        model: object.model || '',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: {
+          input_tokens: usage.input_tokens,
+          cache_creation_input_tokens: usage.cache_creation_input_tokens,
+          cache_read_input_tokens: usage.cache_read_input_tokens,
+          output_tokens: 0,
+        },
+      },
+    });
+    for (let index = 0; index < content.length; index++) {
+      const block = content[index] || {};
+      yield emit('content_block_start', { type: 'content_block_start', index, content_block: block });
+      if (block.type === 'text' && block.text) {
+        yield emit('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } });
+      } else if (block.type === 'thinking' && block.thinking) {
+        yield emit('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking: block.thinking } });
+        if (block.signature)
+          yield emit('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: block.signature } });
+      } else if (block.type === 'tool_use') {
+        yield emit('content_block_delta', {
+          type: 'content_block_delta',
+          index,
+          delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input ?? {}) },
+        });
+      }
+      yield emit('content_block_stop', { type: 'content_block_stop', index });
+    }
+    yield emit('message_delta', {
+      type: 'message_delta',
+      delta: { stop_reason: object.stop_reason || 'end_turn', stop_sequence: null },
+      usage,
+    });
+    yield emit('message_stop', { type: 'message_stop' });
+  })();
+
+  const stream = new ReadableStream(
+    {
+      pull(controller) {
+        const chunk = chunks.next();
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(syntheticStreamEncoder.encode(chunk.value));
+      },
+      cancel() {
+        chunks.return(undefined);
       },
     },
-  });
-  for (let index = 0; index < content.length; index++) {
-    const block = content[index] || {};
-    emit(chunks, 'content_block_start', { type: 'content_block_start', index, content_block: block });
-    if (block.type === 'text' && block.text) {
-      emit(chunks, 'content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } });
-    } else if (block.type === 'thinking' && block.thinking) {
-      emit(chunks, 'content_block_delta', { type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking: block.thinking } });
-      if (block.signature)
-        emit(chunks, 'content_block_delta', { type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: block.signature } });
-    } else if (block.type === 'tool_use') {
-      emit(chunks, 'content_block_delta', {
-        type: 'content_block_delta',
-        index,
-        delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input ?? {}) },
-      });
-    }
-    emit(chunks, 'content_block_stop', { type: 'content_block_stop', index });
-  }
-  emit(chunks, 'message_delta', {
-    type: 'message_delta',
-    delta: { stop_reason: object.stop_reason || 'end_turn', stop_sequence: null },
-    usage,
-  });
-  emit(chunks, 'message_stop', { type: 'message_stop' });
-
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(syntheticStreamEncoder.encode(chunk));
-      controller.close();
-    },
-  });
+    { highWaterMark: 0 },
+  );
   return new Response(stream, {
     status: 200,
     headers: markSyntheticClientStreamHeaders({
