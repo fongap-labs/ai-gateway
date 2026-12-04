@@ -331,9 +331,16 @@ export function failedDomainNodeIds(
   failedDomains: ReadonlySet<string>,
   surface?: string,
   attempted?: Set<string>,
+  cache?: Map<string, { failedDomainCount: number; nodes: ReadonlyArray<RuntimeNode>; nodeIds: ReadonlySet<string> }>,
 ): ReadonlySet<string> {
   if (attempted) attempted.clear();
   if (failedDomains.size === 0) return attempted ?? EMPTY_FAILED_DOMAIN_NODE_IDS;
+  // failedDomains only grows within a request, so its size identifies each cached state.
+  const cacheKey = cache && !attempted ? JSON.stringify([logicalModel, surface ?? null]) : undefined;
+  if (cache && cacheKey !== undefined) {
+    const cached = cache.get(cacheKey);
+    if (cached?.nodes === nodes && cached.failedDomainCount === failedDomains.size) return cached.nodeIds;
+  }
   let result = attempted;
   for (const node of nodes) {
     if (
@@ -345,7 +352,9 @@ export function failedDomainNodeIds(
       result.add(node.id);
     }
   }
-  return result ?? EMPTY_FAILED_DOMAIN_NODE_IDS;
+  const nodeIds = result ?? EMPTY_FAILED_DOMAIN_NODE_IDS;
+  if (cache && cacheKey !== undefined) cache.set(cacheKey, { failedDomainCount: failedDomains.size, nodes, nodeIds });
+  return nodeIds;
 }
 
 export function rememberFailedDomains(
