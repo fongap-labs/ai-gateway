@@ -154,6 +154,15 @@ assert.deepEqual(
 );
 assert.equal(credentialSlotId(groupedA), credentialSlotId(groupedOmni));
 assert.notEqual(credentialSlotId(groupedA), credentialSlotId(separateGroup));
+const adoptedIdentityNode = { ...groupedA, id: 'adopted-identity-node' };
+const beforeIdentityAdoption = credentialSlotId(adoptedIdentityNode);
+adoptedIdentityNode.credentialIdentity = 'private-center-credential';
+assert.equal(
+  credentialSlotId(adoptedIdentityNode),
+  JSON.stringify(['inferred-key', adoptedIdentityNode.provider, adoptedIdentityNode.credentialIdentity]),
+  'credential slot cache refreshes when the private center adopts an inferred identity',
+);
+assert.notEqual(credentialSlotId(adoptedIdentityNode), beforeIdentityAdoption);
 __resetKeyGroupForTests();
 assert.equal(noteKeyGroup429(groupedA, 'physical-max', 100_000), 'model');
 assert.equal(noteKeyGroup429(groupedOmni, 'physical-omni', 101_000), 'account');

@@ -1,9 +1,47 @@
 import type { RuntimeNode } from '../../packages/contracts/runtime-node.ts';
 import { TIER1_429_ACCOUNT_ESCALATION_MODELS, TIER1_429_ACCOUNT_ESCALATION_WINDOW_MS } from './tier1-definitions.ts';
 
+type CachedCredentialSlotId = {
+  nodeId: string;
+  keyGroup?: string;
+  credentialIdentity?: string;
+  tier: RuntimeNode['tier'];
+  provider: string;
+  baseUrl: string;
+  slotId: string;
+};
+
+const credentialSlotIdByNode = new WeakMap<RuntimeNode, CachedCredentialSlotId>();
+
 export function credentialSlotId(node: RuntimeNode): string {
-  if (node.credentialIdentity) return JSON.stringify(['inferred-key', node.provider, node.credentialIdentity]);
-  return node.keyGroup ? JSON.stringify(['shared-key', node.tier, node.provider, node.baseUrl, node.keyGroup]) : node.id;
+  if (!node.credentialIdentity && !node.keyGroup) return node.id;
+
+  const cached = credentialSlotIdByNode.get(node);
+  if (
+    cached &&
+    cached.nodeId === node.id &&
+    cached.keyGroup === node.keyGroup &&
+    cached.credentialIdentity === node.credentialIdentity &&
+    cached.tier === node.tier &&
+    cached.provider === node.provider &&
+    cached.baseUrl === node.baseUrl
+  ) {
+    return cached.slotId;
+  }
+
+  const slotId = node.credentialIdentity
+    ? JSON.stringify(['inferred-key', node.provider, node.credentialIdentity])
+    : JSON.stringify(['shared-key', node.tier, node.provider, node.baseUrl, node.keyGroup]);
+  credentialSlotIdByNode.set(node, {
+    nodeId: node.id,
+    keyGroup: node.keyGroup,
+    credentialIdentity: node.credentialIdentity,
+    tier: node.tier,
+    provider: node.provider,
+    baseUrl: node.baseUrl,
+    slotId,
+  });
+  return slotId;
 }
 
 export function hasSharedCredential(node: RuntimeNode): boolean {
