@@ -227,6 +227,7 @@ export function pickNextModelPass(
   requestedModel: string,
   availabilityOf: (model: string) => number,
 ): number {
+  if (pending.length <= 1) return 0;
   const requestedKey = keyOf(requestedModel);
   let best = 0;
   let bestScore = Infinity;

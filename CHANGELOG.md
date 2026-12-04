@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 单候选模型计划直接进入路由，避免无回退请求扫描并评分 Tier 1 节点。
+
 - 维护: 访问 Key 模型校验复用 GatewayConfig 的已知模型目录，并在多个 Key 组间复用小写索引。
 
 - 维护: OpenAI Chat、Anthropic 与矩阵合成 SSE 按客户端拉取生成事件，减少取消或慢客户端时预构造和保留的帧。
