@@ -294,6 +294,12 @@ Object.defineProperty(unreadTier1Node, 'protocol', {
   },
 });
 assert.equal(hasAtLeastTwoSupportedNodes([routingNodes[0], routingNodes[1], unreadTier1Node], routeRequest), true);
+const requestHandlerSource = readFileSync(new URL('../apps/gateway/request-handler.ts', import.meta.url), 'utf8');
+assert.match(
+  requestHandlerSource,
+  /const candidateSessionId = limits\.tier1AffinityWrite \? resolveTier1SessionId\(request, env\) : null;\s*const sessionId = candidateSessionId && hasAtLeastTwoSupportedNodes\(tiers\[1\], reqDescriptor\)/,
+  'Tier 1 affinity must skip the supported-node scan when disabled or missing a session ID',
+);
 for (const [rngValue, expected] of [
   [0, 'peer-a'],
   [0.99999, 'peer-b'],

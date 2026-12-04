@@ -335,7 +335,8 @@ async function runAdmittedRequest(
     tierAttemptsUsed: {},
   };
 
-  const sessionId = hasAtLeastTwoSupportedNodes(tiers[1], reqDescriptor) ? resolveTier1SessionId(request, env) : null;
+  const candidateSessionId = limits.tier1AffinityWrite ? resolveTier1SessionId(request, env) : null;
+  const sessionId = candidateSessionId && hasAtLeastTwoSupportedNodes(tiers[1], reqDescriptor) ? candidateSessionId : null;
   const [, affinityRead] = await Promise.all([
     tiers[1].length > 0 ? hydrateSharedTier1Cooldowns(env, Date.now(), tiers[1]) : undefined,
     sessionId ? readTier1Affinity(env, sessionId, ctx) : null,
