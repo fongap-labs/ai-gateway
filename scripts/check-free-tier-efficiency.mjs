@@ -375,13 +375,7 @@ Object.defineProperty(secondBooleanDispatchableNode, 'protocol', {
   },
 });
 assert.equal(
-  tier1HasDispatchableNode(
-    [firstBooleanDispatchableNode, secondBooleanDispatchableNode],
-    routeRequest,
-    new Set(),
-    eligibilityAt,
-    knownRoutingModels,
-  ),
+  tier1HasDispatchableNode([firstBooleanDispatchableNode, secondBooleanDispatchableNode], routeRequest, new Set(), eligibilityAt, knownRoutingModels),
   true,
   'Tier 1 dispatchability must stop expensive eligibility checks after the first match',
 );
