@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import { recordNodeSuccess, recordTier1NonStreamTtft } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome, rotateWithNeutralEnd } from '../apps/gateway/attempt/outcome.ts';
-import { failedDomainNodeIds, rememberFailedDomains } from '../apps/gateway/policy/model-fallback.ts';
+import {
+  failedDomainNodeIds,
+  modelFailureDomainKey,
+  physicalRouteFailureDomainKey,
+  rememberFailedDomains,
+} from '../apps/gateway/policy/model-fallback.ts';
 import { buildBudgetExhaustedResponse, buildClientErrorResponse, summarizeFailoverAttempts } from '../apps/gateway/response/errors.ts';
 import { loadExecutionConfig } from '../src/config/nodes.ts';
 import { classifyUpstreamStatus, KIND } from '../src/reliability/classify.ts';
@@ -175,6 +180,22 @@ assert.equal(
   true,
   'key failure domain cache refreshes after private center identity adoption',
 );
+const modelDomainTransitionNode = { ...groupedA, id: 'model-domain-transition-node', models: { [effective]: 'physical-before' } };
+const previousModelDomain = modelFailureDomainKey(modelDomainTransitionNode, effective);
+modelDomainTransitionNode.models[effective] = 'physical-after';
+assert.equal(
+  failedDomainNodeIds([modelDomainTransitionNode], effective, new Set([previousModelDomain])).has(modelDomainTransitionNode.id),
+  false,
+  'model failure domain cache refreshes after physical model mapping changes',
+);
+const identityModelDomainNode = { ...groupedA, id: 'identity-model-domain-node', models: { [effective]: 'physical-max' } };
+const previousIdentityModelDomain = modelFailureDomainKey(identityModelDomainNode, effective);
+identityModelDomainNode.credentialIdentity = 'private-center-model-credential';
+assert.equal(
+  failedDomainNodeIds([identityModelDomainNode], effective, new Set([previousIdentityModelDomain])).has(identityModelDomainNode.id),
+  false,
+  'model failure domain cache refreshes after private center identity adoption',
+);
 __resetKeyGroupForTests();
 assert.equal(noteKeyGroup429(groupedA, 'physical-max', 100_000), 'model');
 assert.equal(noteKeyGroup429(groupedOmni, 'physical-omni', 101_000), 'account');
@@ -240,6 +261,30 @@ const alternateSurface = failedDomainNodeIds([node, sharedPhysical], source, rou
 assert.equal(alternateSurface.has(sharedPhysical.id), false, 'different protocol surfaces are independent');
 const switchedModel = failedDomainNodeIds([node, sharedPhysical], effective, routeDomains, 'chat_completions');
 assert.equal(switchedModel.has(sharedPhysical.id), false, 'different physical models on the same Key remain usable');
+for (const [field, value] of [
+  ['tier', 'tier-2'],
+  ['provider', 'changed-provider'],
+  ['baseUrl', 'https://changed-provider.invalid/v1'],
+  ['protocol', 'anthropic'],
+  ['physicalModel', 'changed-physical'],
+]) {
+  const routeTransitionNode = { ...sharedPrimary, id: `route-domain-transition-${field}`, models: { ...sharedPrimary.models } };
+  const previousRouteDomain = physicalRouteFailureDomainKey(routeTransitionNode, effective, 'chat_completions');
+  if (field === 'physicalModel') routeTransitionNode.models[effective] = value;
+  else routeTransitionNode[field] = value;
+  assert.equal(
+    failedDomainNodeIds([routeTransitionNode], effective, new Set([previousRouteDomain]), 'chat_completions').has(routeTransitionNode.id),
+    false,
+    `physical route failure domain cache refreshes after ${field} changes`,
+  );
+}
+const surfaceTransitionNode = { ...sharedPrimary, id: 'route-domain-transition-surface' };
+const previousSurfaceDomain = physicalRouteFailureDomainKey(surfaceTransitionNode, effective, 'chat_completions');
+assert.equal(
+  failedDomainNodeIds([surfaceTransitionNode], effective, new Set([previousSurfaceDomain]), 'responses').has(surfaceTransitionNode.id),
+  false,
+  'physical route failure domain cache refreshes after surface changes',
+);
 
 const logs = [];
 const makeState = () => ({

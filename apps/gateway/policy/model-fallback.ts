@@ -9,6 +9,19 @@ const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
 const EMPTY_FAILED_DOMAIN_NODE_IDS: ReadonlySet<string> = new Set();
 const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
 const keyFailureDomainByNode = new WeakMap<RuntimeNode, { slotId: string; key: string }>();
+const modelFailureDomainByNode = new WeakMap<RuntimeNode, { slotId: string; physicalModel: string | null; key: string }>();
+const physicalRouteFailureDomainByNode = new WeakMap<
+  RuntimeNode,
+  {
+    tier: RuntimeNode['tier'];
+    provider: RuntimeNode['provider'];
+    baseUrl: RuntimeNode['baseUrl'];
+    protocol: RuntimeNode['protocol'];
+    surface: string;
+    physicalModel: string | null;
+    key: string;
+  }
+>();
 export type ModelFallbackPass = Readonly<{ model: string; attemptCap: number | null }>;
 export type ModelFallbackPlan = ReadonlyArray<ReadonlyArray<ModelFallbackPass>>;
 
@@ -265,11 +278,41 @@ export function modelFallbackCandidates(
 }
 
 export function modelFailureDomainKey(node: RuntimeNode, logicalModel: string): string {
-  return JSON.stringify([credentialSlotId(node), resolvePhysicalModel(node, logicalModel)]);
+  const slotId = credentialSlotId(node);
+  const physicalModel = resolvePhysicalModel(node, logicalModel);
+  const cached = modelFailureDomainByNode.get(node);
+  if (cached?.slotId === slotId && cached.physicalModel === physicalModel) return cached.key;
+
+  const key = JSON.stringify([slotId, physicalModel]);
+  modelFailureDomainByNode.set(node, { slotId, physicalModel, key });
+  return key;
 }
 
 export function physicalRouteFailureDomainKey(node: RuntimeNode, logicalModel: string, surface: string): string {
-  return JSON.stringify(['physical-route', node.tier, node.provider, node.baseUrl, node.protocol, surface, resolvePhysicalModel(node, logicalModel)]);
+  const physicalModel = resolvePhysicalModel(node, logicalModel);
+  const cached = physicalRouteFailureDomainByNode.get(node);
+  if (
+    cached?.tier === node.tier &&
+    cached.provider === node.provider &&
+    cached.baseUrl === node.baseUrl &&
+    cached.protocol === node.protocol &&
+    cached.surface === surface &&
+    cached.physicalModel === physicalModel
+  ) {
+    return cached.key;
+  }
+
+  const key = JSON.stringify(['physical-route', node.tier, node.provider, node.baseUrl, node.protocol, surface, physicalModel]);
+  physicalRouteFailureDomainByNode.set(node, {
+    tier: node.tier,
+    provider: node.provider,
+    baseUrl: node.baseUrl,
+    protocol: node.protocol,
+    surface,
+    physicalModel,
+    key,
+  });
+  return key;
 }
 
 function keyFailureDomainKey(node: RuntimeNode): string {
