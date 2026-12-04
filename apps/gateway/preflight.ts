@@ -71,7 +71,7 @@ export type PreflightOk = {
   tiers: TierMap<RuntimeNode[]>;
   policy: PolicyConfig;
   failoverBudgetMs: number;
-  knownModels: Set<string>;
+  knownModels: ReadonlySet<string>;
   feasibility: RouteFeasibilityResult;
 };
 export type PreflightResult = PreflightTerminal | PreflightOk;
@@ -388,7 +388,7 @@ export async function preflight(
     };
   }
 
-  const callableModels = new Set(filterVisibleModels(knownModels, authResult));
+  const callableModels = filterVisibleModels(knownModels, authResult);
   if (!config.ready) {
     return {
       ok: false,

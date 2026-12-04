@@ -84,7 +84,7 @@ export type LoopContext = {
   tier1EvaluateAffinity: boolean;
   tier1Rng: () => number;
   tier1Session: string | null;
-  knownModels: Set<string>;
+  knownModels: ReadonlySet<string>;
   feasibility: RouteFeasibilityResult;
   edgeCachePlan: EdgeCachePlan | null;
   futureAttemptReserve: number;
