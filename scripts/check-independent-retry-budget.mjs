@@ -8,6 +8,7 @@ import {
   isIndependentKeyRecovery,
   isSpeculativeRetryAfter,
   preferUntriedCredentialSlots,
+  preferUntriedCredentials,
   preferUntriedProviderIds,
   RETRY_BUDGET_RATIO,
   RETRY_INDEPENDENT_KEY_RATIO,
@@ -49,6 +50,11 @@ const attempted = new Set(['slot-a']);
 const usedCredentialIds = new Set([credentialSlotId(sameProvider)]);
 const preferred = preferUntriedCredentialSlots([sameKeyPeer, otherKeyPeer], usedCredentialIds, attempted);
 assert.deepEqual([...(preferred ?? [])].sort(), ['slot-a', 'slot-b'], 'prefer an untried Key over a second node sharing the failed credential');
+assert.deepEqual(
+  [...(preferUntriedCredentials([sameKeyPeer, otherKeyPeer], [sameProvider, sameKeyPeer, otherKeyPeer], ['slot-a'], attempted) ?? [])].sort(),
+  ['slot-a', 'slot-b'],
+  'the credential history helper keeps its central test contract',
+);
 assert.equal(attempted.has('slot-b'), false, 'request-wide preference must not mutate the actual attempted set');
 assert.equal(preferUntriedCredentialSlots([otherKeyPeer], usedCredentialIds, attempted), null);
 assert.equal(preferUntriedCredentialSlots([sameKeyPeer], new Set(), attempted), null);

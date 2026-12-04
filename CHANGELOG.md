@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- 维护: 删除已由增量 RetryAttemptHistory 取代的全量 credential/provider 偏好包装函数，相关检查改为覆盖当前运行路径。
+- 修复: 保留中央测试包使用的 credential preference helper 导出，确保跨仓库回归合同兼容。
+
+- 维护: 删除已由增量 RetryAttemptHistory 取代的全量 Provider 偏好包装函数，buffered sibling 回归改为覆盖当前运行路径。
 
 - 维护: Provider 失败偏好在单次候选扫描中同时识别替代 Provider 并构造排除集，减少 retry 路径的重复 Provider ID 派生。
 

@@ -57,6 +57,22 @@ export function syncRetryAttemptHistory(
   }
 }
 
+export function preferUntriedCredentials(
+  candidates: ReadonlyArray<RuntimeNode>,
+  allNodes: ReadonlyArray<RuntimeNode>,
+  priorAttemptNodeIds: Iterable<string>,
+  attempted: ReadonlySet<string>,
+  nodeById?: ReadonlyMap<string, RuntimeNode>,
+): Set<string> | null {
+  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
+  const usedCredentialIds = new Set<string>();
+  for (const id of priorAttemptNodeIds) {
+    const node = resolvedNodeById.get(id);
+    if (node) usedCredentialIds.add(credentialSlotId(node));
+  }
+  return preferUntriedCredentialSlots(candidates, usedCredentialIds, attempted);
+}
+
 export function preferUntriedCredentialSlots(
   candidates: ReadonlyArray<RuntimeNode>,
   usedCredentialIds: ReadonlySet<string>,
@@ -173,4 +189,8 @@ export function __resetRetryBudgetForTests(): void {
   activeRequests = 0;
   retryingRequests = 0;
   deniedTotal = 0;
+}
+
+function nodeMapFor(allNodes: ReadonlyArray<RuntimeNode>, nodeById?: ReadonlyMap<string, RuntimeNode>): ReadonlyMap<string, RuntimeNode> {
+  return nodeById ?? new Map(allNodes.map((node) => [node.id, node]));
 }
