@@ -293,21 +293,13 @@ async function runAdmittedRequest(
       if (cached?.failedDomainCount === failedDomains.size) return cached.result;
     }
     const descriptor = { ...reqDescriptor, model };
-    let scopedTiers = tiers;
-    if (excludedNodeIds?.size) {
-      scopedTiers = { 1: [], 2: [] };
-      for (const tierNumber of TIER_ORDER) {
-        for (const node of tiers[tierNumber]) {
-          if (!excludedNodeIds.has(node.id)) scopedTiers[tierNumber].push(node);
-        }
-      }
-    }
     const result = evaluateRouteFeasibility({
       route,
       requestedModel: model,
       requestDescriptor: descriptor,
-      tiers: scopedTiers,
+      tiers,
       env,
+      excludedNodeIds,
     });
     if (!excludedNodeIds?.size) {
       baseFeasibility.set(model, result);
