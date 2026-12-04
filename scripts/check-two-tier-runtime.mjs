@@ -1215,7 +1215,7 @@ const kv = {
 };
 const kvEnv = { TIER1_AFFINITY: kv };
 const warmReadClock = Date.now();
-await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, [{ id: 'metric-test-account' }, { id: 'metric-test-account' }]);
+await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, [{ id: 'metric-test-account' }, 'metric-test-account']);
 assert.equal(snapshotSharedTier1Cooldowns().reads, 1);
 const originalPromiseAll = Promise.all;
 let warmReadPromiseBatches = 0;
