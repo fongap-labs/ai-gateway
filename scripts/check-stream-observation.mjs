@@ -150,6 +150,27 @@ for (const { protocol, wire, tokens } of wires) {
 }
 
 {
+  const originalEncode = NativeTextEncoder.prototype.encode;
+  let responseStreamEncodeCalls = 0;
+  NativeTextEncoder.prototype.encode = function (...args) {
+    responseStreamEncodeCalls++;
+    return originalEncode.apply(this, args);
+  };
+  try {
+    const synthetic = synthesizeResponsesFromObject({ id: 'resp-pull', status: 'completed', output: [] }, 'logical');
+    assert.equal(responseStreamEncodeCalls, 0, 'synthetic Responses SSE waits for a downstream pull before encoding');
+    const reader = synthetic.body?.getReader();
+    assert.ok(reader);
+    assert.equal((await reader.read()).done, false);
+    assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE encodes only the demanded event');
+    await reader.cancel();
+    assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE stops encoding after cancellation');
+  } finally {
+    NativeTextEncoder.prototype.encode = originalEncode;
+  }
+}
+
+{
   const synthetic = synthesizeResponsesFromObject(
     {
       id: 'resp-synthetic-encoder',

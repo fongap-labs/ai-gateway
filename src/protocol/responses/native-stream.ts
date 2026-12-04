@@ -110,12 +110,23 @@ export function synthesizeResponsesFromObject(
   }
   chunks.push(object.status === 'incomplete' ? events.response_incomplete(object) : events.response_completed(object));
 
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(responsesStreamEncoder.encode(chunk));
-      controller.close();
+  let nextChunkIndex = 0;
+  const stream = new ReadableStream(
+    {
+      pull(controller) {
+        if (nextChunkIndex >= chunks.length) {
+          controller.close();
+          chunks.length = 0;
+          return;
+        }
+        controller.enqueue(responsesStreamEncoder.encode(chunks[nextChunkIndex++]));
+      },
+      cancel() {
+        chunks.length = 0;
+      },
     },
-  });
+    { highWaterMark: 0 },
+  );
   return new Response(stream, {
     status: 200,
     headers: markSyntheticClientStreamHeaders({
