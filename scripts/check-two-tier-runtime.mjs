@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
 import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
-import { buildModelFallbackPlan, buildModelFallbackRounds, getCachedModelFallbackPlan } from '../apps/gateway/policy/model-fallback.ts';
+import {
+  buildModelFallbackPlan,
+  buildModelFallbackRounds,
+  getCachedModelFallbackPlan,
+  hasModelFamilyFallback,
+} from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
 import { __resetRetryBudgetForTests, snapshotRetryBudget } from '../apps/gateway/reliability/retry-budget.ts';
@@ -157,6 +162,16 @@ const caseInsensitiveFallbacks = {
   'second-peer': { policy: { fallback: [] } },
 };
 const caseInsensitiveCatalog = new Set(Object.keys(caseInsensitiveFallbacks));
+assert.equal(hasModelFamilyFallback('CASE-MODEL', caseInsensitiveFallbacks), true, 'model fallback checks preserve case-insensitive entry matching');
+assert.equal(hasModelFamilyFallback('first-peer', caseInsensitiveFallbacks), true, 'model fallback checks preserve reverse target matching');
+assert.equal(hasModelFamilyFallback('missing-model', caseInsensitiveFallbacks), false, 'model fallback checks reject absent entries and targets');
+const exactFallbackCollision = {
+  'Case-Model': { policy: { fallback: ['first-peer'] } },
+  'case-model': { policy: { fallback: [] } },
+  'first-peer': { policy: { fallback: [] } },
+};
+assert.equal(hasModelFamilyFallback('case-model', exactFallbackCollision), false, 'fallback checks prefer exact model configuration entries');
+assert.equal(hasModelFamilyFallback('CASE-MODEL', exactFallbackCollision), true, 'fallback checks preserve the first normalized model entry');
 assert.deepEqual(
   buildModelFallbackRounds('CASE-MODEL', caseInsensitiveCatalog, caseInsensitiveFallbacks),
   [['CASE-MODEL', 'first-peer'], ['first-peer']],

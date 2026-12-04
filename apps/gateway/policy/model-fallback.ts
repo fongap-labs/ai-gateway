@@ -227,6 +227,25 @@ export function pickNextModelPass(
   return best;
 }
 
+export function hasModelFamilyFallback(requestedModel: string, modelsConfig: Record<string, ModelEntry> = {}): boolean {
+  const requestedKey = keyOf(requestedModel);
+  const exactRequestedEntry = modelsConfig[requestedModel];
+  if ((exactRequestedEntry?.policy.fallback ?? []).length > 0) return true;
+
+  let hasResolvedRequestedEntry = exactRequestedEntry != null;
+  for (const name of Object.keys(modelsConfig)) {
+    const entry = modelsConfig[name];
+    if (!entry) continue;
+    if (!hasResolvedRequestedEntry && keyOf(name) === requestedKey) {
+      hasResolvedRequestedEntry = true;
+      if ((entry.policy.fallback ?? []).length > 0) return true;
+    }
+    if ((entry.policy.fallback ?? []).some((target) => keyOf(target) === requestedKey)) return true;
+  }
+
+  return false;
+}
+
 export function modelFallbackCandidates(
   requestedModel: string,
   knownModels: ReadonlySet<string>,
