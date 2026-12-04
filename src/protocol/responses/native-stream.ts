@@ -4,6 +4,7 @@ import { UPSTREAM_PROCESSING_ERROR, type UpstreamProcessingErrorCode, upstreamPr
 import { ResponsesEventBuilder } from './events.ts';
 
 const MAX_COLLECTED_BYTES = 2 * 1024 * 1024;
+const responsesStreamEncoder = new TextEncoder();
 
 export async function collectResponsesObject(
   upstream: Response,
@@ -79,7 +80,6 @@ export function synthesizeResponsesFromObject(
   extraHeaders?: Record<string, string>,
 ): Response {
   const events = new ResponsesEventBuilder();
-  const encoder = new TextEncoder();
   const chunks: string[] = [];
   const object: Record<string, unknown> = response && typeof response === 'object' ? response : {};
   if (object.model !== undefined) object.model = requestedModel;
@@ -112,7 +112,7 @@ export function synthesizeResponsesFromObject(
 
   const stream = new ReadableStream({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      for (const chunk of chunks) controller.enqueue(responsesStreamEncoder.encode(chunk));
       controller.close();
     },
   });
