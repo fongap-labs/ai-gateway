@@ -1,8 +1,8 @@
 import { getLimits } from '../config/timeouts.ts';
 import {
   isoDayUtc8,
+  loadDashboardModelStats,
   loadUpstreamDaily,
-  loadUpstreamModels,
   loadUpstreamSummary,
   normalizeModelKey,
   utc8DayStartUtcMs,
@@ -410,19 +410,25 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
   const dow = (new Date(isoDayUtc8(gridStartUtc8)).getUTCDay() + 6) % 7;
   const currentWeekStartUtc8 = gridStartUtc8 - dow * DAY_MS;
   const startIso = isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
-  const [summary, daily, modelUsage, recentEvidence, historicalEvidence, ttftQuery] = await Promise.all([
+  const [summary, daily, modelStats, ttftQuery] = await Promise.all([
     loadUpstreamSummary(env, now),
     loadUpstreamDaily(env, startIso, now),
-    loadUpstreamModels(env, 7, now),
-    queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
-    queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
+    loadDashboardModelStats(env, now),
     queryAllModelsTtftPercentiles(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
   ]);
+  let recentEvidence = modelStats.recentEvidence;
+  let historicalEvidence = modelStats.historicalEvidence;
+  if (!modelStats.hasEvidence) {
+    [recentEvidence, historicalEvidence] = await Promise.all([
+      queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
+      queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
+    ]);
+  }
   const ttft = ttftQuery?.available && ttftQuery.ttft instanceof Map ? ttftQuery.ttft : null;
   return {
     summary,
     daily,
-    modelUsage,
+    modelUsage: modelStats.modelUsage,
     recentEvidence,
     historicalEvidence,
     ttft,
