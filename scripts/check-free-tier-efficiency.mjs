@@ -336,6 +336,20 @@ const mappedNode = { ...routingNodes[1], id: 'tier1-explicit-map' };
 const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [routingModel]: routingModel } };
 const knownRoutingModels = new Set([routingModel]);
 const eligibilityAt = Date.now();
+let physicalModelLookupCount = 0;
+const physicalModelNode = {
+  ...mappedNode,
+  id: 'tier1-physical-model-cooldown',
+  models: new Proxy(mappedNode.models, {
+    get(target, property, receiver) {
+      if (property === routingModel) physicalModelLookupCount++;
+      return Reflect.get(target, property, receiver);
+    },
+  }),
+};
+getTier1Account(physicalModelNode.id).upstreamModelCooldowns.set(mappedNode.models[routingModel], eligibilityAt + 1);
+assert.equal(isTier1Eligible(physicalModelNode, routeRequest, eligibilityAt, knownRoutingModels), false);
+assert.equal(physicalModelLookupCount, 1, 'eligibility must reuse the resolved physical model for cooldown checks');
 const sharedBaseline = tier1TtftBaseline(routingModel, routingNodes);
 assert.equal(sharedBaseline, 200, 'odd TTFT sample counts must use the middle value');
 const evenBaselineModel = 'free-p2c-even-baseline';
