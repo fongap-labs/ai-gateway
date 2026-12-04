@@ -1561,6 +1561,86 @@ const readiness = await gatewayWorker.fetch(entrypointRequest, {}, { waitUntil()
 assert.equal(readiness.status, 503);
 assert.equal(entrypointUrlReads, 1, 'Worker entrypoint reuses parsed routing context instead of rereading the request URL');
 
+const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+const cacheWrites = [];
+const cacheTasks = [];
+Object.defineProperty(globalThis, 'caches', {
+  configurable: true,
+  value: {
+    default: {
+      async match(keyRequest) {
+        Object.defineProperty(keyRequest, 'url', {
+          configurable: true,
+          get() {
+            throw new Error('cache route hints must avoid parsing the cache URL');
+          },
+        });
+        return undefined;
+      },
+      async put(_keyRequest, response) {
+        cacheWrites.push(await response.text());
+      },
+    },
+  },
+});
+try {
+  const cacheRequest = new Request('https://gateway.example.invalid/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${base.AIG_ACCESS_KEY_AIR}`,
+      'content-type': 'application/json',
+      'x-gateway-cache': 'true',
+    },
+    body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: 'cache URL reuse' }] }),
+  });
+  const cacheRequestUrl = cacheRequest.url;
+  let cacheRequestUrlReads = 0;
+  Object.defineProperty(cacheRequest, 'url', {
+    get() {
+      cacheRequestUrlReads++;
+      return cacheRequestUrl;
+    },
+  });
+  const cacheEnv = {
+    AIG_ACCESS_KEY_AIR: base.AIG_ACCESS_KEY_AIR,
+    AIG_ACCESS_MODELS_AIR: '*',
+    AIG_EDGE_CACHE_HMAC_KEY: 'h'.repeat(32),
+    AIG_INFERENCE_AUTH_KEY: 'a'.repeat(32),
+    AIG_TIER1_NODES_01: JSON.stringify([node('cache-route-node')]),
+    AIG_MODELS_CONFIG: JSON.stringify({ [CUTOVER_MODEL]: { policy: 'default' } }),
+    AIG_POLICIES_CONFIG: JSON.stringify({ default: { max_attempts: 1, tier_attempts: { tier1: 1 }, hedge: { enabled: false } } }),
+    AIG_INFERENCE_SERVICE: {
+      async fetch() {
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl-cache-route',
+            object: 'chat.completion',
+            created: 1,
+            model: CUTOVER_MODEL,
+            choices: [{ index: 0, message: { role: 'assistant', content: 'cached' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' } },
+        );
+      },
+    },
+  };
+  const cacheResponse = await gatewayWorker.fetch(cacheRequest, cacheEnv, {
+    waitUntil(task) {
+      cacheTasks.push(task);
+    },
+    passThroughOnException() {},
+  });
+  assert.equal(cacheResponse.status, 200, await cacheResponse.clone().text());
+  assert.equal(cacheResponse.headers.get('x-gateway-cache-status'), 'MISS');
+  assert.equal(cacheRequestUrlReads, 1, 'cache-enabled Worker requests reuse the entrypoint URL');
+  await Promise.all(cacheTasks);
+  assert.equal(cacheWrites.length, 1, 'known cache route avoids reparsing the generated cache URL');
+} finally {
+  if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+  else delete globalThis.caches;
+}
+
 console.log(
   'Two-Tier runtime contracts passed (Tier 1 to Tier 2 429/503 recovery, ignored-stream JSON fallback, routing, private credentials and fail-closed migration guards).',
 );

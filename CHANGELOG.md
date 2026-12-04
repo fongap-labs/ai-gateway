@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 缓存请求复用 Worker 已解析的 URL，并在路由已知时跳过缓存键 URL 解析。
+
 - 维护: Worker 入口把已解析的 URL、路径和路由复用于 preflight，避免每个请求重复解析和识别路由。
 
 - 修复: 保留中央测试包使用的 credential preference helper 导出，确保跨仓库回归合同兼容。

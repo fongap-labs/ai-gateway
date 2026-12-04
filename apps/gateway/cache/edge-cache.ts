@@ -124,6 +124,7 @@ export async function resolveEdgeCachePlan(
   keyGroup: string,
   isStreamRequested: boolean,
   bodyChars?: number,
+  requestUrl?: URL,
 ): Promise<EdgeCachePlan | null> {
   if (!edgeCacheEligible(route, request)) return null;
   if (typeof bodyChars === 'number' && bodyChars > MAX_CACHEABLE_REQUEST_CHARS) return null;
@@ -134,7 +135,7 @@ export async function resolveEdgeCachePlan(
     logEdgeCacheDisabledOnce(env);
     return null;
   }
-  const host = new URL(request.url).host;
+  const host = requestUrl?.host ?? new URL(request.url).host;
   const keyRequest = await buildEdgeCacheKeyRequest(route, requestedModel, bodyJson, keyGroup, { stream: isStreamRequested, scope, host });
   return { keyRequest, ttlSec: ttl, stream: isStreamRequested, route };
 }
@@ -252,8 +253,7 @@ export async function storeEdgeCacheResponse(
   if (isStream !== isStreamExpected || (!isStream && !/json/i.test(ct))) return;
   const buffering = response.headers.get('x-accel-buffering');
   const task = (async () => {
-    const keyPath = new URL(keyRequest.url).pathname.split('/').filter(Boolean);
-    const route = routeHint || decodeURIComponent(keyPath.at(-2) || '');
+    const route = routeHint || decodeURIComponent(new URL(keyRequest.url).pathname.split('/').filter(Boolean).at(-2) || '');
     const bytes = await readCachedResponseBytes(response, MAX_CACHED_BYTES, isStream ? protocolForRoute(route) : undefined, signal);
     if (bytes === null || (!isStream && !jsonResponseIsCacheSafe(bytes))) return;
     if (signal?.aborted) return;
