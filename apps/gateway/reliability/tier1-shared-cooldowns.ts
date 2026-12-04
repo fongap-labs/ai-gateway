@@ -81,12 +81,13 @@ function merge(a: Tier1SharedCooldown[], b: Tier1SharedCooldown[], now: number):
 export async function hydrateSharedTier1Cooldowns(
   env: GatewayEnv,
   now: number = Date.now(),
-  activeNodeIds: ReadonlyArray<string> = [],
+  activeNodes: ReadonlyArray<{ readonly id: string }> = [],
 ): Promise<void> {
   const kv = kvOf(env);
-  if (!kv || activeNodeIds.length === 0) return;
+  if (!kv || activeNodes.length === 0) return;
   let pendingReads: Promise<void>[] | undefined;
-  for (const nodeId of activeNodeIds) {
+  for (const node of activeNodes) {
+    const nodeId = node.id;
     if (!nodeId || now < (readRetryAfterByNode.get(nodeId) ?? 0) || now - (readAtByNode.get(nodeId) ?? Number.NEGATIVE_INFINITY) < REFRESH_MS) {
       continue;
     }

@@ -1215,7 +1215,7 @@ const kv = {
 };
 const kvEnv = { TIER1_AFFINITY: kv };
 const warmReadClock = Date.now();
-await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, ['metric-test-account', 'metric-test-account']);
+await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, [{ id: 'metric-test-account' }, { id: 'metric-test-account' }]);
 assert.equal(snapshotSharedTier1Cooldowns().reads, 1);
 const originalPromiseAll = Promise.all;
 let warmReadPromiseBatches = 0;
@@ -1224,7 +1224,7 @@ Promise.all = (values) => {
   return originalPromiseAll.call(Promise, values);
 };
 try {
-  await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, ['metric-test-account']);
+  await hydrateSharedTier1Cooldowns(kvEnv, warmReadClock, [{ id: 'metric-test-account' }]);
 } finally {
   Promise.all = originalPromiseAll;
 }
@@ -1268,9 +1268,9 @@ const readRetryEnv = {
   },
 };
 const readRetryClock = Date.now();
-await hydrateSharedTier1Cooldowns(readRetryEnv, readRetryClock, ['read-retry-account']);
+await hydrateSharedTier1Cooldowns(readRetryEnv, readRetryClock, [{ id: 'read-retry-account' }]);
 assert.equal(snapshotSharedTier1Cooldowns().readFailures, 1);
-await hydrateSharedTier1Cooldowns(readRetryEnv, readRetryClock + 16_000, ['read-retry-account']);
+await hydrateSharedTier1Cooldowns(readRetryEnv, readRetryClock + 16_000, [{ id: 'read-retry-account' }]);
 assert.equal(readAttempts, 2, 'a failed shared cooldown read becomes eligible for a bounded retry');
 assert.equal(snapshotSharedTier1Cooldowns().reads, 2);
 assert.equal(snapshotSharedTier1Cooldowns().knownEntries, 1, 'the successful retry adopts shared cooldown state');
@@ -1289,13 +1289,13 @@ const timeoutReadEnv = {
   },
 };
 const timeoutReadClock = Date.now();
-await hydrateSharedTier1Cooldowns(timeoutReadEnv, timeoutReadClock, ['stale-read-account']);
+await hydrateSharedTier1Cooldowns(timeoutReadEnv, timeoutReadClock, [{ id: 'stale-read-account' }]);
 assert.equal(timeoutReadAttempts, 1, 'the first shared read is abandoned at its 50 ms deadline');
 resolveTimedOutRead(JSON.stringify([{ node: 'stale-read-account', until: Date.now() + 900_000, reason: 'auth' }]));
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal(snapshotSharedTier1Cooldowns().knownEntries, 0, 'a late result is discarded immediately after the read times out');
 assert.equal(getTier1Account('stale-read-account').accountCooldownUntil ?? 0, 0, 'a timed out read cannot reapply a cleared cooldown');
-await hydrateSharedTier1Cooldowns(timeoutReadEnv, timeoutReadClock + 16_000, ['stale-read-account']);
+await hydrateSharedTier1Cooldowns(timeoutReadEnv, timeoutReadClock + 16_000, [{ id: 'stale-read-account' }]);
 assert.equal(timeoutReadAttempts, 2, 'a timed out shared read can be retried after backoff');
 assert.equal(snapshotSharedTier1Cooldowns().knownEntries, 0, 'a newer empty KV read leaves no shared cooldowns');
 __resetSharedTier1CooldownsForTests();
