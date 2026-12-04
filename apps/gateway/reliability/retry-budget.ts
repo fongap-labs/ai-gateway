@@ -90,23 +90,6 @@ export function preferUntriedCredentialSlots(
   return hasExcluded ? preferredAttempted : null;
 }
 
-export function preferUntriedFailureProviders(
-  candidates: ReadonlyArray<RuntimeNode>,
-  allNodes: ReadonlyArray<RuntimeNode>,
-  priorAttempts: ReadonlyArray<Readonly<Record<string, unknown>>>,
-  attempted: ReadonlySet<string>,
-  nodeById?: ReadonlyMap<string, RuntimeNode>,
-): Set<string> | null {
-  const resolvedNodeById = nodeMapFor(allNodes, nodeById);
-  const failedProviders = new Set<string>();
-  for (const attempt of priorAttempts) {
-    if (!isUpstreamProviderFailure(attempt) || typeof attempt.node_id !== 'string') continue;
-    const node = resolvedNodeById.get(attempt.node_id);
-    if (node) failedProviders.add(providerId(node));
-  }
-  return preferUntriedProviderIds(candidates, failedProviders, attempted);
-}
-
 export function preferUntriedProviderIds(
   candidates: ReadonlyArray<RuntimeNode>,
   failedProviders: ReadonlySet<string>,
@@ -207,6 +190,7 @@ export function __resetRetryBudgetForTests(): void {
   retryingRequests = 0;
   deniedTotal = 0;
 }
+
 function nodeMapFor(allNodes: ReadonlyArray<RuntimeNode>, nodeById?: ReadonlyMap<string, RuntimeNode>): ReadonlyMap<string, RuntimeNode> {
   return nodeById ?? new Map(allNodes.map((node) => [node.id, node]));
 }

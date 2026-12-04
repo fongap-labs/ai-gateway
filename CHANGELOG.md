@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- 修复: 保留中央测试包使用的 credential preference helper 导出，确保跨仓库回归合同兼容。
+
+- 维护: 删除已由增量 RetryAttemptHistory 取代的全量 Provider 偏好包装函数，buffered sibling 回归改为覆盖当前运行路径。
+
 - 维护: Provider 失败偏好在单次候选扫描中同时识别替代 Provider 并构造排除集，减少 retry 路径的重复 Provider ID 派生。
 
 - 维护: attempt 预算计数达到剩余尝试上限后停止后续可派发资格检查，保留 Tier 1 到期冷却转换。

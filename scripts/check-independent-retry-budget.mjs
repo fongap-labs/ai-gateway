@@ -47,13 +47,19 @@ assert.equal(isIndependentKeyRecovery(undefined, sameProvider), false);
 const sameKeyPeer = { ...sameProvider, id: 'slot-b' };
 const otherKeyPeer = { ...sameProvider, id: 'slot-c', keyGroup: 'another-credential' };
 const attempted = new Set(['slot-a']);
-const preferred = preferUntriedCredentials([sameKeyPeer, otherKeyPeer], [sameProvider, sameKeyPeer, otherKeyPeer], ['slot-a'], attempted);
+const usedCredentialIds = new Set([credentialSlotId(sameProvider)]);
+const preferred = preferUntriedCredentialSlots([sameKeyPeer, otherKeyPeer], usedCredentialIds, attempted);
 assert.deepEqual([...(preferred ?? [])].sort(), ['slot-a', 'slot-b'], 'prefer an untried Key over a second node sharing the failed credential');
-assert.equal(attempted.has('slot-b'), false, 'request-wide preference must not mutate the actual attempted set');
-assert.equal(preferUntriedCredentials([otherKeyPeer], [sameProvider, otherKeyPeer], ['slot-a'], attempted), null);
-assert.equal(preferUntriedCredentials([sameKeyPeer], [sameProvider, sameKeyPeer], ['unknown-node'], attempted), null);
 assert.deepEqual(
-  [...preferUntriedCredentials([sameKeyPeer], [sameProvider, sameKeyPeer], ['slot-a'], attempted)],
+  [...(preferUntriedCredentials([sameKeyPeer, otherKeyPeer], [sameProvider, sameKeyPeer, otherKeyPeer], ['slot-a'], attempted) ?? [])].sort(),
+  ['slot-a', 'slot-b'],
+  'the credential history helper keeps its central test contract',
+);
+assert.equal(attempted.has('slot-b'), false, 'request-wide preference must not mutate the actual attempted set');
+assert.equal(preferUntriedCredentialSlots([otherKeyPeer], usedCredentialIds, attempted), null);
+assert.equal(preferUntriedCredentialSlots([sameKeyPeer], new Set(), attempted), null);
+assert.deepEqual(
+  [...preferUntriedCredentialSlots([sameKeyPeer], usedCredentialIds, attempted)],
   ['slot-a', 'slot-b'],
   'a pool containing only a failed shared credential must not be retried',
 );
