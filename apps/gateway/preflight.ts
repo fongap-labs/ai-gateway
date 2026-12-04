@@ -31,7 +31,7 @@ import { authorize, presentedCredentials } from './policy/auth.ts';
 import { authorizeModel, getVisibleModelSet, resolveClientModel } from './policy/model-authz.ts';
 import { modelFallbackCandidates } from './policy/model-fallback.ts';
 import { evaluateRouteFeasibility } from './policy/route-feasibility.ts';
-import { acceptsHtml, detectRoute, normalizePath } from './policy/router.ts';
+import { acceptsHtml, detectRoute, normalizePath, type RequestRouteContext } from './policy/router.ts';
 import { gatewayError } from './response/errors.ts';
 import { jsonResponse } from './response/response-helpers.ts';
 
@@ -109,11 +109,12 @@ export async function preflight(
   env: GatewayEnv,
   ctx: ExecutionContextLike,
   observeBodyBytes?: (actualBytes: number) => boolean,
+  routeContext?: RequestRouteContext,
 ): Promise<PreflightResult> {
   const requestId = crypto.randomUUID();
-  const requestUrl = new URL(request.url);
-  const pathname = normalizePath(requestUrl.pathname);
-  const route = detectRoute(request.method, pathname);
+  const requestUrl = routeContext?.url ?? new URL(request.url);
+  const pathname = routeContext?.pathname ?? normalizePath(requestUrl.pathname);
+  const route = routeContext?.route ?? detectRoute(request.method, pathname);
   const requestStartMs = Date.now();
   const exposeUpstreamInfo =
     String(env?.AIG_SHOULD_EXPOSE_UPSTREAM ?? '')

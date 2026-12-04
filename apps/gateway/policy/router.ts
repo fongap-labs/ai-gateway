@@ -12,6 +12,12 @@ export type DetectedRoute =
   | 'models'
   | 'other';
 
+export type RequestRouteContext = {
+  url: URL;
+  pathname: string;
+  route: DetectedRoute;
+};
+
 export function normalizePath(pathname: string | undefined): string {
   const raw = String(pathname || '/');
   let normalized = raw;

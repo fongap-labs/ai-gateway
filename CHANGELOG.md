@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: Worker 入口把已解析的 URL、路径和路由复用于 preflight，避免每个请求重复解析和识别路由。
+
 - 修复: 保留中央测试包使用的 credential preference helper 导出，确保跨仓库回归合同兼容。
 
 - 维护: 删除已由增量 RetryAttemptHistory 取代的全量 Provider 偏好包装函数，buffered sibling 回归改为覆盖当前运行路径。
