@@ -1,6 +1,9 @@
 type AuthzShape = { authorized?: boolean; allowAll?: boolean; allowlist?: ReadonlySet<string> };
 
 const CONTEXT_LENGTH_SUFFIX = /\[[0-9]+m\]$/;
+const EMPTY_VISIBLE_MODELS: ReadonlySet<string> = new Set();
+const allVisibleModelsByCatalog = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
+const visibleModelsByCatalogAndAllowlist = new WeakMap<ReadonlySet<string>, WeakMap<ReadonlySet<string>, ReadonlySet<string>>>();
 
 export function clientModelCore(model: string): string {
   return model.replace(CONTEXT_LENGTH_SUFFIX, '').trim();
@@ -25,12 +28,34 @@ function catalogHas(models: ReadonlySet<string>, value: string): boolean {
 }
 
 export function filterVisibleModels(knownModels: ReadonlySet<string>, authz: AuthzShape): string[] {
-  if (!knownModels || knownModels.size === 0) return [];
-  if (!authz?.authorized) return [];
-  if (authz.allowAll) return [...knownModels].sort();
-  if (!authz.allowlist || authz.allowlist.size === 0) return [];
+  return [...getVisibleModelSet(knownModels, authz)];
+}
+
+export function getVisibleModelSet(knownModels: ReadonlySet<string>, authz: AuthzShape): ReadonlySet<string> {
+  if (!knownModels || knownModels.size === 0 || !authz?.authorized) return EMPTY_VISIBLE_MODELS;
+  if (authz.allowAll) {
+    let visibleModels = allVisibleModelsByCatalog.get(knownModels);
+    if (!visibleModels) {
+      visibleModels = new Set([...knownModels].sort());
+      allVisibleModelsByCatalog.set(knownModels, visibleModels);
+    }
+    return visibleModels;
+  }
   const allowlist = authz.allowlist;
-  return [...knownModels].filter((m) => catalogHas(allowlist, m)).sort();
+  if (!allowlist || allowlist.size === 0) return EMPTY_VISIBLE_MODELS;
+
+  let visibleModelsByAllowlist = visibleModelsByCatalogAndAllowlist.get(knownModels);
+  if (!visibleModelsByAllowlist) {
+    visibleModelsByAllowlist = new WeakMap();
+    visibleModelsByCatalogAndAllowlist.set(knownModels, visibleModelsByAllowlist);
+  }
+  const cachedVisibleModels = visibleModelsByAllowlist.get(allowlist);
+  if (cachedVisibleModels) return cachedVisibleModels;
+
+  const allowedModels = new Set([...allowlist].map((model) => model.toLowerCase()));
+  const visibleModels = new Set([...knownModels].filter((model) => allowedModels.has(model.toLowerCase())).sort());
+  visibleModelsByAllowlist.set(allowlist, visibleModels);
+  return visibleModels;
 }
 
 export function authorizeModel(

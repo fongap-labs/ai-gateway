@@ -28,7 +28,7 @@ import type { PolicyConfig } from '../../src/types/policy.ts';
 import type { AuthResult, RawBody, RequestDescriptor, RouteFeasibilityResult } from '../../src/types/request.ts';
 import type { TierMap } from '../../src/types/scheduler.ts';
 import { authorize, presentedCredentials } from './policy/auth.ts';
-import { authorizeModel, filterVisibleModels, resolveClientModel } from './policy/model-authz.ts';
+import { authorizeModel, getVisibleModelSet, resolveClientModel } from './policy/model-authz.ts';
 import { modelFallbackCandidates } from './policy/model-fallback.ts';
 import { evaluateRouteFeasibility } from './policy/route-feasibility.ts';
 import { acceptsHtml, detectRoute, normalizePath } from './policy/router.ts';
@@ -71,7 +71,7 @@ export type PreflightOk = {
   tiers: TierMap<RuntimeNode[]>;
   policy: PolicyConfig;
   failoverBudgetMs: number;
-  knownModels: Set<string>;
+  knownModels: ReadonlySet<string>;
   feasibility: RouteFeasibilityResult;
 };
 export type PreflightResult = PreflightTerminal | PreflightOk;
@@ -388,7 +388,7 @@ export async function preflight(
     };
   }
 
-  const callableModels = new Set(filterVisibleModels(knownModels, authResult));
+  const callableModels = getVisibleModelSet(knownModels, authResult);
   if (!config.ready) {
     return {
       ok: false,
