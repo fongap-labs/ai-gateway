@@ -1,4 +1,3 @@
-import type { RuntimeNode } from '../types/node.ts';
 import type { GatewayEnv } from '../types/runtime.ts';
 import { readEnv } from './env.ts';
 import { loadGatewayConfig } from './nodes.ts';
@@ -21,7 +20,7 @@ export function diagnosticsGroups(value: unknown): ReadonlySet<string> | null {
 function parseModelsField(
   raw: unknown,
   group: string,
-  knownModels: ReadonlySet<string> | null,
+  knownModelsLowercase: ReadonlySet<string> | null,
 ): { allowAll: boolean; allowlist: Set<string>; warnings: string[]; errors: string[] } {
   const out: { allowAll: boolean; allowlist: Set<string>; warnings: string[]; errors: string[] } = {
     allowAll: false,
@@ -45,10 +44,9 @@ function parseModelsField(
     .map((s) => s.trim())
     .filter(Boolean))
     out.allowlist.add(p);
-  if (knownModels) {
-    const catalog = new Set([...knownModels].map((m) => m.toLowerCase()));
+  if (knownModelsLowercase) {
     for (const m of out.allowlist) {
-      if (!catalog.has(m.toLowerCase())) {
+      if (!knownModelsLowercase.has(m.toLowerCase())) {
         out.warnings.push(
           `AIG_ACCESS_MODELS_${group} references model "${m}" which is not in the Known Model Catalog (node models or AIG_MODELS_CONFIG)`,
         );
@@ -83,18 +81,19 @@ function analyzeAccessKeys(env: GatewayEnv): AccessKeysAnalysis {
   cachedEnv = env;
   const diagnostics: string[] = [];
   const keys: AccessKeyEntry[] = [];
-  let nodes: RuntimeNode[] = [];
+  let knownModels: ReadonlySet<string>;
   try {
-    nodes = loadGatewayConfig(env).nodes || [];
+    const gatewayConfig = loadGatewayConfig(env);
+    knownModels = gatewayConfig.knownModels ?? collectKnownModels(gatewayConfig.nodes, env);
   } catch {
-    nodes = [];
+    knownModels = collectKnownModels([], env);
   }
-  const knownModels = collectKnownModels(nodes, env);
+  const knownModelsLowercase = new Set([...knownModels].map((model) => model.toLowerCase()));
 
   for (const group of KEY_GROUPS) {
     const secret = readEnv(env, `AIG_ACCESS_KEY_${group}`);
     if (!secret) continue;
-    const parsed = parseModelsField(env ? env[`AIG_ACCESS_MODELS_${group}`] : undefined, group, knownModels);
+    const parsed = parseModelsField(env ? env[`AIG_ACCESS_MODELS_${group}`] : undefined, group, knownModelsLowercase);
     diagnostics.push(...parsed.warnings, ...parsed.errors);
     keys.push({ group, secret: String(secret), allowAll: parsed.allowAll, allowlist: parsed.allowlist });
   }

@@ -23,6 +23,7 @@ import { countRemainingDispatchableAttempts, redistributeUnusedTierAttempts } fr
 import { readTier1Affinity, resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { buildPerceptionRequest } from '../apps/gateway/transport/perception-client-request.ts';
 import { authorizeExecutionRequest } from '../packages/contracts/execution.ts';
+import { loadAccessKeysConfig } from '../src/config/access-keys.ts';
 import { getModelsConfigDiagnostics, loadModelsConfig } from '../src/config/models.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { getPoliciesConfigDiagnostics } from '../src/config/policies.ts';
@@ -423,6 +424,16 @@ const publicNodeIndex = publicConfig.nodeById;
 assert.ok(publicNodeIndex);
 assert.equal(publicNodeIndex.get(publicConfig.nodes[0].id), publicConfig.nodes[0]);
 assert.equal(loadGatewayConfig(publicConfigEnv).nodeById, publicNodeIndex, 'cached GatewayConfig reuses its node index');
+const caseInsensitiveAccessKeyEnv = { ...base, AIG_ACCESS_MODELS_AIR: CUTOVER_MODEL.toUpperCase() };
+const caseInsensitiveAccessKey = loadAccessKeysConfig(caseInsensitiveAccessKeyEnv);
+assert.deepEqual(caseInsensitiveAccessKey.diagnostics, [], 'access key model validation preserves case-insensitive catalog matching');
+assert.ok(caseInsensitiveAccessKey.keys[0].allowlist.has(CUTOVER_MODEL.toUpperCase()));
+const unknownAccessKeyEnv = { ...base, AIG_ACCESS_MODELS_AIR: 'unknown-contract-model' };
+const unknownAccessKey = loadAccessKeysConfig(unknownAccessKeyEnv);
+assert.ok(
+  unknownAccessKey.diagnostics.some((diagnostic) => diagnostic.includes('unknown-contract-model')),
+  'access key model validation still reports unknown models',
+);
 const tier2Now = Date.now();
 const firstDispatchableTier2Node = { ...publicConfig.tiers[2][0], id: 'tier2-short-circuit-first' };
 const secondDispatchableTier2Node = { ...firstDispatchableTier2Node, id: 'tier2-short-circuit-second' };
