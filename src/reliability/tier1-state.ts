@@ -275,7 +275,7 @@ export function tier1CountDispatchableNodes(
 export function tier1HasDispatchableNode(
   nodes: ReadonlyArray<RuntimeNode>,
   req: RoutableRequest,
-  attempted: Set<string>,
+  attempted: ReadonlySet<string>,
   now: number = Date.now(),
   knownModels?: ReadonlySet<string> | null,
   maxInFlight?: number | null,

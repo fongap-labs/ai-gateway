@@ -7,7 +7,7 @@ import { getLimits, requestSizeAllowanceMs } from '../../src/config/timeouts.ts'
 import { getLogger, logLazy } from '../../src/observability/logger.ts';
 import { admitMeteredRequestBody } from '../../src/ratelimit/body-budget.ts';
 import { trackIsolateRequest } from '../../src/ratelimit/isolate-concurrency.ts';
-import { configureTier1ProbeGate } from '../../src/reliability/tier1-state.ts';
+import { configureTier1ProbeGate, tier1HasDispatchableNode } from '../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../src/types/node.ts';
 import type { LoopContext, RouteFeasibilityResult } from '../../src/types/request.ts';
 import type { TierMap } from '../../src/types/scheduler.ts';
@@ -398,15 +398,16 @@ async function runAdmittedRequest(
 
   const pendingRounds = modelPlan;
   const triedModels = new Set<string>();
-  const availabilityOf = (model: string): number =>
-    tier1ModelAvailability(
-      tiers[1],
-      { ...reqDescriptor, model },
-      Date.now(),
-      knownModels,
-      requestPolicy.maxInFlight ?? null,
-      getFailedDomainNodeIds(model),
-    );
+  const requestedModelKey = requestedModel.trim().toLowerCase();
+  const availabilityOf = (model: string): number => {
+    const now = Date.now();
+    const excludedNodeIds = getFailedDomainNodeIds(model);
+    const modelRequest = model === reqDescriptor.model ? reqDescriptor : { ...reqDescriptor, model };
+    if (model.trim().toLowerCase() === requestedModelKey) {
+      return tier1HasDispatchableNode(tiers[1], modelRequest, excludedNodeIds, now, knownModels, requestPolicy.maxInFlight ?? null) ? 0 : Infinity;
+    }
+    return tier1ModelAvailability(tiers[1], modelRequest, now, knownModels, requestPolicy.maxInFlight ?? null, excludedNodeIds);
+  };
   const upcomingPasses = function* (roundIndex: number, pending: ReadonlyArray<ModelFallbackPass>) {
     for (const pass of pending) yield pass;
     for (let futureRoundIndex = roundIndex + 1; futureRoundIndex < pendingRounds.length; futureRoundIndex++) {
