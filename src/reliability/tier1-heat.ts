@@ -20,6 +20,19 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+function concurrencyPressure(inFlight: number): number {
+  if (!Number.isFinite(inFlight) || inFlight <= 0) return 0;
+  return clamp01(inFlight / (inFlight + 1));
+}
+
+function inFlightFactor(inFlight: number): number {
+  return 1 + (Number.isFinite(inFlight) && inFlight > 0 ? inFlight : 0);
+}
+
+function affinityHeatFactor(baseAffinityFactor: number, pressure: number): number {
+  return baseAffinityFactor + (1 - baseAffinityFactor) * pressure;
+}
+
 function providerModelKey(provider: string, upstreamModel: string): string {
   return `${provider}\u0000${upstreamModel}`;
 }
@@ -79,9 +92,7 @@ export function tier1ProviderModelHeatFactor(provider: string, upstreamModel: st
 }
 
 export function tier1ConcurrencyPressure(node: RuntimeNode): number {
-  const inFlight = tier1AccountInFlight(node.id);
-  if (!Number.isFinite(inFlight) || inFlight <= 0) return 0;
-  return clamp01(inFlight / (inFlight + 1));
+  return concurrencyPressure(tier1AccountInFlight(node.id));
 }
 
 export function tier1HeatPressure(node: RuntimeNode): number {
@@ -89,18 +100,19 @@ export function tier1HeatPressure(node: RuntimeNode): number {
 }
 
 export function tier1InFlightFactor(node: RuntimeNode): number {
-  const inFlight = tier1AccountInFlight(node.id);
-  return 1 + (Number.isFinite(inFlight) && inFlight > 0 ? inFlight : 0);
+  return inFlightFactor(tier1AccountInFlight(node.id));
 }
 
 export function tier1AffinityHeatFactor(node: RuntimeNode, baseAffinityFactor: number): number {
   if (!Number.isFinite(baseAffinityFactor) || baseAffinityFactor >= 1) return 1;
-  const pressure = tier1HeatPressure(node);
-  return baseAffinityFactor + (1 - baseAffinityFactor) * pressure;
+  return affinityHeatFactor(baseAffinityFactor, tier1HeatPressure(node));
 }
 
 export function tier1SelectionHeatFactor(node: RuntimeNode, baseAffinityFactor: number): number {
-  return tier1InFlightFactor(node) * tier1AffinityHeatFactor(node, baseAffinityFactor);
+  const inFlight = tier1AccountInFlight(node.id);
+  const inFlightScore = inFlightFactor(inFlight);
+  if (!Number.isFinite(baseAffinityFactor) || baseAffinityFactor >= 1) return inFlightScore;
+  return inFlightScore * affinityHeatFactor(baseAffinityFactor, concurrencyPressure(inFlight));
 }
 
 export function tier1CanAcceptHedge(node: RuntimeNode): boolean {
