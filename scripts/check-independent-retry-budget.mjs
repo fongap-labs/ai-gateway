@@ -87,6 +87,35 @@ assert.deepEqual(
   ].sort(),
   ['slot-a', 'slot-b'],
 );
+assert.equal(
+  preferUntriedProviderIds([sameProvider, sameKeyPeer], retryHistory.failedProviderIds, attempted),
+  null,
+  'do not exclude the Provider when no unfailed alternative remains',
+);
+
+let providerIdReads = 0;
+const providerCandidates = Array.from({ length: 64 }, (_, index) => ({
+  id: `failed-provider-${index}`,
+  tier: 'tier-1',
+  get provider() {
+    providerIdReads++;
+    return 'provider-a';
+  },
+}));
+providerCandidates.push({
+  id: 'alternate-provider',
+  tier: 'tier-1',
+  get provider() {
+    providerIdReads++;
+    return 'provider-b';
+  },
+});
+const providerAttempted = new Set(['already-attempted']);
+const singlePassPreference = preferUntriedProviderIds(providerCandidates, new Set(['tier-1:provider-a']), providerAttempted);
+assert.ok(singlePassPreference);
+assert.equal(providerIdReads, providerCandidates.length, 'provider identity is derived once per candidate');
+assert.deepEqual([...singlePassPreference].sort(), [...providerAttempted, ...providerCandidates.slice(0, -1).map((node) => node.id)].sort());
+assert.equal(providerAttempted.has('failed-provider-0'), false, 'provider preference does not mutate the attempted set');
 
 __resetRetryBudgetForTests();
 const active = Array.from({ length: 10 }, () => new RetrySlot());
