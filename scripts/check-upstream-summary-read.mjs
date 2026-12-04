@@ -153,10 +153,10 @@ const dashboardModelD1 = {
   },
 };
 const dashboardModelStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardModelD1 }, now);
-assert.equal(dashboardModelQueries.length, 1, 'dashboard model usage and evidence share one D1 scan');
+assert.equal(dashboardModelQueries.length, 1, 'The dashboard loads model usage and evidence with one D1 scan.');
 assert.match(dashboardModelQueries[0], /SUM\(CASE WHEN hour >= \? THEN upstream_total_tokens/);
 assert.match(dashboardModelQueries[0], /SUM\(CASE WHEN hour >= \? AND requests > 0/);
-assert.equal(dashboardModelValues[0].length, 5, 'combined model query binds usage, evidence, and scan windows');
+assert.equal(dashboardModelValues[0].length, 5, 'The combined query binds the usage, evidence, and scan windows.');
 assert.deepEqual(dashboardModelValues[0], [
   normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
   normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
@@ -182,7 +182,7 @@ const dashboardFallbackD1 = {
         return this;
       },
       async all() {
-        if (sql.includes('upstream_total_tokens')) throw new Error('upstream model columns unavailable');
+        if (sql.includes('upstream_total_tokens')) throw new Error('The upstream model columns are unavailable.');
         const isRecentWindow = startHour === normalizeHour(now - 24 * 60 * 60 * 1000);
         return { results: [{ model: isRecentWindow ? 'recent-model' : 'historical-model' }] };
       },
@@ -191,7 +191,7 @@ const dashboardFallbackD1 = {
 };
 const dashboardFallbackStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardFallbackD1 }, now);
 assert.equal(dashboardFallbackStats.modelUsage.available, false);
-assert.equal(fallbackEvidenceQueries.length, 3, 'legacy model schemas retain separate fail-open evidence reads');
+assert.equal(fallbackEvidenceQueries.length, 3, 'Legacy schemas load each model evidence window separately when combined queries fail.');
 assert.deepEqual([...dashboardFallbackStats.recentEvidence], ['recent-model']);
 assert.deepEqual([...dashboardFallbackStats.historicalEvidence], ['historical-model']);
 
