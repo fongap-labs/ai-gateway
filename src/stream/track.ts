@@ -3,6 +3,7 @@ import { FIRST_EVENT_MAX_SSE_LINE } from './guard.ts';
 import { SseLifecycleObserver, type SseProtocol } from './sse-lifecycle.ts';
 
 const TRACK_MAX_LINE_BUFFER = FIRST_EVENT_MAX_SSE_LINE;
+const rewrittenStreamEncoder = new TextEncoder();
 
 export type TrackStreamEndInfo = {
   reason: string | null;
@@ -81,7 +82,7 @@ export function trackStreamResponse(
     return response;
   }
   const reader = response.body.getReader();
-  const encoder = rewriteModel !== undefined ? new TextEncoder() : null;
+  const encoder = rewriteModel !== undefined ? rewrittenStreamEncoder : null;
   const tailDecoder = encoder || !protocol ? new TextDecoder() : null;
   let lineBuffer = '';
   let diagnosticTail = '';
