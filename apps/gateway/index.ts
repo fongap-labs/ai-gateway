@@ -2,7 +2,7 @@ import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/
 import { sanitizedInternalErrorForRoute } from '../../src/observability/diagnostic-endpoints.ts';
 import { gatewayStats, isCountedRoute, startGatewayStats, trackClientResponse } from '../../src/observability/gateway-stats.ts';
 import { startTokenStats } from '../../src/observability/token-usage.ts';
-import { detectRoute, normalizePath } from './policy/router.ts';
+import { detectRoute, normalizePath, type RequestRouteContext } from './policy/router.ts';
 import { handleRequest } from './request-handler.ts';
 
 export default {
@@ -10,15 +10,18 @@ export default {
     const now = Date.now();
     startGatewayStats(now);
     startTokenStats(now);
-    const pathname = normalizePath(new URL(request.url).pathname);
-    const route = detectRoute(request.method.toUpperCase(), pathname);
-    const counted = isCountedRoute(request.method.toUpperCase(), pathname);
+    const requestUrl = new URL(request.url);
+    const pathname = normalizePath(requestUrl.pathname);
+    const method = request.method.toUpperCase();
+    const route = detectRoute(method, pathname);
+    const routeContext: RequestRouteContext = { url: requestUrl, pathname, route };
+    const counted = isCountedRoute(method, pathname);
     if (counted) {
       gatewayStats.requests++;
       gatewayStats.activeRequests++;
     }
     try {
-      const response = await handleRequest(request, env, ctx);
+      const response = await handleRequest(request, env, ctx, routeContext);
       return counted ? trackClientResponse(response) : response;
     } catch (error) {
       if (counted) {

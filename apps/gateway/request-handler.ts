@@ -22,7 +22,7 @@ import {
   rememberFailedDomains,
 } from './policy/model-fallback.ts';
 import { evaluateRouteFeasibility } from './policy/route-feasibility.ts';
-import { detectRoute, normalizePath, TIER_ORDER } from './policy/router.ts';
+import { detectRoute, normalizePath, type RequestRouteContext, TIER_ORDER } from './policy/router.ts';
 import { preflight as runPreflight } from './preflight.ts';
 import { RetrySlot } from './reliability/retry-budget.ts';
 import { hydrateSharedTier1Cooldowns, waitForSharedTier1CooldownWrites } from './reliability/tier1-shared-cooldowns.ts';
@@ -36,7 +36,12 @@ import { runTierLoop } from './tier-loop.ts';
 
 const SIBLING_HOP_CAP_MS = 45_000;
 
-export async function handleRequest(request: Request, env: GatewayEnv, ctx: ExecutionContextLike): Promise<Response> {
+export async function handleRequest(
+  request: Request,
+  env: GatewayEnv,
+  ctx: ExecutionContextLike,
+  routeContext?: RequestRouteContext,
+): Promise<Response> {
   const limits = getLimits(env);
   configureTier1ProbeGate({ v2: limits.tier1ProbeV2, timeoutMs: limits.tier1ProbeTimeoutMs });
   const releaseActivity = request.body !== null ? trackIsolateRequest() : () => {};
@@ -47,7 +52,7 @@ export async function handleRequest(request: Request, env: GatewayEnv, ctx: Exec
     : admitMeteredRequestBody(declaredLength, request.body !== null);
   if (!bodyAdmission) {
     releaseActivity();
-    const route = detectRoute(request.method, normalizePath(new URL(request.url).pathname));
+    const route = routeContext?.route ?? detectRoute(request.method, normalizePath(new URL(request.url).pathname));
     return gatewayError(
       request,
       env,
@@ -62,7 +67,7 @@ export async function handleRequest(request: Request, env: GatewayEnv, ctx: Exec
     );
   }
   try {
-    return await handleAdmittedRequest(request, env, ctx, bodyAdmission.observe);
+    return await handleAdmittedRequest(request, env, ctx, bodyAdmission.observe, routeContext);
   } finally {
     bodyAdmission.release();
     releaseActivity();
@@ -74,10 +79,11 @@ async function handleAdmittedRequest(
   env: GatewayEnv,
   ctx: ExecutionContextLike,
   observeBodyBytes: (actualBytes: number) => boolean,
+  routeContext?: RequestRouteContext,
 ): Promise<Response> {
   const retrySlot = new RetrySlot();
   try {
-    return await runAdmittedRequest(request, env, ctx, retrySlot, observeBodyBytes);
+    return await runAdmittedRequest(request, env, ctx, retrySlot, observeBodyBytes, routeContext);
   } finally {
     await waitForSharedTier1CooldownWrites(ctx);
     retrySlot.end();
@@ -90,9 +96,10 @@ async function runAdmittedRequest(
   ctx: ExecutionContextLike,
   retrySlot: RetrySlot,
   observeBodyBytes: (actualBytes: number) => boolean,
+  routeContext?: RequestRouteContext,
 ): Promise<Response> {
   const logger = getLogger(env);
-  const pre = await runPreflight(request, env, ctx, observeBodyBytes);
+  const pre = await runPreflight(request, env, ctx, observeBodyBytes, routeContext);
   if (pre.ok === false) return pre.response;
   if ('group' in pre.authResult && pre.authResult.group) {
     logger.info('request authorized', { key_group: pre.authResult.group, request_id: pre.requestId });

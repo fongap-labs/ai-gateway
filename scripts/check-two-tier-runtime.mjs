@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { observeUpstreamAttemptUsage, recordTokens } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
+import gatewayWorker from '../apps/gateway/index.ts';
 import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
 import {
   buildModelFallbackPlan,
@@ -1546,6 +1547,19 @@ assert.equal(failedRegistrationWrites, 1, 'request fallback must await KV persis
 assert.equal(snapshotSharedTier1Cooldowns().writes, 1);
 __resetSharedTier1CooldownsForTests();
 __resetTier1StateForTests();
+
+const entrypointRequest = new Request('https://gateway.example.invalid/health/ready');
+const entrypointRequestUrl = entrypointRequest.url;
+let entrypointUrlReads = 0;
+Object.defineProperty(entrypointRequest, 'url', {
+  get() {
+    entrypointUrlReads++;
+    return entrypointRequestUrl;
+  },
+});
+const readiness = await gatewayWorker.fetch(entrypointRequest, {}, { waitUntil() {}, passThroughOnException() {} });
+assert.equal(readiness.status, 503);
+assert.equal(entrypointUrlReads, 1, 'Worker entrypoint reuses parsed routing context instead of rereading the request URL');
 
 console.log(
   'Two-Tier runtime contracts passed (Tier 1 to Tier 2 429/503 recovery, ignored-stream JSON fallback, routing, private credentials and fail-closed migration guards).',
