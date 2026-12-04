@@ -235,6 +235,13 @@ assert.match(finalMetrics, /gateway_usage_d1_buffer_oldest_pending_age_seconds\{
 __resetUsageBufferForTests();
 assert.equal(snapshotUsageBuffer().batchAttempts, 0, 'isolate test reset must clear D1 counters');
 
+const noTtftBindingOffset = writeBindings.length;
+await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', { ...usageEvent, ttftMs: null });
+const noTtftModelBinding = writeBindings.slice(noTtftBindingOffset).find((statement) => statement.sql.includes('token_usage_model_hourly'));
+assert.ok(noTtftModelBinding);
+assert.deepEqual(noTtftModelBinding.values.slice(10, 18), Array(8).fill(0), 'events without TTFT keep zero counters');
+__resetUsageBufferForTests();
+
 const noMetaD1 = {
   ...writeD1,
   async batch(statements) {

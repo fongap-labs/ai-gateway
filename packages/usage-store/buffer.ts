@@ -12,6 +12,8 @@ import {
 const FLUSH_INTERVAL_MS = 60_000;
 const FLUSH_EVENT_THRESHOLD = 500;
 const MAX_BUFFERED_EVENTS = 1_000;
+const EMPTY_TTFT_BUCKETS: number[] = [];
+const ZERO_TTFT_BUCKETS = new Array<number>(TTFT_BUCKET_COUNT).fill(0);
 
 export type UsageEvent = {
   now: number;
@@ -167,11 +169,12 @@ export function bufferPersist(env: GatewayEnv, kind: UsageKind, event: UsageEven
   }
   const hour = normalizeHour(event.now);
   const model = typeof event.model === 'string' && event.model.length > 0 ? normalizeModelKey(event.model) : null;
-  const ttftBuckets = Array.from({ length: TTFT_BUCKET_COUNT }, () => 0);
+  let ttftBuckets = ZERO_TTFT_BUCKETS;
   let successTtftCount = 0;
-  if (kind === 'delivered' && event.ttftMs != null) {
+  if (model !== null && kind === 'delivered' && event.ttftMs != null) {
     const bucket = ttftBucketIndex(event.ttftMs);
     if (bucket >= 0) {
+      ttftBuckets = ZERO_TTFT_BUCKETS.slice();
       ttftBuckets[bucket] = 1;
       successTtftCount = 1;
     }
@@ -189,7 +192,7 @@ export function bufferPersist(env: GatewayEnv, kind: UsageKind, event: UsageEven
     payload,
     modelUpstream,
     successTtftCount: entryModel === null ? 0 : successTtftCount,
-    ttftBuckets: entryModel === null ? [] : ttftBuckets,
+    ttftBuckets: entryModel === null ? EMPTY_TTFT_BUCKETS : ttftBuckets,
     updatedAt: event.now,
     events: 1,
     countTowardGlobal: shouldCountTowardGlobal,
