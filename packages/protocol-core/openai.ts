@@ -1,6 +1,8 @@
 import { markSyntheticClientStreamHeaders } from '../transport/client-lifecycle.ts';
 import { corsHeaders } from '../transport/http.ts';
 
+const syntheticChatStreamEncoder = new TextEncoder();
+
 export function validateOpenAIChatRequest(body: unknown): string | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Request body must be a JSON object.';
   const b = body as Record<string, unknown>;
@@ -38,7 +40,6 @@ export function synthesizeSseFromCompletion(
   request: Request,
   extraHeaders?: Record<string, string>,
 ): Response {
-  const encoder = new TextEncoder();
   const choices = Array.isArray(data?.choices) ? data.choices : [];
   const base = {
     id: data?.id || `chatcmpl-${crypto.randomUUID()}`,
@@ -46,25 +47,37 @@ export function synthesizeSseFromCompletion(
     created: data?.created || Math.floor(Date.now() / 1000),
     model: data?.model,
   };
-  const stream = new ReadableStream({
-    start(controller) {
-      const emit = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
-      for (const choice of choices) {
-        const msg = choice.message || {};
-        const delta: Record<string, unknown> = { role: msg.role || 'assistant' };
-        if (msg.content) delta.content = msg.content;
-        if (msg.reasoning_content) delta.reasoning_content = msg.reasoning_content;
-        if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) delta.tool_calls = msg.tool_calls;
-        emit({ ...base, choices: [{ index: choice.index ?? 0, delta, finish_reason: null }] });
-      }
-      for (const choice of choices) {
-        const finish = { index: choice.index ?? 0, delta: {}, finish_reason: choice.finish_reason || 'stop' };
-        emit({ ...base, choices: [finish], ...(data?.usage ? { usage: data.usage } : {}) });
-      }
-      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-      controller.close();
+  const chunks = (function* () {
+    for (const choice of choices) {
+      const msg = choice.message || {};
+      const delta: Record<string, unknown> = { role: msg.role || 'assistant' };
+      if (msg.content) delta.content = msg.content;
+      if (msg.reasoning_content) delta.reasoning_content = msg.reasoning_content;
+      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) delta.tool_calls = msg.tool_calls;
+      yield `data: ${JSON.stringify({ ...base, choices: [{ index: choice.index ?? 0, delta, finish_reason: null }] })}\n\n`;
+    }
+    for (const choice of choices) {
+      const finish = { index: choice.index ?? 0, delta: {}, finish_reason: choice.finish_reason || 'stop' };
+      yield `data: ${JSON.stringify({ ...base, choices: [finish], ...(data?.usage ? { usage: data.usage } : {}) })}\n\n`;
+    }
+    yield 'data: [DONE]\n\n';
+  })();
+  const stream = new ReadableStream(
+    {
+      pull(controller) {
+        const chunk = chunks.next();
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(syntheticChatStreamEncoder.encode(chunk.value));
+      },
+      cancel() {
+        chunks.return(undefined);
+      },
     },
-  });
+    { highWaterMark: 0 },
+  );
   return new Response(stream, {
     status: 200,
     headers: markSyntheticClientStreamHeaders({

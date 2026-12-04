@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { isResponsesRealOutput } from '../packages/transport/openai-native.ts';
+import { synthesizeSseFromCompletion } from '../src/protocol/openai.ts';
 import { synthesizeResponsesFromObject } from '../src/protocol/responses/native-stream.ts';
 import { synthesizeAnthropicFromMessage } from '../src/stream/anthropic-native.ts';
 import { collectOpenAIStreamObject } from '../src/stream/assemble.ts';
@@ -64,6 +65,37 @@ function counters() {
     onAttemptUsage: (usage, outcome) => record.attempts.push({ usage, outcome }),
     onUsage: (usage) => record.deliveries.push(usage),
   };
+}
+
+async function assertLazySsePull(createResponse, label) {
+  const originalEncode = NativeTextEncoder.prototype.encode;
+  const originalStringify = JSON.stringify;
+  let encodeCalls = 0;
+  let stringifyCalls = 0;
+  NativeTextEncoder.prototype.encode = function (...args) {
+    encodeCalls++;
+    return originalEncode.apply(this, args);
+  };
+  JSON.stringify = function (...args) {
+    stringifyCalls++;
+    return originalStringify.apply(this, args);
+  };
+  try {
+    const response = createResponse();
+    assert.equal(encodeCalls, 0, `${label} waits for a downstream pull before encoding`);
+    assert.equal(stringifyCalls, 0, `${label} waits for a downstream pull before serializing events`);
+    const reader = response.body?.getReader();
+    assert.ok(reader);
+    assert.equal((await reader.read()).done, false);
+    assert.equal(encodeCalls, 1, `${label} encodes only the demanded event`);
+    assert.equal(stringifyCalls, 1, `${label} serializes only the demanded event`);
+    await reader.cancel();
+    assert.equal(encodeCalls, 1, `${label} stops encoding after cancellation`);
+    assert.equal(stringifyCalls, 1, `${label} stops serializing after cancellation`);
+  } finally {
+    NativeTextEncoder.prototype.encode = originalEncode;
+    JSON.stringify = originalStringify;
+  }
 }
 
 const wires = [
@@ -135,6 +167,52 @@ for (const { protocol, wire, tokens } of wires) {
   assert.equal(assembled.usage.prompt_tokens, 3);
 }
 
+await assertLazySsePull(
+  () =>
+    synthesizeSseFromCompletion(
+      { id: 'chat-pull', choices: [{ index: 0, message: { role: 'assistant', content: 'hello' }, finish_reason: 'stop' }] },
+      {},
+      new Request('https://gateway.example/v1/chat/completions'),
+    ),
+  'synthetic OpenAI Chat SSE',
+);
+await assertLazySsePull(
+  () =>
+    synthesizeAnthropicFromMessage({
+      id: 'message-pull',
+      content: [{ type: 'text', text: 'hello' }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }),
+  'synthetic Anthropic SSE',
+);
+const chatSynthetic = await synthesizeSseFromCompletion(
+  {
+    id: 'chat-complete',
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: 'hello',
+          reasoning_content: 'thinking',
+          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } }],
+        },
+        finish_reason: 'tool_calls',
+      },
+    ],
+    usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 },
+  },
+  {},
+  new Request('https://gateway.example/v1/chat/completions'),
+);
+const chatSyntheticText = await chatSynthetic.text();
+assert.match(chatSyntheticText, /"content":"hello"/);
+assert.match(chatSyntheticText, /"reasoning_content":"thinking"/);
+assert.match(chatSyntheticText, /"tool_calls"/);
+assert.match(chatSyntheticText, /"finish_reason":"tool_calls"/);
+assert.match(chatSyntheticText, /"prompt_tokens":2/);
+assert.match(chatSyntheticText, /data: \[DONE\]/);
+
 {
   const synthetic = synthesizeAnthropicFromMessage({
     id: 'msg-synthetic-encoder',
@@ -149,36 +227,10 @@ for (const { protocol, wire, tokens } of wires) {
   assert.match(text, /event: message_stop/);
 }
 
-{
-  const originalEncode = NativeTextEncoder.prototype.encode;
-  const originalStringify = JSON.stringify;
-  let responseStreamEncodeCalls = 0;
-  let responseEventStringifyCalls = 0;
-  NativeTextEncoder.prototype.encode = function (...args) {
-    responseStreamEncodeCalls++;
-    return originalEncode.apply(this, args);
-  };
-  JSON.stringify = function (...args) {
-    responseEventStringifyCalls++;
-    return originalStringify.apply(this, args);
-  };
-  try {
-    const synthetic = synthesizeResponsesFromObject({ id: 'resp-pull', status: 'completed', output: [] }, 'logical');
-    assert.equal(responseStreamEncodeCalls, 0, 'synthetic Responses SSE waits for a downstream pull before encoding');
-    assert.equal(responseEventStringifyCalls, 0, 'synthetic Responses SSE waits for a downstream pull before serializing events');
-    const reader = synthetic.body?.getReader();
-    assert.ok(reader);
-    assert.equal((await reader.read()).done, false);
-    assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE encodes only the demanded event');
-    assert.equal(responseEventStringifyCalls, 1, 'synthetic Responses SSE serializes only the demanded event');
-    await reader.cancel();
-    assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE stops encoding after cancellation');
-    assert.equal(responseEventStringifyCalls, 1, 'synthetic Responses SSE stops serializing after cancellation');
-  } finally {
-    NativeTextEncoder.prototype.encode = originalEncode;
-    JSON.stringify = originalStringify;
-  }
-}
+await assertLazySsePull(
+  () => synthesizeResponsesFromObject({ id: 'resp-pull', status: 'completed', output: [] }, 'logical'),
+  'synthetic Responses SSE',
+);
 
 {
   const synthetic = synthesizeResponsesFromObject(
