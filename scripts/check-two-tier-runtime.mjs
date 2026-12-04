@@ -11,6 +11,7 @@ import {
   buildModelFallbackRounds,
   getCachedModelFallbackPlan,
   hasModelFamilyFallback,
+  pickNextModelPass,
 } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
@@ -220,6 +221,13 @@ const fallbackModels = {
   last: { policy: { fallback: ['middle', 'high'] } },
 };
 const fallbackCatalog = new Set(Object.keys(fallbackModels));
+assert.equal(
+  pickNextModelPass([{ model: 'entry', attemptCap: null }], 'entry', () => {
+    throw new Error('single model selection must not evaluate candidate availability');
+  }),
+  0,
+  'single-candidate model selection skips unnecessary Tier 1 availability scoring',
+);
 const inferredFamilyModels = new Set(['Alpha', 'Beta', 'Gamma', 'Air', 'x-Alpha', 'x-Beta', 'x-Gamma', 'x-Air']);
 assert.deepEqual(
   buildModelFallbackRounds('Alpha', inferredFamilyModels),
