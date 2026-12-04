@@ -16,6 +16,8 @@ const ELIGIBLE_ROUTES = new Set(['openai_chat', 'openai_responses', 'anthropic_m
 
 const MAX_CACHED_BYTES = 256 * 1024;
 const MAX_CACHEABLE_REQUEST_CHARS = 256 * 1024;
+const cacheScopeKeys = new WeakMap<GatewayEnv, Promise<CryptoKey>>();
+const cacheScopeEncoder = new TextEncoder();
 
 export function edgeCacheEligible(route: string, request: Request): boolean {
   if (!ELIGIBLE_ROUTES.has(route)) return false;
@@ -23,15 +25,26 @@ export function edgeCacheEligible(route: string, request: Request): boolean {
   return header?.trim().toLowerCase() === 'true';
 }
 
+function cacheScopeKey(env: GatewayEnv, hmacKey: string): Promise<CryptoKey> {
+  const cachedKey = cacheScopeKeys.get(env);
+  if (cachedKey) return cachedKey;
+  const key = crypto.subtle.importKey('raw', cacheScopeEncoder.encode(`aig-edge-cache-v1:${hmacKey}`), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ]);
+  cacheScopeKeys.set(env, key);
+  void key.catch(() => {
+    if (cacheScopeKeys.get(env) === key) cacheScopeKeys.delete(env);
+  });
+  return key;
+}
+
 export async function callerCacheScope(request: Request, env: GatewayEnv): Promise<string | null> {
   const hmacKey = readEnv(env, 'AIG_EDGE_CACHE_HMAC_KEY');
   if (!hmacKey || hmacKey.length < 32) return null;
   const credentials = presentedCredentials(request).sort();
   if (credentials.length === 0) return '';
-  const encoder = new TextEncoder();
-  const keyMaterial = encoder.encode(`aig-edge-cache-v1:${hmacKey}`);
-  const key = await crypto.subtle.importKey('raw', keyMaterial, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(credentials.join('\0'))));
+  const key = await cacheScopeKey(env, hmacKey);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, cacheScopeEncoder.encode(credentials.join('\0'))));
   return Array.from(mac.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
