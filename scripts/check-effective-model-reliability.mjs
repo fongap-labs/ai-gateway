@@ -138,6 +138,28 @@ assert.equal(forbidden.has(node.id), true, 'failed Key must be excluded for a di
 assert.equal(forbidden.has(otherKey.id), false, 'fresh Key must remain eligible');
 assert.equal(forbidden.has(skippedPeer.id), false, 'un-dispatched peer must remain eligible for other models');
 assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains).has(skippedPeer.id), true);
+let failedDomainNodeScans = 0;
+const scanCountedNodes = new Proxy([node, otherKey, skippedPeer], {
+  get(target, property, receiver) {
+    if (property === Symbol.iterator) {
+      return function* () {
+        failedDomainNodeScans++;
+        yield* target;
+      };
+    }
+    return Reflect.get(target, property, receiver);
+  },
+});
+const failedDomainCache = new Map();
+const firstCachedExclusions = failedDomainNodeIds(scanCountedNodes, source, domains, undefined, undefined, failedDomainCache);
+const secondCachedExclusions = failedDomainNodeIds(scanCountedNodes, source, domains, undefined, undefined, failedDomainCache);
+assert.equal(failedDomainNodeScans, 1, 'unchanged failure domains reuse the cached node exclusion scan');
+assert.equal(secondCachedExclusions, firstCachedExclusions);
+const previousFailureDomainCount = domains.size;
+domains.add(modelFailureDomainKey(otherKey, 'another-effective-model'));
+assert.equal(domains.size, previousFailureDomainCount + 1);
+failedDomainNodeIds(scanCountedNodes, source, domains, undefined, undefined, failedDomainCache);
+assert.equal(failedDomainNodeScans, 2, 'new failure domains invalidate the cached node exclusion scan');
 const reusableNodeIds = new Set(['stale-node']);
 assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains, undefined, reusableNodeIds), reusableNodeIds);
 assert.deepEqual([...reusableNodeIds], [node.id, skippedPeer.id], 'reusable exclusion sets clear stale IDs before collecting failures');

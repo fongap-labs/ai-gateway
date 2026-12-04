@@ -270,6 +270,16 @@ async function runAdmittedRequest(
   }
 
   const failedDomains = new Set<string>();
+  let failedDomainNodeIdsCache:
+    | Map<string, { failedDomainCount: number; nodes: ReadonlyArray<RuntimeNode>; nodeIds: ReadonlySet<string> }>
+    | undefined;
+  const getFailedDomainNodeIds = (model: string, surface?: string, attempted?: Set<string>) => {
+    if (failedDomains.size === 0 || attempted) {
+      return failedDomainNodeIds(config.nodes, model, failedDomains, surface, attempted);
+    }
+    failedDomainNodeIdsCache ??= new Map();
+    return failedDomainNodeIds(config.nodes, model, failedDomains, surface, undefined, failedDomainNodeIdsCache);
+  };
   const nodesById = config.nodeById ?? new Map(config.nodes.map((node) => [node.id, node]));
 
   const baseFeasibility = new Map<string, RouteFeasibilityResult>([[requestedModel, feasibility]]);
@@ -306,7 +316,7 @@ async function runAdmittedRequest(
     let reserved = 0;
     for (const futurePass of futurePasses) {
       if (slotsLeft === 0) break;
-      const excluded = failedDomainNodeIds(config.nodes, futurePass.model, failedDomains, reqDescriptor.surface);
+      const excluded = getFailedDomainNodeIds(futurePass.model, reqDescriptor.surface);
       if (!feasibilityForModel(futurePass.model, excluded).reachable) continue;
       const cap = futurePass.attemptCap == null ? slotsLeft : futurePass.attemptCap;
       const take = Math.min(slotsLeft, Math.max(0, cap));
@@ -386,7 +396,7 @@ async function runAdmittedRequest(
       Date.now(),
       knownModels,
       requestPolicy.maxInFlight ?? null,
-      failedDomainNodeIds(config.nodes, model, failedDomains),
+      getFailedDomainNodeIds(model),
     );
   const upcomingPasses = function* (roundIndex: number, pending: ReadonlyArray<ModelFallbackPass>) {
     for (const pass of pending) yield pass;
@@ -416,7 +426,7 @@ async function runAdmittedRequest(
       const passPolicy = passAttemptCeiling === requestPolicy.maxAttempts ? requestPolicy : { ...requestPolicy, maxAttempts: passAttemptCeiling };
 
       const effectiveReqDescriptor = { ...reqDescriptor, model: effectiveModel };
-      failedDomainNodeIds(config.nodes, effectiveModel, failedDomains, reqDescriptor.surface, state.attempted);
+      getFailedDomainNodeIds(effectiveModel, reqDescriptor.surface, state.attempted);
       const domainExcluded = state.attempted.size;
       const effectiveFeasibility = feasibilityForModel(effectiveModel, state.attempted);
 
