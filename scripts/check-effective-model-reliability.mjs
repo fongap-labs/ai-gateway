@@ -21,7 +21,8 @@ import {
   tier1ProviderModelHeatFactor,
   tier1ProviderModelRateLimitCount,
 } from '../src/reliability/tier1-heat.ts';
-import { __resetTier1StateForTests, getTier1Account, getTier1Model, getTier1ModelPerf } from '../src/reliability/tier1-state.ts';
+import { __resetTier1StateForTests, getTier1Account, getTier1Model, getTier1ModelPerf, recordTier1Ttft } from '../src/reliability/tier1-state.ts';
+import { tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const missing422 = classifyUpstreamStatus(422, new Headers(), {}, Date.now(), 'No endpoints found for model physical-max');
 assert.equal(missing422.kind, KIND.MODEL_MISSING);
@@ -707,4 +708,19 @@ assert.equal(exhaustedResponse.headers.get('x-gateway-attempts'), String(diagnos
 assert.equal(exhaustedResponse.headers.get('x-gateway-dispatches'), String(diagnosticState.dispatches));
 assert.equal(exhaustedText.includes('secret-'), false);
 
-console.log('Tier 1 effective-model attribution and anonymous failover diagnostics contracts passed offline.');
+__resetTier1StateForTests();
+for (const [model, samples, expected] of [
+  ['median-odd', [45, 10, 30, 20, 40], 30],
+  ['median-even', [40, 10, 30, 20], 25],
+  ['median-duplicates', [20, 20, 20, 40], 20],
+]) {
+  const candidates = samples.map((sample, index) => {
+    const candidate = { id: `${model}-${index}` };
+    recordTier1Ttft(candidate.id, model, sample);
+    return candidate;
+  });
+  assert.equal(tier1TtftBaseline(model, candidates), expected, `${model} must preserve exact median semantics`);
+}
+__resetTier1StateForTests();
+
+console.log('Tier 1 reliability, TTFT median and anonymous failover diagnostics contracts passed offline.');

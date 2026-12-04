@@ -15,14 +15,36 @@ export const TIER1_TTFT_FACTOR_MIN = 0.85;
 export const TIER1_TTFT_FACTOR_MAX = 1.5;
 
 function median(values: number[]): number {
-  values.sort((a, b) => a - b);
   if (values.length === 0) return TIER1_NEUTRAL_TTFT_MS;
   const middle = Math.floor(values.length / 2);
-  const upper = values[middle];
-  if (upper === undefined) return TIER1_NEUTRAL_TTFT_MS;
+  const upper = selectNth(values, middle);
   if (values.length % 2) return upper;
-  const lower = values[middle - 1] ?? upper;
-  return (lower + upper) / 2;
+  return (selectNth(values, middle - 1) + upper) / 2;
+}
+
+function selectNth(values: number[], target: number): number {
+  let low = 0;
+  let high = values.length - 1;
+  while (low < high) {
+    const pivot = values[Math.floor((low + high) / 2)] as number;
+    let left = low;
+    let right = high;
+    while (left <= right) {
+      while (left <= right && (values[left] as number) < pivot) left++;
+      while (right >= left && (values[right] as number) > pivot) right--;
+      if (left <= right) {
+        const value = values[left] as number;
+        values[left] = values[right] as number;
+        values[right] = value;
+        left++;
+        right--;
+      }
+    }
+    if (target <= right) high = right;
+    else if (target >= left) low = left;
+    else return values[target] as number;
+  }
+  return values[target] as number;
 }
 
 export function effectiveTier1Ttft(accountId: string, modelId: string, candidates: ReadonlyArray<RuntimeNode>): number {
