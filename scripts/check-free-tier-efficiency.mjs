@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasAtLeastTwoSupportedNodes } from '../apps/gateway/scheduling/scheduler.ts';
-import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
+import { __resetTier1AffinityForTests, readTier1Affinity, resolveTier1AffinitySessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
@@ -294,6 +294,33 @@ Object.defineProperty(unreadTier1Node, 'protocol', {
   },
 });
 assert.equal(hasAtLeastTwoSupportedNodes([routingNodes[0], routingNodes[1], unreadTier1Node], routeRequest), true);
+assert.equal(
+  resolveTier1AffinitySessionId(new Request('https://gateway.invalid/v1/chat/completions'), {}, [unreadTier1Node], routeRequest, true),
+  null,
+  'Tier 1 affinity without a valid session ID must skip the supported-node scan',
+);
+assert.equal(
+  resolveTier1AffinitySessionId(
+    new Request('https://gateway.invalid/v1/chat/completions', { headers: { 'x-session-id': 'affinity-session-123' } }),
+    {},
+    [unreadTier1Node],
+    routeRequest,
+    false,
+  ),
+  null,
+  'disabled Tier 1 affinity must skip the supported-node scan',
+);
+assert.equal(
+  resolveTier1AffinitySessionId(
+    new Request('https://gateway.invalid/v1/chat/completions', { headers: { 'x-session-id': 'affinity-session-123' } }),
+    {},
+    [routingNodes[0], routingNodes[1]],
+    routeRequest,
+    true,
+  ),
+  'affinity-session-123',
+  'Tier 1 affinity must retain valid sessions when multiple nodes support the request',
+);
 for (const [rngValue, expected] of [
   [0, 'peer-a'],
   [0.99999, 'peer-b'],

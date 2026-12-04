@@ -1,6 +1,9 @@
 import { DEFAULT_SESSION_HEADER_ALIASES } from '../../../packages/config-core/runtime-vars.ts';
 import type { ExecutionContextLike, GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import { getLimits } from '../../../src/config/timeouts.ts';
+import type { RuntimeNode } from '../../../src/types/node.ts';
+import type { RoutableRequest } from '../../../src/types/scheduler.ts';
+import { hasAtLeastTwoSupportedNodes } from './scheduler.ts';
 
 const AIG_AFFINITY_KV_FACTOR = 0.85;
 const KV_BINDING = 'TIER1_AFFINITY';
@@ -150,6 +153,19 @@ export function resolveTier1SessionId(request: Request, env: GatewayEnv = {}): s
     if (id.length >= 8 && id.length <= 128) return id;
   }
   return null;
+}
+
+export function resolveTier1AffinitySessionId(
+  request: Request,
+  env: GatewayEnv,
+  tier1Nodes: ReadonlyArray<RuntimeNode>,
+  req: RoutableRequest,
+  isAffinityEnabled: boolean,
+): string | null {
+  if (!isAffinityEnabled) return null;
+  const sessionId = resolveTier1SessionId(request, env);
+  if (!sessionId || !hasAtLeastTwoSupportedNodes(tier1Nodes, req)) return null;
+  return sessionId;
 }
 
 function cacheBinding(key: string, accountId: string | null, now: number = Date.now()): void {
