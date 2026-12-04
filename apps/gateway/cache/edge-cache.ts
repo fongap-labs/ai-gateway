@@ -18,6 +18,7 @@ const MAX_CACHED_BYTES = 256 * 1024;
 const MAX_CACHEABLE_REQUEST_CHARS = 256 * 1024;
 const cacheScopeKeys = new WeakMap<GatewayEnv, Promise<CryptoKey>>();
 const cacheScopeEncoder = new TextEncoder();
+const cacheResponseDecoder = new TextDecoder();
 
 export function edgeCacheEligible(route: string, request: Request): boolean {
   if (!ELIGIBLE_ROUTES.has(route)) return false;
@@ -217,7 +218,7 @@ async function readCachedResponseBytes(
 
 function jsonResponseIsCacheSafe(bytes: Uint8Array): boolean {
   try {
-    const root = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    const root = JSON.parse(cacheResponseDecoder.decode(bytes)) as Record<string, unknown>;
     if (!root || typeof root !== 'object' || root.error != null) return false;
     const visit = (value: unknown, key = ''): boolean => {
       if (/^(?:tool_calls|function_call|tool_use|computer_call)$/i.test(key)) return true;
