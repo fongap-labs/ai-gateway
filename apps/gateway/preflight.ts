@@ -355,7 +355,7 @@ export async function preflight(
     !clientWantsStream;
 
   const config = loadGatewayConfig(env);
-  const knownModels = collectKnownModels(config.nodes, env);
+  const knownModels = config.knownModels ?? collectKnownModels(config.nodes, env);
   const requestedModel = resolveClientModel(String(bodyJson.model || ''), knownModels);
   const modelsConfig = loadModelsConfig(env);
   const modelConfig = modelsConfig[requestedModel];
