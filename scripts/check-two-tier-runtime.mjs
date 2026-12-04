@@ -228,6 +228,30 @@ assert.equal(
   0,
   'single-candidate model selection skips unnecessary Tier 1 availability scoring',
 );
+assert.equal(
+  pickNextModelPass(
+    [
+      { model: 'entry', attemptCap: null },
+      { model: 'middle', attemptCap: null },
+    ],
+    'entry',
+    (model) => (model === 'entry' ? 0 : 5),
+  ),
+  0,
+  'an available requested model remains preferred over its family fallback',
+);
+assert.equal(
+  pickNextModelPass(
+    [
+      { model: 'entry', attemptCap: null },
+      { model: 'middle', attemptCap: null },
+    ],
+    'entry',
+    (model) => (model === 'entry' ? Infinity : 5),
+  ),
+  1,
+  'an available family fallback is selected when the requested model is unavailable',
+);
 const inferredFamilyModels = new Set(['Alpha', 'Beta', 'Gamma', 'Air', 'x-Alpha', 'x-Beta', 'x-Gamma', 'x-Air']);
 assert.deepEqual(
   buildModelFallbackRounds('Alpha', inferredFamilyModels),
