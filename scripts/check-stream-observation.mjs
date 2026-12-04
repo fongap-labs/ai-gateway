@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { isResponsesRealOutput } from '../packages/transport/openai-native.ts';
+import { synthesizeAnthropicFromMessage } from '../src/stream/anthropic-native.ts';
+import { collectOpenAIStreamObject } from '../src/stream/assemble.ts';
 import { SseLifecycleObserver } from '../src/stream/sse-lifecycle.ts';
 import { relayStreamResponse, trackStreamResponse } from '../src/stream/track.ts';
 
@@ -13,6 +15,21 @@ assert.equal(isResponsesRealOutput({ type: 'response.output_text.done', text: 'd
 assert.equal(isResponsesRealOutput({ type: 'response.output_item.done', item: { type: 'message', content: [] } }), false);
 
 const encoder = new TextEncoder();
+assert.equal(new Response(null).status, 200);
+assert.equal(new Response(new ReadableStream()).status, 200);
+const previousTextEncoder = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
+const NativeTextEncoder = globalThis.TextEncoder;
+let streamTextEncoderCreations = 0;
+Object.defineProperty(globalThis, 'TextEncoder', {
+  configurable: true,
+  writable: true,
+  value: class extends NativeTextEncoder {
+    constructor(...args) {
+      super(...args);
+      streamTextEncoderCreations++;
+    }
+  },
+});
 
 function chunkedResponse(wire, step = 7) {
   const bytes = encoder.encode(wire);
@@ -108,6 +125,30 @@ for (const { protocol, wire, tokens } of wires) {
 }
 
 {
+  const wire =
+    'data: {"id":"chatcmpl-assembled","model":"physical","choices":[{"index":0,"delta":{"content":"你好"},"finish_reason":"stop"}]}\n\n' +
+    'data: {"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\n' +
+    'data: [DONE]\n\n';
+  const assembled = await collectOpenAIStreamObject(chunkedResponse(wire, 3), null);
+  assert.equal(assembled.choices[0].message.content, '你好');
+  assert.equal(assembled.usage.prompt_tokens, 3);
+}
+
+{
+  const synthetic = synthesizeAnthropicFromMessage({
+    id: 'msg-synthetic-encoder',
+    model: 'logical',
+    content: [{ type: 'text', text: '你好' }],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 3, output_tokens: 1 },
+  });
+  const text = await synthetic.text();
+  assert.match(text, /event: content_block_delta/);
+  assert.match(text, /你好/);
+  assert.match(text, /event: message_stop/);
+}
+
+{
   const callbacks = counters();
   const wire = 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n';
   const result = relayStreamResponse(chunkedResponse(wire), {
@@ -194,5 +235,9 @@ for (const { protocol, wire, tokens } of wires) {
     JSON.parse = originalParse;
   }
 }
+
+assert.equal(streamTextEncoderCreations, 0, 'stream processing reuses stateless UTF-8 encoders across requests');
+if (previousTextEncoder) Object.defineProperty(globalThis, 'TextEncoder', previousTextEncoder);
+else delete globalThis.TextEncoder;
 
 console.log('Native SSE relay regression checks passed.');

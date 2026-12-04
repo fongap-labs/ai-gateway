@@ -5,6 +5,7 @@ import { createSseScanner, readWithDeadline } from './guard.ts';
 const MAX_ASSEMBLED_BYTES = 2 * 1024 * 1024;
 const TRAILING_USAGE_GRACE_MS = 250;
 const TRAILING_GRACE_EXPIRED = Symbol('trailing-usage-grace-expired');
+const streamAssemblyEncoder = new TextEncoder();
 
 type ToolCallState = { id: string; type: string; function: { name: string; arguments: string } };
 type ChoiceState = { content: string; reasoning_content: string; toolCalls: Map<number, ToolCallState>; finish_reason: unknown };
@@ -17,7 +18,6 @@ export async function collectOpenAIStreamObject(
   if (!upstream.body) throw upstreamProcessingError(UPSTREAM_PROCESSING_ERROR.EMPTY, 'Upstream response has no body.');
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
   let id = '';
   let created = Math.floor(Date.now() / 1000);
   let model = '';
@@ -25,7 +25,7 @@ export async function collectOpenAIStreamObject(
   let currentBytes = 0;
   const choices = new Map<number, ChoiceState>();
   const countBytes = (value: string) => {
-    if (value) currentBytes += encoder.encode(value).length;
+    if (value) currentBytes += streamAssemblyEncoder.encode(value).length;
   };
 
   const fail = async (code: UpstreamProcessingErrorCode, message: string): Promise<never> => {

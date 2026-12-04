@@ -4,6 +4,7 @@ import { markSyntheticClientStreamHeaders } from './client-lifecycle.ts';
 import { createSseScanner, readWithDeadline } from './guard.ts';
 
 const MAX_COLLECTED_BYTES = 2 * 1024 * 1024;
+const syntheticStreamEncoder = new TextEncoder();
 
 export async function collectAnthropicMessageObject(
   upstream: Response,
@@ -151,7 +152,6 @@ function anthropicBlockFromState(
 }
 
 export function synthesizeAnthropicFromMessage(message: Record<string, unknown> | null | undefined, extraHeaders?: Record<string, string>): Response {
-  const encoder = new TextEncoder();
   const emit = (chunks: string[], event: string, data: unknown) => chunks.push(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const object: Record<string, unknown> = message && typeof message === 'object' ? message : {};
   const content = Array.isArray(object.content) ? object.content : [];
@@ -210,7 +210,7 @@ export function synthesizeAnthropicFromMessage(message: Record<string, unknown> 
 
   const stream = new ReadableStream({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      for (const chunk of chunks) controller.enqueue(syntheticStreamEncoder.encode(chunk));
       controller.close();
     },
   });
