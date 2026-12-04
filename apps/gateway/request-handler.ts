@@ -283,10 +283,14 @@ async function runAdmittedRequest(
   const nodesById = config.nodeById ?? new Map(config.nodes.map((node) => [node.id, node]));
 
   const baseFeasibility = new Map<string, RouteFeasibilityResult>([[requestedModel, feasibility]]);
+  let failedDomainFeasibilityCache: Map<string, { failedDomainCount: number; result: RouteFeasibilityResult }> | undefined;
   const feasibilityForModel = (model: string, excludedNodeIds?: ReadonlySet<string> | null): RouteFeasibilityResult => {
     if (!excludedNodeIds?.size) {
       const cached = baseFeasibility.get(model);
       if (cached) return cached;
+    } else {
+      const cached = failedDomainFeasibilityCache?.get(model);
+      if (cached?.failedDomainCount === failedDomains.size) return cached.result;
     }
     const descriptor = { ...reqDescriptor, model };
     let scopedTiers = tiers;
@@ -305,7 +309,12 @@ async function runAdmittedRequest(
       tiers: scopedTiers,
       env,
     });
-    if (!excludedNodeIds?.size) baseFeasibility.set(model, result);
+    if (!excludedNodeIds?.size) {
+      baseFeasibility.set(model, result);
+    } else {
+      failedDomainFeasibilityCache ??= new Map();
+      failedDomainFeasibilityCache.set(model, { failedDomainCount: failedDomains.size, result });
+    }
     return result;
   };
 

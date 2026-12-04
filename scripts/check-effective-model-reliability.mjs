@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { recordNodeSuccess, recordTier1NonStreamTtft } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome, rotateWithNeutralEnd } from '../apps/gateway/attempt/outcome.ts';
 import {
@@ -160,6 +161,13 @@ domains.add(modelFailureDomainKey(otherKey, 'another-effective-model'));
 assert.equal(domains.size, previousFailureDomainCount + 1);
 failedDomainNodeIds(scanCountedNodes, source, domains, undefined, undefined, failedDomainCache);
 assert.equal(failedDomainNodeScans, 2, 'new failure domains invalidate the cached node exclusion scan');
+const requestHandlerSource = readFileSync(new URL('../apps/gateway/request-handler.ts', import.meta.url), 'utf8');
+assert.match(
+  requestHandlerSource,
+  /const cached = failedDomainFeasibilityCache\?\.get\(model\);\s*if \(cached\?\.failedDomainCount === failedDomains\.size\) return cached\.result;/,
+  'model feasibility must be reused only while the request failure-domain state is unchanged',
+);
+assert.match(requestHandlerSource, /failedDomainFeasibilityCache \?\?= new Map\(\)/, 'feasibility cache must be allocated lazily');
 const reusableNodeIds = new Set(['stale-node']);
 assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains, undefined, reusableNodeIds), reusableNodeIds);
 assert.deepEqual([...reusableNodeIds], [node.id, skippedPeer.id], 'reusable exclusion sets clear stale IDs before collecting failures');
