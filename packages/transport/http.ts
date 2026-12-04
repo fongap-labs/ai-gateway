@@ -1,6 +1,8 @@
 import { readEnv } from '../config-core/env.ts';
 import { UPSTREAM_PROCESSING_ERROR, upstreamProcessingError } from '../contracts/upstream-processing.ts';
 
+const boundedResponseDecoder = new TextDecoder();
+
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -217,7 +219,7 @@ export async function readBodyTextBounded(
       combined.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return { text: new TextDecoder().decode(combined), isTruncated };
+    return { text: boundedResponseDecoder.decode(combined), isTruncated };
   } catch {
     return { text: '', isTruncated: false };
   }

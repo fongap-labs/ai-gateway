@@ -30,6 +30,7 @@ import { getLimits } from '../src/config/timeouts.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { __resetTokenStatsForTests, normalizeUsageReport, summarizeTokenStats } from '../src/observability/token-usage.ts';
 import { tokenUsagePayload } from '../src/observability/token-usage-store/writer.ts';
+import { readBodyTextBounded, safeReadErrorBody } from '../src/protocol/http.ts';
 import { __resetBodyBudgetForTests, admitRequestBody } from '../src/ratelimit/body-budget.ts';
 import { __resetIsolateConcurrencyForTests, snapshotIsolateRequestActivity } from '../src/ratelimit/isolate-concurrency.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, admitKeyRequest, getKeyRpmSnapshot, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
@@ -1595,6 +1596,10 @@ try {
 }
 
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+new Response(null);
+new Response(new ReadableStream());
+const boundedErrorResponse = new Response('upstream failure details');
+const boundedResponse = new Response('upstream failure details');
 const previousTextEncoder = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
 const previousTextDecoder = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
 const NativeTextEncoder = globalThis.TextEncoder;
@@ -1733,6 +1738,15 @@ try {
   });
   assert.equal(authorizeExecutionRequest(executionRequest, perceptionSecret, 'x-aig-execution-auth'), true);
   assert.equal(requestTextEncoderCreations, 0, 'request paths reuse stateless UTF-8 encoders created at module startup');
+
+  const decoderCreationsBeforeBoundedResponseRead = requestTextDecoderCreations;
+  assert.deepEqual(await readBodyTextBounded(boundedResponse, 8), { text: 'upstream', isTruncated: true });
+  assert.equal(await safeReadErrorBody(boundedErrorResponse), 'upstream failure details');
+  assert.equal(
+    requestTextDecoderCreations,
+    decoderCreationsBeforeBoundedResponseRead,
+    'bounded response reads reuse the UTF-8 decoder created at module startup',
+  );
 
   const decoderCreationsBeforeCacheSafetyCheck = requestTextDecoderCreations;
   const cacheSafetyTasks = [];
