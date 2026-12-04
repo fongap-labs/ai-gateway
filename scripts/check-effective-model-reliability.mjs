@@ -9,6 +9,7 @@ import {
   physicalRouteFailureDomainKey,
   rememberFailedDomains,
 } from '../apps/gateway/policy/model-fallback.ts';
+import { evaluateRouteFeasibility } from '../apps/gateway/policy/route-feasibility.ts';
 import { buildBudgetExhaustedResponse, buildClientErrorResponse, summarizeFailoverAttempts } from '../apps/gateway/response/errors.ts';
 import { loadExecutionConfig } from '../src/config/nodes.ts';
 import { classifyUpstreamStatus, KIND } from '../src/reliability/classify.ts';
@@ -126,6 +127,52 @@ const node = {
   surfaces: ['chat_completions'],
   models: { [source]: 'physical-ultra', [effective]: 'physical-max' },
 };
+const feasibilityNode = { ...node };
+const feasibilityRequest = {
+  route: 'openai_chat',
+  model: source,
+  protocol: 'openai',
+  surface: 'chat_completions',
+};
+const feasibilityTiers = { 1: [feasibilityNode], 2: [] };
+const feasibilityEnv = { AIG_PROTOCOL_FALLBACKS: 'disable' };
+const includedFeasibility = evaluateRouteFeasibility({
+  route: feasibilityRequest.route,
+  requestedModel: source,
+  requestDescriptor: feasibilityRequest,
+  tiers: feasibilityTiers,
+  env: feasibilityEnv,
+});
+assert.equal(includedFeasibility.reachable, true, 'supported candidates remain reachable without exclusions');
+const excludedFeasibility = evaluateRouteFeasibility({
+  route: feasibilityRequest.route,
+  requestedModel: source,
+  requestDescriptor: feasibilityRequest,
+  tiers: feasibilityTiers,
+  env: feasibilityEnv,
+  excludedNodeIds: new Set([feasibilityNode.id]),
+});
+assert.equal(excludedFeasibility.reachable, false, 'failed-domain candidates are skipped during feasibility scans');
+const fallbackFeasibilityNode = { ...node, id: 'fallback-feasibility-node', protocol: 'anthropic', surfaces: ['messages'] };
+const fallbackFeasibilityTiers = { 1: [fallbackFeasibilityNode], 2: [] };
+const fallbackFeasibilityEnv = {};
+const supportedFallbackFeasibility = evaluateRouteFeasibility({
+  route: feasibilityRequest.route,
+  requestedModel: source,
+  requestDescriptor: feasibilityRequest,
+  tiers: fallbackFeasibilityTiers,
+  env: fallbackFeasibilityEnv,
+});
+assert.deepEqual(supportedFallbackFeasibility.fallbacks, [{ protocol: 'anthropic', surface: 'messages' }]);
+const excludedFallbackFeasibility = evaluateRouteFeasibility({
+  route: feasibilityRequest.route,
+  requestedModel: source,
+  requestDescriptor: feasibilityRequest,
+  tiers: fallbackFeasibilityTiers,
+  env: fallbackFeasibilityEnv,
+  excludedNodeIds: new Set([fallbackFeasibilityNode.id]),
+});
+assert.equal(excludedFallbackFeasibility.reachable, false, 'failed-domain candidates are skipped from protocol fallback feasibility');
 const otherKey = { ...node, id: 'another-physical-key' };
 const skippedPeer = { ...node, id: 'skipped-before-dispatch' };
 const domains = new Set();
@@ -168,6 +215,8 @@ assert.match(
   'model feasibility must be reused only while the request failure-domain state is unchanged',
 );
 assert.match(requestHandlerSource, /failedDomainFeasibilityCache \?\?= new Map\(\)/, 'feasibility cache must be allocated lazily');
+assert.match(requestHandlerSource, /tiers,\s*env,\s*excludedNodeIds,/, 'feasibility scans must filter failed domains without copying tier arrays');
+assert.doesNotMatch(requestHandlerSource, /scopedTiers\[tierNumber\]\.push/, 'failed-domain feasibility must not build filtered tier arrays');
 const reusableNodeIds = new Set(['stale-node']);
 assert.equal(failedDomainNodeIds([node, otherKey, skippedPeer], source, domains, undefined, reusableNodeIds), reusableNodeIds);
 assert.deepEqual([...reusableNodeIds], [node.id, skippedPeer.id], 'reusable exclusion sets clear stale IDs before collecting failures');
