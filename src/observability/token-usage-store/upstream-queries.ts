@@ -14,7 +14,8 @@ import {
   tokenStatsD1,
   utc8DayStartUtcMs,
 } from './keys.ts';
-import { MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
+import type { TtftEntry, TtftRow } from './queries.ts';
+import { buildTtftPercentiles, MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
 
 export type UpstreamDailyWindowRow = { total: number; requests: number; reports: number; missing: number };
 
@@ -86,7 +87,7 @@ type UpstreamHourlyRow = {
   upstream_usage_missing?: NumericCell;
 };
 
-type UpstreamModelRow = {
+type UpstreamModelRow = TtftRow & {
   model?: string | null;
   total?: NumericCell;
   attempts?: NumericCell;
@@ -467,6 +468,7 @@ export async function loadDashboardModelStats(
   hasEvidence: boolean;
   recentEvidence: Set<string>;
   historicalEvidence: Set<string>;
+  ttft: Map<string, TtftEntry>;
 }> {
   await flushBeforeRead();
   const result = await queryUpstreamModelRows(env, 7, now, true);
@@ -479,6 +481,7 @@ export async function loadDashboardModelStats(
       hasEvidence: false,
       recentEvidence: new Set<string>(),
       historicalEvidence: new Set<string>(),
+      ttft: new Map(),
     };
   }
 
@@ -495,6 +498,7 @@ export async function loadDashboardModelStats(
     hasEvidence: true,
     recentEvidence,
     historicalEvidence,
+    ttft: buildTtftPercentiles(result.rows),
   };
 }
 
@@ -520,20 +524,28 @@ async function queryUpstreamModelRows(
       : 'COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_attempts ELSE 0 END), 0) AS attempts';
   const evidenceColumns = shouldIncludeEvidence
     ? `,
-              MAX(CASE WHEN hour >= ? AND requests > 0 THEN 1 ELSE 0 END) AS recent_requests,
-              MAX(CASE WHEN hour >= ? AND requests > 0 THEN 1 ELSE 0 END) AS historical_requests`
+              MAX(CASE WHEN hour >= dashboard_window.recent_start AND requests > 0 THEN 1 ELSE 0 END) AS recent_requests,
+              MAX(CASE WHEN hour >= dashboard_window.historical_start AND requests > 0 THEN 1 ELSE 0 END) AS historical_requests,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN successful_ttft_count ELSE 0 END), 0) AS total_ttft,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b0 ELSE 0 END), 0) AS b0,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b1 ELSE 0 END), 0) AS b1,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b2 ELSE 0 END), 0) AS b2,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b3 ELSE 0 END), 0) AS b3,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b4 ELSE 0 END), 0) AS b4,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b5 ELSE 0 END), 0) AS b5,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b6 ELSE 0 END), 0) AS b6`
     : '';
   const values: string[] = [];
-  if (usageStart !== scanStart) values.push(usageStart, usageStart);
   if (shouldIncludeEvidence) values.push(recentStart, historicalStart);
+  if (usageStart !== scanStart) values.push(usageStart, usageStart);
   values.push(scanStart);
   try {
     const res = await d1
       .prepare(
-        `SELECT LOWER(TRIM(model)) AS model,
+        `${shouldIncludeEvidence ? 'WITH dashboard_window AS (SELECT ? AS recent_start, ? AS historical_start)\n' : ''}SELECT LOWER(TRIM(model)) AS model,
               ${usageTotal},
               ${usageAttempts}${evidenceColumns}
-       FROM ${TABLE_MODEL}
+       FROM ${TABLE_MODEL}${shouldIncludeEvidence ? ' CROSS JOIN dashboard_window' : ''}
        WHERE hour >= ?
        GROUP BY LOWER(TRIM(model))
        ORDER BY total DESC`,
