@@ -14,6 +14,7 @@ import {
   tokenStatsD1,
   utc8DayStartUtcMs,
 } from './keys.ts';
+import { MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS, queryRecentModelEvidence } from './queries.ts';
 
 export type UpstreamDailyWindowRow = { total: number; requests: number; reports: number; missing: number };
 
@@ -89,7 +90,11 @@ type UpstreamModelRow = {
   model?: string | null;
   total?: NumericCell;
   attempts?: NumericCell;
+  recent_requests?: NumericCell;
+  historical_requests?: NumericCell;
 };
+
+type UpstreamModelRowsResult = { available: true; rows: UpstreamModelRow[] } | { available: false; error: string };
 
 const asMessage = (e: unknown): string => String((e as { message?: unknown } | null | undefined)?.message || e);
 
@@ -444,30 +449,87 @@ export async function loadUpstreamModels(
   days: number = 7,
   now: number = Date.now(),
 ): Promise<{ available: true; rows: Array<{ model: string; total: number; requests: number }> } | { available: false; error: string }> {
+  const result = await queryUpstreamModelRows(env, days, now);
+  if (!result.available) {
+    return {
+      available: false,
+      error: result.error === 'TOKEN_STATS_DB binding missing' ? result.error : `loadUpstreamModels: ${result.error}`,
+    };
+  }
+  return { available: true, rows: modelUsageRows(result.rows) };
+}
+
+export async function loadDashboardModelStats(
+  env: GatewayEnv,
+  now: number = Date.now(),
+): Promise<{
+  modelUsage: { available: true; rows: Array<{ model: string; total: number; requests: number }> } | { available: false; error: string };
+  recentEvidence: Set<string>;
+  historicalEvidence: Set<string>;
+}> {
+  await flushBeforeRead();
+  const result = await queryUpstreamModelRows(env, 7, now);
+  if (!result.available) {
+    const [recentEvidence, historicalEvidence] = await Promise.all([
+      queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
+      queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
+    ]);
+    return {
+      modelUsage: {
+        available: false,
+        error: result.error === 'TOKEN_STATS_DB binding missing' ? result.error : `loadUpstreamModels: ${result.error}`,
+      },
+      recentEvidence,
+      historicalEvidence,
+    };
+  }
+
+  const recentEvidence = new Set<string>();
+  const historicalEvidence = new Set<string>();
+  for (const row of result.rows) {
+    const model = normalizeModelKey(row.model);
+    if (!model) continue;
+    if ((Number(row.recent_requests) || 0) > 0) recentEvidence.add(model);
+    if ((Number(row.historical_requests) || 0) > 0) historicalEvidence.add(model);
+  }
+  return {
+    modelUsage: { available: true, rows: modelUsageRows(result.rows) },
+    recentEvidence,
+    historicalEvidence,
+  };
+}
+
+async function queryUpstreamModelRows(env: GatewayEnv, days: number, now: number): Promise<UpstreamModelRowsResult> {
   const d1 = tokenStatsD1(env);
   if (!d1) return { available: false, error: 'TOKEN_STATS_DB binding missing' };
-  const startHour = normalizeHour(now - days * DAY_MS);
+  const usageStart = normalizeHour(now - days * DAY_MS);
+  const recentStart = normalizeHour(now - MODEL_STATUS_RECENT_WINDOW_MS);
+  const historicalStart = normalizeHour(now - MODEL_STATUS_HISTORICAL_WINDOW_MS);
+  const scanStart = [usageStart, recentStart, historicalStart].sort()[0] ?? usageStart;
   try {
     const res = await d1
       .prepare(
         `SELECT LOWER(TRIM(model)) AS model,
-              COALESCE(SUM(upstream_total_tokens), 0) AS total,
-              COALESCE(SUM(upstream_attempts), 0) AS attempts
+              COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_total_tokens ELSE 0 END), 0) AS total,
+              COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_attempts ELSE 0 END), 0) AS attempts,
+              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS recent_requests,
+              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS historical_requests
        FROM ${TABLE_MODEL}
        WHERE hour >= ?
        GROUP BY LOWER(TRIM(model))
        ORDER BY total DESC`,
       )
-      .bind(startHour)
+      .bind(usageStart, usageStart, recentStart, historicalStart, scanStart)
       .all<UpstreamModelRow>();
     const rows = Array.isArray(res?.results) ? res.results : [];
-    return {
-      available: true,
-      rows: rows
-        .map((r) => ({ model: normalizeModelKey(r?.model), total: Number(r?.total) || 0, requests: Number(r?.attempts) || 0 }))
-        .filter((r) => r.model.length > 0 && (r.total > 0 || r.requests > 0)),
-    };
+    return { available: true, rows };
   } catch (e) {
-    return { available: false, error: `loadUpstreamModels: ${asMessage(e)}` };
+    return { available: false, error: asMessage(e) };
   }
+}
+
+function modelUsageRows(rows: ReadonlyArray<UpstreamModelRow>): Array<{ model: string; total: number; requests: number }> {
+  return rows
+    .map((row) => ({ model: normalizeModelKey(row?.model), total: Number(row?.total) || 0, requests: Number(row?.attempts) || 0 }))
+    .filter((row) => row.model.length > 0 && (row.total > 0 || row.requests > 0));
 }
