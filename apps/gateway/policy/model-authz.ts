@@ -2,6 +2,7 @@ type AuthzShape = { authorized?: boolean; allowAll?: boolean; allowlist?: Readon
 
 const CONTEXT_LENGTH_SUFFIX = /\[[0-9]+m\]$/;
 const EMPTY_VISIBLE_MODELS: ReadonlySet<string> = new Set();
+const modelsByLowercaseByCatalog = new WeakMap<ReadonlySet<string>, ReadonlyMap<string, string>>();
 const allVisibleModelsByCatalog = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
 const visibleModelsByCatalogAndAllowlist = new WeakMap<ReadonlySet<string>, WeakMap<ReadonlySet<string>, ReadonlySet<string>>>();
 
@@ -11,21 +12,28 @@ export function clientModelCore(model: string): string {
 
 export function resolveClientModel(model: string, knownModels: ReadonlySet<string>): string {
   const core = clientModelCore(model);
-  if (knownModels.has(core)) return core;
-  const lower = core.toLowerCase();
-  for (const entry of knownModels) {
-    if (entry.toLowerCase() === lower) return entry;
+  return findCatalogModel(knownModels, core) ?? core;
+}
+
+function findCatalogModel(models: ReadonlySet<string>, value: string): string | undefined {
+  if (models.has(value)) return value;
+
+  let modelsByLowercase = modelsByLowercaseByCatalog.get(models);
+  if (!modelsByLowercase) {
+    const modelIndex = new Map<string, string>();
+    for (const model of models) {
+      const lowercaseModel = model.toLowerCase();
+      if (!modelIndex.has(lowercaseModel)) modelIndex.set(lowercaseModel, model);
+    }
+    modelsByLowercase = modelIndex;
+    modelsByLowercaseByCatalog.set(models, modelsByLowercase);
   }
-  return core;
+
+  return modelsByLowercase.get(value.toLowerCase());
 }
 
 function catalogHas(models: ReadonlySet<string>, value: string): boolean {
-  if (models.has(value)) return true;
-  const lower = value.toLowerCase();
-  for (const model of models) {
-    if (model.toLowerCase() === lower) return true;
-  }
-  return false;
+  return findCatalogModel(models, value) !== undefined;
 }
 
 export function filterVisibleModels(knownModels: ReadonlySet<string>, authz: AuthzShape): string[] {

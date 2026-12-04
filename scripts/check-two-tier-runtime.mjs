@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
-import { authorizeModel, filterVisibleModels, getVisibleModelSet } from '../apps/gateway/policy/model-authz.ts';
+import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
 import { buildModelFallbackPlan, buildModelFallbackRounds, getCachedModelFallbackPlan } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
@@ -287,6 +287,18 @@ assert.deepEqual(
   { allowed: true },
   'model authorization preserves case-insensitive matching',
 );
+assert.equal(
+  resolveClientModel(CUTOVER_MODEL.toUpperCase(), publicKnownModels),
+  CUTOVER_MODEL,
+  'model resolution preserves case-insensitive matching',
+);
+const caseVariantModels = new Set(['CaseVariant', 'CASEVARIANT']);
+assert.equal(
+  resolveClientModel('casevariant', caseVariantModels),
+  'CaseVariant',
+  'model resolution preserves the first case-insensitive catalog entry',
+);
+assert.equal(resolveClientModel('CASEVARIANT', caseVariantModels), 'CASEVARIANT', 'model resolution prefers exact catalog matches');
 const allowedCallableModels = getVisibleModelSet(publicKnownModels, { authorized: true, allowlist: allowedModelNames });
 assert.deepEqual([...allowedCallableModels], [CUTOVER_MODEL]);
 assert.equal(
