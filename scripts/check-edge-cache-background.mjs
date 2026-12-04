@@ -1,6 +1,45 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { storeEdgeCacheResponse } from '../apps/gateway/cache/edge-cache.ts';
+import { callerCacheScope, storeEdgeCacheResponse } from '../apps/gateway/cache/edge-cache.ts';
+
+const previousImportKey = Object.getOwnPropertyDescriptor(crypto.subtle, 'importKey');
+const nativeImportKey = crypto.subtle.importKey.bind(crypto.subtle);
+let importKeyCalls = 0;
+let shouldFailImport = false;
+Object.defineProperty(crypto.subtle, 'importKey', {
+  configurable: true,
+  value(...args) {
+    importKeyCalls++;
+    if (shouldFailImport) {
+      shouldFailImport = false;
+      return Promise.reject(new Error('mock key import failure'));
+    }
+    return nativeImportKey(...args);
+  },
+});
+try {
+  const request = new Request('https://gateway.invalid/v1/chat/completions', {
+    headers: { authorization: 'Bearer cache-scope-caller' },
+  });
+  const env = { AIG_EDGE_CACHE_HMAC_KEY: 'a'.repeat(32) };
+  const scopes = await Promise.all([callerCacheScope(request, env), callerCacheScope(request, env), callerCacheScope(request, env)]);
+  assert.equal(new Set(scopes).size, 1, 'concurrent scopes must remain identical for the same caller and key');
+  assert.equal(importKeyCalls, 1, 'concurrent requests in one environment import the HMAC key once');
+
+  const rotatedEnv = { AIG_EDGE_CACHE_HMAC_KEY: 'b'.repeat(32) };
+  const rotatedScope = await callerCacheScope(request, rotatedEnv);
+  assert.notEqual(rotatedScope, scopes[0], 'a different environment key must produce an isolated cache scope');
+  assert.equal(importKeyCalls, 2, 'a different environment imports its own HMAC key');
+
+  const importFailureEnv = { AIG_EDGE_CACHE_HMAC_KEY: 'c'.repeat(32) };
+  shouldFailImport = true;
+  await assert.rejects(callerCacheScope(request, importFailureEnv), /mock key import failure/);
+  assert.ok(await callerCacheScope(request, importFailureEnv), 'failed key import must be retried');
+  assert.equal(importKeyCalls, 4, 'a rejected import is evicted so a later cache request can recover');
+} finally {
+  if (previousImportKey) Object.defineProperty(crypto.subtle, 'importKey', previousImportKey);
+  else delete crypto.subtle.importKey;
+}
 
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 let storedBody;
@@ -44,4 +83,4 @@ try {
   else delete globalThis.caches;
 }
 
-console.log('Edge-cache background registration failure is isolated from the request and cache task.');
+console.log('Edge-cache scope reuse, cache-route and background registration contracts passed.');
