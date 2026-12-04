@@ -151,22 +151,32 @@ for (const { protocol, wire, tokens } of wires) {
 
 {
   const originalEncode = NativeTextEncoder.prototype.encode;
+  const originalStringify = JSON.stringify;
   let responseStreamEncodeCalls = 0;
+  let responseEventStringifyCalls = 0;
   NativeTextEncoder.prototype.encode = function (...args) {
     responseStreamEncodeCalls++;
     return originalEncode.apply(this, args);
   };
+  JSON.stringify = function (...args) {
+    responseEventStringifyCalls++;
+    return originalStringify.apply(this, args);
+  };
   try {
     const synthetic = synthesizeResponsesFromObject({ id: 'resp-pull', status: 'completed', output: [] }, 'logical');
     assert.equal(responseStreamEncodeCalls, 0, 'synthetic Responses SSE waits for a downstream pull before encoding');
+    assert.equal(responseEventStringifyCalls, 0, 'synthetic Responses SSE waits for a downstream pull before serializing events');
     const reader = synthetic.body?.getReader();
     assert.ok(reader);
     assert.equal((await reader.read()).done, false);
     assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE encodes only the demanded event');
+    assert.equal(responseEventStringifyCalls, 1, 'synthetic Responses SSE serializes only the demanded event');
     await reader.cancel();
     assert.equal(responseStreamEncodeCalls, 1, 'synthetic Responses SSE stops encoding after cancellation');
+    assert.equal(responseEventStringifyCalls, 1, 'synthetic Responses SSE stops serializing after cancellation');
   } finally {
     NativeTextEncoder.prototype.encode = originalEncode;
+    JSON.stringify = originalStringify;
   }
 }
 
@@ -176,14 +186,36 @@ for (const { protocol, wire, tokens } of wires) {
       id: 'resp-synthetic-encoder',
       model: 'physical',
       status: 'completed',
-      output: [{ id: 'message-synthetic', type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+      output: [
+        { id: 'message-synthetic', type: 'message', content: [{ type: 'output_text', text: 'hello' }] },
+        { id: 'reasoning-synthetic', type: 'reasoning', content: [{ text: 'think' }] },
+        { id: 'function-synthetic', type: 'function_call', arguments: '{}' },
+      ],
     },
     'logical',
   );
   const text = await synthetic.text();
   assert.match(text, /event: response.created/);
   assert.match(text, /"model":"logical"/);
+  assert.match(text, /event: response.output_text.delta/);
+  assert.match(text, /event: response.reasoning_text.delta/);
+  assert.match(text, /event: response.function_call_arguments.delta/);
   assert.match(text, /event: response.completed/);
+  const eventPositions = [
+    text.indexOf('event: response.created'),
+    text.indexOf('event: response.output_text.delta'),
+    text.indexOf('event: response.reasoning_text.delta'),
+    text.indexOf('event: response.function_call_arguments.delta'),
+    text.indexOf('event: response.completed'),
+  ];
+  assert.equal(
+    eventPositions.every((position, index) => index === 0 || position > eventPositions[index - 1]),
+    true,
+    'synthetic Responses SSE preserves output event order',
+  );
+  const incomplete = await synthesizeResponsesFromObject({ id: 'resp-incomplete', status: 'incomplete', output: [] }, 'logical').text();
+  assert.match(incomplete, /event: response.incomplete/);
+  assert.doesNotMatch(incomplete, /event: response.completed/);
 }
 
 {

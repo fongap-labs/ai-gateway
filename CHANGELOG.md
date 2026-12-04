@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: Responses JSON 回退 SSE 延迟生成事件字符串，按下游需求构造并序列化，减少取消和慢客户端场景的临时数据。
+
 - 维护: Responses JSON 回退 SSE 按客户端拉取逐帧编码并及时释放未发送事件，降低积压字节和取消时的保留内存。
 
 - 维护: Responses 合成 SSE 复用无状态 UTF-8 编码器，避免每个 JSON 回退响应重复构造。
