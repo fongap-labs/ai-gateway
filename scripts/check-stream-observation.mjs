@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { isResponsesRealOutput } from '../packages/transport/openai-native.ts';
+import { synthesizeResponsesFromObject } from '../src/protocol/responses/native-stream.ts';
 import { synthesizeAnthropicFromMessage } from '../src/stream/anthropic-native.ts';
 import { collectOpenAIStreamObject } from '../src/stream/assemble.ts';
 import { SseLifecycleObserver } from '../src/stream/sse-lifecycle.ts';
@@ -149,6 +150,22 @@ for (const { protocol, wire, tokens } of wires) {
 }
 
 {
+  const synthetic = synthesizeResponsesFromObject(
+    {
+      id: 'resp-synthetic-encoder',
+      model: 'physical',
+      status: 'completed',
+      output: [{ id: 'message-synthetic', type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+    },
+    'logical',
+  );
+  const text = await synthetic.text();
+  assert.match(text, /event: response.created/);
+  assert.match(text, /"model":"logical"/);
+  assert.match(text, /event: response.completed/);
+}
+
+{
   const callbacks = counters();
   const wire = 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n';
   const result = relayStreamResponse(chunkedResponse(wire), {
@@ -236,7 +253,7 @@ for (const { protocol, wire, tokens } of wires) {
   }
 }
 
-assert.equal(streamTextEncoderCreations, 0, 'stream processing reuses stateless UTF-8 encoders across requests');
+assert.equal(streamTextEncoderCreations, 0, 'stream processing reuses stateless UTF-8 encoders across responses');
 if (previousTextEncoder) Object.defineProperty(globalThis, 'TextEncoder', previousTextEncoder);
 else delete globalThis.TextEncoder;
 
