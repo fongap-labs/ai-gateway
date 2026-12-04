@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { observeUpstreamAttemptUsage, recordTokens } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
 import { authorizeModel, filterVisibleModels, getVisibleModelSet, resolveClientModel } from '../apps/gateway/policy/model-authz.ts';
 import {
@@ -22,6 +23,8 @@ import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { getPoliciesConfigDiagnostics } from '../src/config/policies.ts';
 import { getLimits } from '../src/config/timeouts.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
+import { __resetTokenStatsForTests, normalizeUsageReport, summarizeTokenStats } from '../src/observability/token-usage.ts';
+import { tokenUsagePayload } from '../src/observability/token-usage-store/writer.ts';
 import { __resetBodyBudgetForTests, admitRequestBody } from '../src/ratelimit/body-budget.ts';
 import { __resetIsolateConcurrencyForTests, snapshotIsolateRequestActivity } from '../src/ratelimit/isolate-concurrency.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, admitKeyRequest, getKeyRpmSnapshot, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
@@ -36,6 +39,41 @@ import {
 import { __resetTier1StateForTests, adoptTier1Cooldown, getTier1Account } from '../src/reliability/tier1-state.ts';
 import { routingStrategyFor } from '../src/scheduler/routing-strategy.ts';
 import { collectSecretsFromEnv, collectVarsFromEnv, normalizeRuntimeConfig } from './github-deployment-config.mjs';
+
+const tokenUsageReportInput = {
+  prompt_tokens: 10,
+  completion_tokens: 3,
+  total_tokens: 13,
+  prompt_tokens_details: { cached_tokens: 4 },
+};
+const tokenUsageReport = normalizeUsageReport(tokenUsageReportInput);
+assert.ok(tokenUsageReport);
+assert.deepEqual(tokenUsagePayload(tokenUsageReportInput, tokenUsageReport), tokenUsagePayload(tokenUsageReportInput));
+assert.deepEqual(tokenUsagePayload(null, null), tokenUsagePayload(null));
+__resetTokenStatsForTests();
+const backgroundUsageTasks = [];
+const usageAttempt = {
+  requestedModel: 'usage-test-model',
+  state: { requestedModel: 'usage-test-model' },
+  env: {},
+  ctx: { waitUntil: (task) => backgroundUsageTasks.push(task) },
+  attemptStartMs: Date.now(),
+};
+assert.deepEqual(observeUpstreamAttemptUsage(usageAttempt, tokenUsageReportInput), tokenUsageReport);
+const observedUsageReport = usageAttempt.attemptSettlement.normalizedUsageReport;
+recordTokens(usageAttempt, { id: 'usage-test-node', tier: 'tier-1', provider: 'usage-test-provider' }, tokenUsageReportInput);
+assert.strictEqual(usageAttempt.attemptSettlement.normalizedUsageReport, observedUsageReport);
+await Promise.all(backgroundUsageTasks);
+assert.deepEqual(summarizeTokenStats().totals, {
+  input: 10,
+  output: 3,
+  cacheCreation: 0,
+  cacheRead: 4,
+  effectiveInput: 10,
+  total: 13,
+  reports: 1,
+  missing: 0,
+});
 
 const sessionRequest = (headers = {}) => new Request('https://gateway.invalid/v1/chat/completions', { headers });
 assert.equal(resolveTier1SessionId(sessionRequest()), null);

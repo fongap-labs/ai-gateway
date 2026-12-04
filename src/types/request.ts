@@ -1,4 +1,5 @@
 import type { Limits } from '../config/timeouts.ts';
+import type { NormalizedUsageReport } from '../observability/token-usage.ts';
 import type { FailureKind } from '../reliability/classify.ts';
 import type { RetrySlot } from '../reliability/retry-budget.ts';
 import type { EdgeCachePlan } from '../request/edge-cache.ts';
@@ -94,6 +95,7 @@ export type LoopContext = {
 
 export type AttemptSettlement = {
   observedUsage: unknown;
+  normalizedUsageReport?: NormalizedUsageReport | null;
   settled: boolean;
 };
 
