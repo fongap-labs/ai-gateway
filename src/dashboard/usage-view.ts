@@ -313,7 +313,12 @@ export async function usageSection(
 </section>`;
 }
 
-import { MODEL_STATUS_RECENT_WINDOW_MS, queryAllModelsTtftPercentiles } from '../observability/token-usage-store.ts';
+import {
+  MODEL_STATUS_HISTORICAL_WINDOW_MS,
+  MODEL_STATUS_RECENT_WINDOW_MS,
+  queryAllModelsTtftPercentiles,
+  queryRecentModelEvidence,
+} from '../observability/token-usage-store.ts';
 
 type SummaryBucket = { total: number; requests: number };
 type SummaryH24 = SummaryBucket & { input: number; output: number; cacheRead: number; cacheReadReports: number; cacheHitRatio: number | null };
@@ -411,13 +416,21 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
     loadDashboardModelStats(env, now),
     queryAllModelsTtftPercentiles(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
   ]);
+  let recentEvidence = modelStats.recentEvidence;
+  let historicalEvidence = modelStats.historicalEvidence;
+  if (!modelStats.hasEvidence) {
+    [recentEvidence, historicalEvidence] = await Promise.all([
+      queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
+      queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
+    ]);
+  }
   const ttft = ttftQuery?.available && ttftQuery.ttft instanceof Map ? ttftQuery.ttft : null;
   return {
     summary,
     daily,
     modelUsage: modelStats.modelUsage,
-    recentEvidence: modelStats.recentEvidence,
-    historicalEvidence: modelStats.historicalEvidence,
+    recentEvidence,
+    historicalEvidence,
     ttft,
     modelSamplePct: getLimits(env).tokenD1SamplePct,
     observedAt: new Date(now).toISOString(),

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
+import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
 import { loadDashboardModelStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
@@ -154,12 +155,10 @@ const dashboardModelD1 = {
 };
 const dashboardModelStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardModelD1 }, now);
 assert.equal(dashboardModelQueries.length, 1, 'The dashboard loads model usage and evidence with one D1 scan.');
-assert.match(dashboardModelQueries[0], /SUM\(CASE WHEN hour >= \? THEN upstream_total_tokens/);
+assert.match(dashboardModelQueries[0], /SUM\(upstream_total_tokens\), 0\) AS total/);
 assert.match(dashboardModelQueries[0], /SUM\(CASE WHEN hour >= \? AND requests > 0/);
-assert.equal(dashboardModelValues[0].length, 5, 'The combined query binds the usage, evidence, and scan windows.');
+assert.equal(dashboardModelValues[0].length, 3, 'The combined query binds the evidence windows and scan limit.');
 assert.deepEqual(dashboardModelValues[0], [
-  normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
-  normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
   normalizeHour(now - 24 * 60 * 60 * 1000),
   normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
   normalizeHour(now - 7 * 24 * 60 * 60 * 1000),
@@ -168,6 +167,7 @@ assert.deepEqual(dashboardModelStats.modelUsage, {
   available: true,
   rows: [{ model: 'code-ultra', total: 120, requests: 3 }],
 });
+assert.equal(dashboardModelStats.hasEvidence, true);
 assert.deepEqual([...dashboardModelStats.recentEvidence], ['code-ultra']);
 assert.deepEqual([...dashboardModelStats.historicalEvidence], ['code-ultra', 'legacy-model']);
 
@@ -175,25 +175,31 @@ const fallbackEvidenceQueries = [];
 const dashboardFallbackD1 = {
   prepare(sql) {
     let startHour = '';
-    fallbackEvidenceQueries.push(sql);
+    if (sql.includes('requests > 0')) fallbackEvidenceQueries.push(sql);
     return {
-      bind(value) {
-        startHour = value;
+      bind(...values) {
+        startHour = values[0] ?? '';
         return this;
       },
       async all() {
         if (sql.includes('upstream_total_tokens')) throw new Error('The upstream model columns are unavailable.');
+        if (!sql.includes('requests > 0')) return { results: [] };
         const isRecentWindow = startHour === normalizeHour(now - 24 * 60 * 60 * 1000);
         return { results: [{ model: isRecentWindow ? 'recent-model' : 'historical-model' }] };
+      },
+      async first() {
+        return {};
       },
     };
   },
 };
-const dashboardFallbackStats = await loadDashboardModelStats({ TOKEN_STATS_DB: dashboardFallbackD1 }, now);
-assert.equal(dashboardFallbackStats.modelUsage.available, false);
+__resetDashboardCacheForTests();
+const dashboardFallbackStats = await getCachedDashboardStats({ TOKEN_STATS_DB: dashboardFallbackD1 }, now);
+assert.equal(dashboardFallbackStats.modelUsage?.available, false);
 assert.equal(fallbackEvidenceQueries.length, 3, 'Legacy schemas load each model evidence window separately when combined queries fail.');
-assert.deepEqual([...dashboardFallbackStats.recentEvidence], ['recent-model']);
-assert.deepEqual([...dashboardFallbackStats.historicalEvidence], ['historical-model']);
+assert.deepEqual([...(dashboardFallbackStats.recentEvidence ?? [])], ['recent-model']);
+assert.deepEqual([...(dashboardFallbackStats.historicalEvidence ?? [])], ['historical-model']);
+__resetDashboardCacheForTests();
 
 const brokenD1 = {
   prepare(sql) {

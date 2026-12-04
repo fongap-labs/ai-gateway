@@ -14,7 +14,7 @@ import {
   tokenStatsD1,
   utc8DayStartUtcMs,
 } from './keys.ts';
-import { MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS, queryRecentModelEvidence } from './queries.ts';
+import { MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
 
 export type UpstreamDailyWindowRow = { total: number; requests: number; reports: number; missing: number };
 
@@ -464,23 +464,21 @@ export async function loadDashboardModelStats(
   now: number = Date.now(),
 ): Promise<{
   modelUsage: { available: true; rows: Array<{ model: string; total: number; requests: number }> } | { available: false; error: string };
+  hasEvidence: boolean;
   recentEvidence: Set<string>;
   historicalEvidence: Set<string>;
 }> {
   await flushBeforeRead();
-  const result = await queryUpstreamModelRows(env, 7, now);
+  const result = await queryUpstreamModelRows(env, 7, now, true);
   if (!result.available) {
-    const [recentEvidence, historicalEvidence] = await Promise.all([
-      queryRecentModelEvidence(env, MODEL_STATUS_RECENT_WINDOW_MS, now),
-      queryRecentModelEvidence(env, MODEL_STATUS_HISTORICAL_WINDOW_MS, now),
-    ]);
     return {
       modelUsage: {
         available: false,
         error: result.error === 'TOKEN_STATS_DB binding missing' ? result.error : `loadUpstreamModels: ${result.error}`,
       },
-      recentEvidence,
-      historicalEvidence,
+      hasEvidence: false,
+      recentEvidence: new Set<string>(),
+      historicalEvidence: new Set<string>(),
     };
   }
 
@@ -494,32 +492,53 @@ export async function loadDashboardModelStats(
   }
   return {
     modelUsage: { available: true, rows: modelUsageRows(result.rows) },
+    hasEvidence: true,
     recentEvidence,
     historicalEvidence,
   };
 }
 
-async function queryUpstreamModelRows(env: GatewayEnv, days: number, now: number): Promise<UpstreamModelRowsResult> {
+async function queryUpstreamModelRows(
+  env: GatewayEnv,
+  days: number,
+  now: number,
+  shouldIncludeEvidence: boolean = false,
+): Promise<UpstreamModelRowsResult> {
   const d1 = tokenStatsD1(env);
   if (!d1) return { available: false, error: 'TOKEN_STATS_DB binding missing' };
   const usageStart = normalizeHour(now - days * DAY_MS);
   const recentStart = normalizeHour(now - MODEL_STATUS_RECENT_WINDOW_MS);
   const historicalStart = normalizeHour(now - MODEL_STATUS_HISTORICAL_WINDOW_MS);
-  const scanStart = [usageStart, recentStart, historicalStart].sort()[0] ?? usageStart;
+  const scanStart = shouldIncludeEvidence ? ([usageStart, recentStart, historicalStart].sort()[0] ?? usageStart) : usageStart;
+  const usageTotal =
+    usageStart === scanStart
+      ? 'COALESCE(SUM(upstream_total_tokens), 0) AS total'
+      : 'COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_total_tokens ELSE 0 END), 0) AS total';
+  const usageAttempts =
+    usageStart === scanStart
+      ? 'COALESCE(SUM(upstream_attempts), 0) AS attempts'
+      : 'COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_attempts ELSE 0 END), 0) AS attempts';
+  const evidenceColumns = shouldIncludeEvidence
+    ? `,
+              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS recent_requests,
+              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS historical_requests`
+    : '';
+  const values: string[] = [];
+  if (usageStart !== scanStart) values.push(usageStart, usageStart);
+  if (shouldIncludeEvidence) values.push(recentStart, historicalStart);
+  values.push(scanStart);
   try {
     const res = await d1
       .prepare(
         `SELECT LOWER(TRIM(model)) AS model,
-              COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_total_tokens ELSE 0 END), 0) AS total,
-              COALESCE(SUM(CASE WHEN hour >= ? THEN upstream_attempts ELSE 0 END), 0) AS attempts,
-              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS recent_requests,
-              COALESCE(SUM(CASE WHEN hour >= ? AND requests > 0 THEN requests ELSE 0 END), 0) AS historical_requests
+              ${usageTotal},
+              ${usageAttempts}${evidenceColumns}
        FROM ${TABLE_MODEL}
        WHERE hour >= ?
        GROUP BY LOWER(TRIM(model))
        ORDER BY total DESC`,
       )
-      .bind(usageStart, usageStart, recentStart, historicalStart, scanStart)
+      .bind(...values)
       .all<UpstreamModelRow>();
     const rows = Array.isArray(res?.results) ? res.results : [];
     return { available: true, rows };
