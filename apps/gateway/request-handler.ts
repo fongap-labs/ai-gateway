@@ -181,6 +181,7 @@ async function runAdmittedRequest(
     keyGroup,
     clientWantsStream,
     reqDescriptor.bodyChars,
+    routeContext?.url,
   );
   if (edgeCachePlan) {
     const hit = await matchEdgeCache(edgeCachePlan.keyRequest, request, env);
