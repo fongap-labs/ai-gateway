@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 缓存 GatewayConfig 的视觉输入候选节点，避免每个含图像请求重新筛选 Provider 能力；按请求判断模型兼容性与可达性不变。
+
 - 维护: 缓存 GatewayConfig 的已知模型集合，避免每次推理重新扫描节点模型和配置目录；模型授权仍按请求执行。
 
 - 维护: 复用 GatewayConfig 的 RuntimeNode 索引，移除每次推理重建 Map；节点映射与调度结果保持不变。

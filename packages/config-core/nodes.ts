@@ -25,6 +25,7 @@ export type GatewayConfig = {
   hasConfigErrors: boolean;
   accessKeyBound: boolean;
   nodes: RuntimeNode[];
+  imageInputTiers?: TierMap<RuntimeNode[]>;
   knownModels?: ReadonlySet<string>;
   nodeById?: ReadonlyMap<string, RuntimeNode>;
   tiers: TierMap<RuntimeNode[]>;
@@ -46,6 +47,10 @@ export function loadGatewayConfig(env: Record<string, unknown>): GatewayConfig {
   if (cachedEnv === env && cachedResult) return cachedResult;
   cachedEnv = env;
   cachedResult = buildConfig(env, true);
+  cachedResult.imageInputTiers = {
+    1: cachedResult.tiers[1].filter((node) => getProviderProfile(node.provider).imageInput),
+    2: cachedResult.tiers[2].filter((node) => getProviderProfile(node.provider).imageInput),
+  };
   cachedResult.knownModels = collectKnownModels(cachedResult.nodes, env);
   const nodeById = new Map<string, RuntimeNode>();
   for (const node of cachedResult.nodes) nodeById.set(node.id, node);
