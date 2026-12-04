@@ -1,6 +1,6 @@
 import { getLimits } from '../../config/timeouts.ts';
 import type { GatewayEnv } from '../../types/runtime.ts';
-import { normalizeUsageReport } from '../token-usage.ts';
+import { type NormalizedUsageReport, normalizeUsageReport } from '../token-usage.ts';
 import { bufferPersist } from './buffer.ts';
 import type { UsagePayload } from './statements.ts';
 
@@ -11,8 +11,8 @@ function shouldSampleModel(env: GatewayEnv): boolean {
   return Math.random() * 100 < pct;
 }
 
-export function tokenUsagePayload(usage: unknown): UsagePayload {
-  const report = normalizeUsageReport(usage);
+export function tokenUsagePayload(usage: unknown, normalizedReport?: NormalizedUsageReport | null): UsagePayload {
+  const report = normalizedReport === undefined ? normalizeUsageReport(usage) : normalizedReport;
   if (report) {
     const normalized = report.usage;
     return {
@@ -52,22 +52,29 @@ export function persistTokenUsage(
   now: number = Date.now(),
   model: string | null = null,
   ttftMs: number | null = null,
+  normalizedReport?: NormalizedUsageReport | null,
 ): Promise<void> {
   return bufferPersist(env, 'delivered', {
     now,
     model,
-    usage: tokenUsagePayload(usage),
+    usage: tokenUsagePayload(usage, normalizedReport),
     ttftMs,
     exactGlobal: true,
     includeModel: model !== null && shouldSampleModel(env),
   });
 }
 
-export function persistUpstreamAttemptUsage(env: GatewayEnv, usage: unknown, now: number = Date.now(), model: string | null = null): Promise<void> {
+export function persistUpstreamAttemptUsage(
+  env: GatewayEnv,
+  usage: unknown,
+  now: number = Date.now(),
+  model: string | null = null,
+  normalizedReport?: NormalizedUsageReport | null,
+): Promise<void> {
   return bufferPersist(env, 'upstream', {
     now,
     model,
-    usage: tokenUsagePayload(usage),
+    usage: tokenUsagePayload(usage, normalizedReport),
     exactGlobal: true,
     includeModel: model !== null && shouldSampleModel(env),
   });

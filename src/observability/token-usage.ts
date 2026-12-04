@@ -82,7 +82,7 @@ export function mergeReportedUsage(previous: unknown, next: unknown): unknown {
   return merged;
 }
 
-type UsageReport = {
+export type NormalizedUsageReport = {
   usage: NormalizedTokenUsage;
   hasCacheRead: boolean;
   observedCacheInput: number;
@@ -101,7 +101,7 @@ function nestedCachedToken(container: unknown): { provided: boolean; raw: unknow
   return hasOwn(details, 'cached_tokens') ? { provided: true, raw: details.cached_tokens } : { provided: false, raw: undefined };
 }
 
-export function normalizeUsageReport(usage: unknown): UsageReport | null {
+export function normalizeUsageReport(usage: unknown): NormalizedUsageReport | null {
   if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return null;
   const report = usage as Record<string, unknown>;
 
@@ -222,6 +222,7 @@ export function recordTokenUsage({
   provider,
   nodeId,
   usage,
+  normalizedReport,
   now = Date.now(),
 }: {
   model: unknown;
@@ -229,6 +230,7 @@ export function recordTokenUsage({
   provider: unknown;
   nodeId: unknown;
   usage: unknown;
+  normalizedReport?: NormalizedUsageReport | null;
   now?: number;
 }): void {
   startTokenStats(now);
@@ -248,7 +250,7 @@ export function recordTokenUsage({
     }
     return b;
   };
-  const normalized = normalizeTokenUsage(usage);
+  const normalized = (normalizedReport === undefined ? normalizeUsageReport(usage) : normalizedReport)?.usage;
   if (!normalized) {
     tokenStats.totals.missing += 1;
     const b = bucket();

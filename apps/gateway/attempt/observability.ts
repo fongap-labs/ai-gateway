@@ -1,6 +1,6 @@
 import { gatewayStats, recordStreamCompleted, recordStreamInterrupted, recordStreamStart } from '../../../src/observability/gateway-stats.ts';
 import { recordProviderAttemptEvidence } from '../../../src/observability/provider-attempt-evidence.ts';
-import { mergeReportedUsage, normalizeTokenUsage, recordTokenUsage } from '../../../src/observability/token-usage.ts';
+import { mergeReportedUsage, normalizeTokenUsage, normalizeUsageReport, recordTokenUsage } from '../../../src/observability/token-usage.ts';
 import { persistTokenUsage, persistUpstreamAttemptUsage } from '../../../src/observability/token-usage-store.ts';
 import { clearAdaptive429State } from '../../../src/reliability/adaptive-429.ts';
 import { classifyStreamInterrupted } from '../../../src/reliability/classify.ts';
@@ -26,7 +26,7 @@ import { upstreamModelOf } from '../response/response-helpers.ts';
 import { releaseLargeRequestBody } from './body-release.ts';
 
 function settlementOf(c: AttemptContext): AttemptSettlement {
-  if (!c.attemptSettlement) c.attemptSettlement = { observedUsage: null, settled: false };
+  if (!c.attemptSettlement) c.attemptSettlement = { observedUsage: null, normalizedUsageReport: null, settled: false };
   return c.attemptSettlement;
 }
 
@@ -41,12 +41,17 @@ function ensureDeliveredTtft(c: AttemptContext): void {
   c.ttftMs = Math.max(0, Date.now() - startedAt);
 }
 
-export function observeUpstreamAttemptUsage(c: AttemptContext, usage: unknown): void {
-  if (!c || usage == null) return;
+export function observeUpstreamAttemptUsage(c: AttemptContext, usage: unknown): AttemptSettlement['normalizedUsageReport'] {
+  if (!c) return null;
   const settlement = settlementOf(c);
-  if (settlement.settled) return;
+  if (usage == null || settlement.settled || settlement.observedUsage === usage) return settlement.normalizedUsageReport ?? null;
   const merged = mergeReportedUsage(settlement.observedUsage, usage);
-  if (normalizeTokenUsage(merged)) settlement.observedUsage = merged;
+  const normalizedReport = normalizeUsageReport(merged);
+  if (normalizedReport) {
+    settlement.observedUsage = merged;
+    settlement.normalizedUsageReport = normalizedReport;
+  }
+  return settlement.normalizedUsageReport ?? null;
 }
 
 export function recordTier1NonStreamTtft(c: AttemptContext, node: RuntimeNode, data: unknown, isMeaningful: (data: unknown) => boolean): void {
@@ -58,13 +63,13 @@ export function recordTier1NonStreamTtft(c: AttemptContext, node: RuntimeNode, d
 export function recordTokens(c: AttemptContext, node: RuntimeNode, usage: unknown): void {
   const settlement = settlementOf(c);
   if (settlement.settled) return;
-  observeUpstreamAttemptUsage(c, usage);
+  const normalizedReport = observeUpstreamAttemptUsage(c, usage);
   const reportedUsage = settlement.observedUsage ?? usage;
   settlement.settled = true;
   ensureDeliveredTtft(c);
   const logicalModel = logicalModelOf(c);
-  recordTokenUsage({ model: logicalModel, tier: node.tier, provider: node.provider, nodeId: node.id, usage: reportedUsage });
-  scheduleD1TokenPersist(c, reportedUsage, logicalModel);
+  recordTokenUsage({ model: logicalModel, tier: node.tier, provider: node.provider, nodeId: node.id, usage: reportedUsage, normalizedReport });
+  scheduleD1TokenPersist(c, reportedUsage, logicalModel, normalizedReport);
 }
 
 export function recordUndeliveredUpstreamAttempt(c: AttemptContext, node: RuntimeNode, usage?: unknown): void {
@@ -74,7 +79,7 @@ export function recordUndeliveredUpstreamAttempt(c: AttemptContext, node: Runtim
   settlement.settled = true;
   const observed = settlement.observedUsage ?? null;
   const logicalModel = logicalModelOf(c);
-  const task = persistUpstreamAttemptUsage(c.env, observed, Date.now(), logicalModel).catch((err) => {
+  const task = persistUpstreamAttemptUsage(c.env, observed, Date.now(), logicalModel, settlement.normalizedUsageReport).catch((err) => {
     const scope = String(err?.scope || '').includes('model') ? 'upstream-model' : 'upstream-global';
     try {
       c.logger?.error?.(`upstream token-stats D1 ${scope} persist failed: ${err?.message || err}`);
@@ -83,9 +88,14 @@ export function recordUndeliveredUpstreamAttempt(c: AttemptContext, node: Runtim
   scheduleBackground(c, task);
 }
 
-function scheduleD1TokenPersist(c: AttemptContext, usage: unknown, logicalModel?: string): void {
+function scheduleD1TokenPersist(
+  c: AttemptContext,
+  usage: unknown,
+  logicalModel?: string,
+  normalizedReport?: AttemptSettlement['normalizedUsageReport'],
+): void {
   const modelForPersist = logicalModel ?? logicalModelOf(c);
-  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.ttftMs ?? null).catch((err) => {
+  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.ttftMs ?? null, normalizedReport).catch((err) => {
     const scope = err?.scope === 'per-model' ? 'per-model' : 'global';
     try {
       c.logger?.error?.(`token-stats D1 ${scope} persist failed: ${err?.message || err}`);
@@ -111,8 +121,8 @@ export function recordNodeBudgetStop(c: AttemptContext, node: RuntimeNode, reaso
   const latencyMs = c.attemptStartMs ? Date.now() - c.attemptStartMs : -1;
   recordUndeliveredUpstreamAttempt(c, node);
   if (node.tier === 'tier-1') {
-    const observed = settlementOf(c).observedUsage;
-    const consumed = normalizeTokenUsage(observed)?.total ?? 0;
+    const settlement = settlementOf(c);
+    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? 0;
     settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
     releaseTier1Slot(node.id, c.tier1ReleaseToken);
   } else {
@@ -153,8 +163,8 @@ export function recordNodeSuccess(c: AttemptContext, node: RuntimeNode, latencyM
       clearAdaptive429State(node.provider, credentialSlotId(node), logicalModel);
     recordTier1ProviderModelSuccess(node.provider, upstreamModelOf(node, logicalModel), credentialSlotId(node));
     recordTier1UpstreamModelServed(node.id, upstreamModelOf(node, logicalModel));
-    const observed = settlementOf(c).observedUsage;
-    const consumed = normalizeTokenUsage(observed)?.total ?? 0;
+    const settlement = settlementOf(c);
+    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? 0;
     settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
     releaseTier1Slot(node.id, c.tier1ReleaseToken);
     bumpNodeCounters(node.id, { requests: 1, successes: 1 });
