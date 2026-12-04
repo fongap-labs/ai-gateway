@@ -16,7 +16,7 @@ import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildExhaustedResponse } from '../apps/gateway/response/errors.ts';
 import { hasConfirmedUpstreamFailure } from '../apps/gateway/response/failover-evidence.ts';
 import { countDispatchableNodes, tierHasDispatchableNode } from '../apps/gateway/scheduling/scheduler.ts';
-import { redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
+import { countRemainingDispatchableAttempts, redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { getModelsConfigDiagnostics, loadModelsConfig } from '../src/config/models.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
@@ -442,6 +442,20 @@ assert.equal(
   countDispatchableNodes([firstDispatchableTier2Node, secondDispatchableTier2Node], tier2AvailabilityRequest, new Set(), tier2Now),
   2,
   'Tier 2 dispatchable counts still inspect every eligible node',
+);
+assert.equal(
+  countRemainingDispatchableAttempts(
+    { 1: [], 2: [firstDispatchableTier2Node, unreadTier2Node] },
+    tier2AvailabilityRequest,
+    new Set(),
+    { 1: 0, 2: 1 },
+    2,
+    0,
+    1,
+    new Set([CUTOVER_MODEL]),
+  ),
+  1,
+  'attempt budgeting stops Tier 2 counting at the remaining cap',
 );
 assert.deepEqual(
   publicConfig.tiers[1].map((n) => n.id),

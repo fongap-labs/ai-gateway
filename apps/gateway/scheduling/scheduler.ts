@@ -72,10 +72,13 @@ export function countDispatchableNodes(
   attempted: Set<string>,
   now: number = Date.now(),
   knownModels?: ReadonlySet<string> | null,
+  maxCount?: number | null,
 ): number {
+  const countLimit = maxCount == null || !Number.isFinite(maxCount) ? Infinity : Math.max(0, Math.trunc(maxCount));
+  if (countLimit === 0) return 0;
   let count = 0;
   for (const node of tierNodes) {
-    if (isDispatchableNode(node, req, attempted, now, knownModels)) count++;
+    if (isDispatchableNode(node, req, attempted, now, knownModels) && ++count >= countLimit) return count;
   }
   return count;
 }
