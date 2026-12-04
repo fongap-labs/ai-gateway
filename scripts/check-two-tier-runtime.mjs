@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { recordOutcome } from '../apps/gateway/attempt/outcome.ts';
-import { filterVisibleModels, getVisibleModelSet } from '../apps/gateway/policy/model-authz.ts';
+import { authorizeModel, filterVisibleModels, getVisibleModelSet } from '../apps/gateway/policy/model-authz.ts';
 import { buildModelFallbackPlan, buildModelFallbackRounds, getCachedModelFallbackPlan } from '../apps/gateway/policy/model-fallback.ts';
 import { TIER_ORDER } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
@@ -281,6 +281,12 @@ assert.ok(publicKnownModels);
 assert.ok(publicKnownModels.has(CUTOVER_MODEL));
 assert.equal(loadGatewayConfig(publicConfigEnv).knownModels, publicKnownModels, 'cached GatewayConfig reuses its known model catalog');
 const allowedModelNames = new Set([CUTOVER_MODEL]);
+assert.deepEqual(authorizeModel(CUTOVER_MODEL, publicKnownModels, { authorized: true, allowlist: allowedModelNames }), { allowed: true });
+assert.deepEqual(
+  authorizeModel(CUTOVER_MODEL.toUpperCase(), publicKnownModels, { authorized: true, allowlist: allowedModelNames }),
+  { allowed: true },
+  'model authorization preserves case-insensitive matching',
+);
 const allowedCallableModels = getVisibleModelSet(publicKnownModels, { authorized: true, allowlist: allowedModelNames });
 assert.deepEqual([...allowedCallableModels], [CUTOVER_MODEL]);
 assert.equal(

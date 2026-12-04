@@ -20,6 +20,7 @@ export function resolveClientModel(model: string, knownModels: ReadonlySet<strin
 }
 
 function catalogHas(models: ReadonlySet<string>, value: string): boolean {
+  if (models.has(value)) return true;
   const lower = value.toLowerCase();
   for (const model of models) {
     if (model.toLowerCase() === lower) return true;
