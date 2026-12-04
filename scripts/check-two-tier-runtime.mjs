@@ -263,10 +263,15 @@ const tier1Only = loadGatewayConfig({ AIG_ACCESS_KEY_AIR: base.AIG_ACCESS_KEY_AI
 assert.equal(tier1Only.ready, true, 'Tier 1-only config must stay ready without a paid fallback');
 assert.equal(tier1Only.tiers[1].length, 1);
 assert.equal(tier1Only.tiers[2].length, 0, 'unconfigured Tier 2 is absent, not a failure');
-const publicConfig = loadGatewayConfig({ ...base });
+const publicConfigEnv = { ...base };
+const publicConfig = loadGatewayConfig(publicConfigEnv);
 assert.equal(publicConfig.ready, true);
 assert.equal(publicConfig.hasConfigErrors, false);
 assert.deepEqual(Object.keys(publicConfig.tiers).sort(), ['1', '2']);
+const publicNodeIndex = publicConfig.nodeById;
+assert.ok(publicNodeIndex);
+assert.equal(publicNodeIndex.get(publicConfig.nodes[0].id), publicConfig.nodes[0]);
+assert.equal(loadGatewayConfig(publicConfigEnv).nodeById, publicNodeIndex, 'cached GatewayConfig reuses its node index');
 const tier2Now = Date.now();
 const firstDispatchableTier2Node = { ...publicConfig.tiers[2][0], id: 'tier2-short-circuit-first' };
 const secondDispatchableTier2Node = { ...firstDispatchableTier2Node, id: 'tier2-short-circuit-second' };

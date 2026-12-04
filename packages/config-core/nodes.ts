@@ -25,6 +25,7 @@ export type GatewayConfig = {
   hasConfigErrors: boolean;
   accessKeyBound: boolean;
   nodes: RuntimeNode[];
+  nodeById?: ReadonlyMap<string, RuntimeNode>;
   tiers: TierMap<RuntimeNode[]>;
   bindings: {
     tierShards: string[];
@@ -44,6 +45,9 @@ export function loadGatewayConfig(env: Record<string, unknown>): GatewayConfig {
   if (cachedEnv === env && cachedResult) return cachedResult;
   cachedEnv = env;
   cachedResult = buildConfig(env, true);
+  const nodeById = new Map<string, RuntimeNode>();
+  for (const node of cachedResult.nodes) nodeById.set(node.id, node);
+  cachedResult.nodeById = nodeById;
   return cachedResult;
 }
 

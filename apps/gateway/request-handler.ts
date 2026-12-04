@@ -270,8 +270,7 @@ async function runAdmittedRequest(
   }
 
   const failedDomains = new Set<string>();
-  const nodesById = new Map<string, RuntimeNode>();
-  for (const node of config.nodes) nodesById.set(node.id, node);
+  const nodesById = config.nodeById ?? new Map(config.nodes.map((node) => [node.id, node]));
 
   const baseFeasibility = new Map<string, RouteFeasibilityResult>([[requestedModel, feasibility]]);
   const feasibilityForModel = (model: string, excludedNodeIds?: ReadonlySet<string> | null): RouteFeasibilityResult => {
