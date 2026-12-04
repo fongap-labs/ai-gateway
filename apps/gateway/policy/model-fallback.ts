@@ -8,6 +8,7 @@ import { inferMirroredModelSiblings } from './automatic-model-family.ts';
 const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
 const EMPTY_FAILED_DOMAIN_NODE_IDS: ReadonlySet<string> = new Set();
 const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
+const keyFailureDomainByNode = new WeakMap<RuntimeNode, { slotId: string; key: string }>();
 export type ModelFallbackPass = Readonly<{ model: string; attemptCap: number | null }>;
 export type ModelFallbackPlan = ReadonlyArray<ReadonlyArray<ModelFallbackPass>>;
 
@@ -272,7 +273,13 @@ export function physicalRouteFailureDomainKey(node: RuntimeNode, logicalModel: s
 }
 
 function keyFailureDomainKey(node: RuntimeNode): string {
-  return JSON.stringify([credentialSlotId(node), '*failed-key*']);
+  const slotId = credentialSlotId(node);
+  const cached = keyFailureDomainByNode.get(node);
+  if (cached?.slotId === slotId) return cached.key;
+
+  const key = JSON.stringify([slotId, '*failed-key*']);
+  keyFailureDomainByNode.set(node, { slotId, key });
+  return key;
 }
 
 export function failedDomainNodeIds(

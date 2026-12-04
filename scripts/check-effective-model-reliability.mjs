@@ -163,6 +163,18 @@ assert.equal(
   'credential slot cache refreshes when the private center adopts an inferred identity',
 );
 assert.notEqual(credentialSlotId(adoptedIdentityNode), beforeIdentityAdoption);
+const keyDomainTransitionNode = { ...groupedA, id: 'key-domain-transition-node' };
+failedDomainNodeIds([keyDomainTransitionNode], effective, new Set(['unrelated-domain']));
+keyDomainTransitionNode.credentialIdentity = 'transitioned-private-center-credential';
+const adoptedKeyFailureDomains = new Set();
+rememberFailedDomains(adoptedKeyFailureDomains, new Map([[keyDomainTransitionNode.id, keyDomainTransitionNode]]), new Set(), effective, [
+  { node_id: keyDomainTransitionNode.id, dispatched: true, kind: 'auth' },
+]);
+assert.equal(
+  failedDomainNodeIds([keyDomainTransitionNode], effective, adoptedKeyFailureDomains).has(keyDomainTransitionNode.id),
+  true,
+  'key failure domain cache refreshes after private center identity adoption',
+);
 __resetKeyGroupForTests();
 assert.equal(noteKeyGroup429(groupedA, 'physical-max', 100_000), 'model');
 assert.equal(noteKeyGroup429(groupedOmni, 'physical-omni', 101_000), 'account');
