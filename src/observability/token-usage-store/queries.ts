@@ -17,7 +17,14 @@ import {
 } from './keys.ts';
 
 type DailyWindowRow = { total: number; requests: number; reports: number; missing: number };
-export type TtftEntry = { available: true; p50: number | null; p95: number | null; sampleCount: number; p50Insufficient: boolean; p95Insufficient: boolean };
+export type TtftEntry = {
+  available: true;
+  p50: number | null;
+  p95: number | null;
+  sampleCount: number;
+  p50Insufficient: boolean;
+  p95Insufficient: boolean;
+};
 type NumericCell = number | null;
 type TotalsRow = {
   total_tokens?: NumericCell;

@@ -14,8 +14,8 @@ import {
   tokenStatsD1,
   utc8DayStartUtcMs,
 } from './keys.ts';
-import { buildTtftPercentiles, MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
 import type { TtftEntry, TtftRow } from './queries.ts';
+import { buildTtftPercentiles, MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
 
 export type UpstreamDailyWindowRow = { total: number; requests: number; reports: number; missing: number };
 
