@@ -47,18 +47,6 @@ function selectNth(values: number[], target: number): number {
   return values[target] as number;
 }
 
-export function effectiveTier1Ttft(accountId: string, modelId: string, candidates: ReadonlyArray<RuntimeNode>): number {
-  const own = getTier1ModelPerf(accountId, modelId);
-  if (own?.ttftEwma != null && own.sampleCount > 0) return own.ttftEwma;
-  const known: number[] = [];
-  for (const candidate of candidates ?? []) {
-    if (candidate.id === accountId) continue;
-    const metric = getTier1ModelPerf(candidate.id, modelId);
-    if (metric?.ttftEwma != null && metric.sampleCount > 0) known.push(metric.ttftEwma);
-  }
-  return known.length ? median(known) : TIER1_NEUTRAL_TTFT_MS;
-}
-
 function failureFactor(metric: Tier1ModelPerf): number {
   return metric?.failureState === TIER1_FAILURE_STATES.HALF_OPEN ? TIER1_HALF_OPEN_SCORE_PENALTY : 1;
 }
