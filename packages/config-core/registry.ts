@@ -86,10 +86,6 @@ export function modelRegistryEntry(env: Record<string, unknown>, model: string):
   );
 }
 
-export function listRegistryModels(env: Record<string, unknown>): string[] {
-  return Object.keys(loadModelRegistry(env)).sort();
-}
-
 export function isWildcardNode(node: { models: Record<string, string> }): boolean {
   return Object.keys(node.models).length === 0;
 }
