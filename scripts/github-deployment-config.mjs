@@ -47,7 +47,7 @@ const CREDENTIAL_NAMES = new Set([
   ...KEY_GROUPS.map((group) => `AIG_ACCESS_KEY_${group}`),
 ]);
 
-export function parseConfigObject(text, label = 'configuration', { isSecret = false } = {}) {
+function parseConfigObject(text, label = 'configuration', { isSecret = false } = {}) {
   let parsed;
   try {
     parsed = JSON.parse(String(text || ''));
