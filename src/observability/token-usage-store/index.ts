@@ -28,6 +28,7 @@ export {
 export {
   loadDashboardModelStats,
   loadUpstreamDaily,
+  loadUpstreamDashboardStats,
   loadUpstreamModels,
   loadUpstreamSummary,
 } from './upstream-queries.ts';

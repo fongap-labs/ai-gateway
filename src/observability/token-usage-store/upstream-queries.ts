@@ -56,6 +56,38 @@ type UpstreamWindowRow = {
   d7_attempts?: NumericCell;
 };
 
+type UpstreamSummary = {
+  available: true;
+  today: { total: number; requests: number };
+  h24: {
+    total: number;
+    requests: number;
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheReadReports: number;
+    cacheHitRatio: number | null;
+  };
+  d7: { total: number; requests: number };
+  cumulative: {
+    total: number;
+    requests: number;
+    reports: number;
+    missing: number;
+    deliveredTotal: number;
+    deliveredRequests: number;
+    updatedAt: string | null;
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheReadReports: number;
+    cacheHitRatio: number | null;
+  };
+  coverage: number | null;
+};
+
+type UpstreamSummaryResult = UpstreamSummary | { available: false; error: string } | null;
+
 type UpstreamFallbackRow = {
   t?: NumericCell;
   a?: NumericCell;
@@ -87,6 +119,25 @@ type UpstreamHourlyRow = {
   upstream_usage_missing?: NumericCell;
 };
 
+type UpstreamDashboardHourlyRow = UpstreamHourlyRow & {
+  upstream_attempts?: NumericCell;
+  upstream_effective_input_tokens?: NumericCell;
+  upstream_input_tokens?: NumericCell;
+  upstream_cache_creation_input_tokens?: NumericCell;
+  upstream_cache_read_input_tokens?: NumericCell;
+  upstream_cache_observed_read_tokens?: NumericCell;
+  upstream_cache_observed_input_tokens?: NumericCell;
+  upstream_cache_read_reports?: NumericCell;
+  upstream_output_tokens?: NumericCell;
+};
+
+type UpstreamDailyResult = Map<string, UpstreamDailyWindowRow> | { available: false; error: string } | null;
+
+type UpstreamDailyRead = {
+  daily: UpstreamDailyResult;
+  summaryRows: UpstreamDashboardHourlyRow[] | null;
+};
+
 type UpstreamModelRow = TtftRow & {
   model?: string | null;
   total?: NumericCell;
@@ -99,42 +150,57 @@ type UpstreamModelRowsResult = { available: true; rows: UpstreamModelRow[] } | {
 
 const asMessage = (e: unknown): string => String((e as { message?: unknown } | null | undefined)?.message || e);
 
-export async function loadUpstreamSummary(
-  env: GatewayEnv,
-  now: number = Date.now(),
-): Promise<
-  | {
-      available: true;
-      today: { total: number; requests: number };
-      h24: {
-        total: number;
-        requests: number;
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheReadReports: number;
-        cacheHitRatio: number | null;
-      };
-      d7: { total: number; requests: number };
-      cumulative: {
-        total: number;
-        requests: number;
-        reports: number;
-        missing: number;
-        deliveredTotal: number;
-        deliveredRequests: number;
-        updatedAt: string | null;
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheReadReports: number;
-        cacheHitRatio: number | null;
-      };
-      coverage: number | null;
+function summarizeDashboardHours(rows: ReadonlyArray<UpstreamDashboardHourlyRow>, now: number): UpstreamWindowRow {
+  const todayStart = normalizeHour(utc8DayStartUtcMs(now));
+  const h24Start = normalizeHour(now - 24 * HOUR_MS);
+  const d7Start = normalizeHour(now - 7 * DAY_MS);
+  const summary: UpstreamWindowRow = {
+    today_total: 0,
+    today_attempts: 0,
+    h24_total: 0,
+    h24_attempts: 0,
+    h24_input: 0,
+    h24_cache_read: 0,
+    h24_cache_observed_read: 0,
+    h24_cache_observed_input: 0,
+    h24_cache_read_reports: 0,
+    h24_output: 0,
+    d7_total: 0,
+    d7_attempts: 0,
+  };
+  for (const row of rows) {
+    if (typeof row.hour !== 'string') continue;
+    if (row.hour >= todayStart) {
+      summary.today_total = (summary.today_total ?? 0) + (Number(row.upstream_total_tokens) || 0);
+      summary.today_attempts = (summary.today_attempts ?? 0) + (Number(row.upstream_attempts) || 0);
     }
-  | { available: false; error: string }
-  | null
-> {
+    if (row.hour >= h24Start) {
+      summary.h24_total = (summary.h24_total ?? 0) + (Number(row.upstream_total_tokens) || 0);
+      summary.h24_attempts = (summary.h24_attempts ?? 0) + (Number(row.upstream_attempts) || 0);
+      summary.h24_input = (summary.h24_input ?? 0) + (Number(row.upstream_effective_input_tokens) || 0);
+      summary.h24_cache_read = (summary.h24_cache_read ?? 0) + (Number(row.upstream_cache_read_input_tokens) || 0);
+      summary.h24_cache_observed_read = (summary.h24_cache_observed_read ?? 0) + (Number(row.upstream_cache_observed_read_tokens) || 0);
+      summary.h24_cache_observed_input = (summary.h24_cache_observed_input ?? 0) + (Number(row.upstream_cache_observed_input_tokens) || 0);
+      summary.h24_cache_read_reports = (summary.h24_cache_read_reports ?? 0) + (Number(row.upstream_cache_read_reports) || 0);
+      summary.h24_output = (summary.h24_output ?? 0) + (Number(row.upstream_output_tokens) || 0);
+    }
+    if (row.hour >= d7Start) {
+      summary.d7_total = (summary.d7_total ?? 0) + (Number(row.upstream_total_tokens) || 0);
+      summary.d7_attempts = (summary.d7_attempts ?? 0) + (Number(row.upstream_attempts) || 0);
+    }
+  }
+  return summary;
+}
+
+export async function loadUpstreamSummary(env: GatewayEnv, now: number = Date.now()): Promise<UpstreamSummaryResult> {
+  return loadUpstreamSummaryInternal(env, now);
+}
+
+async function loadUpstreamSummaryInternal(
+  env: GatewayEnv,
+  now: number,
+  readDashboardRows?: () => Promise<UpstreamDashboardHourlyRow[] | null>,
+): Promise<UpstreamSummaryResult> {
   await flushBeforeRead();
   const d1 = tokenStatsD1(env);
   if (!d1) return null;
@@ -193,6 +259,12 @@ export async function loadUpstreamSummary(
   const hourlyTask = (async () => {
     let hourlyRow: UpstreamWindowRow | null | undefined;
     let hasHourlyObservation = true;
+    if (readDashboardRows) {
+      const dashboardRows = await readDashboardRows();
+      if (dashboardRows) {
+        return { hourlyRow: summarizeDashboardHours(dashboardRows, now), hasHourlyObservation, error: null as string | null };
+      }
+    }
     try {
       hourlyRow = await d1
         .prepare(
@@ -369,13 +441,27 @@ export async function loadUpstreamSummary(
   };
 }
 
-export async function loadUpstreamDaily(
+export async function loadUpstreamDashboardStats(
   env: GatewayEnv,
   startDayIso: string,
   now: number = Date.now(),
-): Promise<Map<string, UpstreamDailyWindowRow> | { available: false; error: string } | null> {
+): Promise<{ summary: UpstreamSummaryResult; daily: UpstreamDailyResult }> {
+  let daily: UpstreamDailyResult = null;
+  const summary = await loadUpstreamSummaryInternal(env, now, async () => {
+    const result = await readUpstreamDaily(env, startDayIso, now, true);
+    daily = result.daily;
+    return result.summaryRows;
+  });
+  return { summary, daily };
+}
+
+export async function loadUpstreamDaily(env: GatewayEnv, startDayIso: string, now: number = Date.now()): Promise<UpstreamDailyResult> {
+  return (await readUpstreamDaily(env, startDayIso, now, false)).daily;
+}
+
+async function readUpstreamDaily(env: GatewayEnv, startDayIso: string, now: number, shouldIncludeSummary: boolean): Promise<UpstreamDailyRead> {
   const d1 = tokenStatsD1(env);
-  if (!d1) return null;
+  if (!d1) return { daily: null, summaryRows: null };
   const map = new Map<string, UpstreamDailyWindowRow>();
   let dailyRows: UpstreamDailyRow[] = [];
   let hasDailyTableData = false;
@@ -410,39 +496,86 @@ export async function loadUpstreamDaily(
   const recentStartIso = isoDayUtc8(recentStartMs);
   const hourlyStartDayIso = hasDailyTableData ? (startDayIso > recentStartIso ? startDayIso : recentStartIso) : startDayIso;
   const hourlyStartUtcMs = Date.parse(`${hourlyStartDayIso}T00:00:00Z`) - DISPLAY_TIMEZONE_OFFSET_MS;
-  const hourlyStart = normalizeHour(hourlyStartUtcMs);
+  const dailyHourlyStart = normalizeHour(hourlyStartUtcMs);
+  const dashboardSummaryStart = normalizeHour(now - 7 * DAY_MS);
+  const hourlyStart = shouldIncludeSummary && dashboardSummaryStart < dailyHourlyStart ? dashboardSummaryStart : dailyHourlyStart;
+  let hourlyRows: UpstreamHourlyRow[] = [];
+  let summaryRows: UpstreamDashboardHourlyRow[] | null = null;
+  let hourlyError: unknown = null;
 
   try {
-    const res = await d1
-      .prepare(
-        `SELECT hour, upstream_total_tokens, requests, upstream_usage_reports, upstream_usage_missing
-       FROM ${TABLE}
-       WHERE hour >= ?
-       ORDER BY hour`,
-      )
-      .bind(hourlyStart)
-      .all<UpstreamHourlyRow>();
-    const rows = Array.isArray(res?.results) ? res.results : [];
-    const hourlyByDay = new Map<string, UpstreamDailyWindowRow>();
-    for (const r of rows) {
-      if (!r || typeof r.hour !== 'string') continue;
-      const ms = Date.parse(r.hour);
-      if (!Number.isFinite(ms)) continue;
-      const day = isoDayUtc8(ms);
-      if (day < hourlyStartDayIso || day < startDayIso) continue;
-      const cur = hourlyByDay.get(day) || { total: 0, requests: 0, reports: 0, missing: 0 };
-      hourlyByDay.set(day, {
-        total: cur.total + (Number(r.upstream_total_tokens) || 0),
-        requests: cur.requests + (Number(r.requests) || 0),
-        reports: cur.reports + (Number(r.upstream_usage_reports) || 0),
-        missing: cur.missing + (Number(r.upstream_usage_missing) || 0),
-      });
+    if (shouldIncludeSummary) {
+      const res = await d1
+        .prepare(
+          `SELECT hour, upstream_total_tokens, requests, upstream_usage_reports, upstream_usage_missing,
+                  upstream_attempts, upstream_effective_input_tokens, upstream_input_tokens,
+                  upstream_cache_creation_input_tokens, upstream_cache_read_input_tokens,
+                  upstream_cache_observed_read_tokens, upstream_cache_observed_input_tokens,
+                  upstream_cache_read_reports, upstream_output_tokens
+           FROM ${TABLE}
+           WHERE hour >= ?
+           ORDER BY hour`,
+        )
+        .bind(hourlyStart)
+        .all<UpstreamDashboardHourlyRow>();
+      summaryRows = Array.isArray(res?.results) ? res.results : [];
+      hourlyRows = summaryRows;
+    } else {
+      const res = await d1
+        .prepare(
+          `SELECT hour, upstream_total_tokens, requests, upstream_usage_reports, upstream_usage_missing
+           FROM ${TABLE}
+           WHERE hour >= ?
+           ORDER BY hour`,
+        )
+        .bind(hourlyStart)
+        .all<UpstreamHourlyRow>();
+      hourlyRows = Array.isArray(res?.results) ? res.results : [];
     }
-    for (const [day, value] of hourlyByDay) map.set(day, value);
   } catch (e) {
-    if (!hasDailyTableData) return { available: false, error: `loadUpstreamDaily: ${asMessage(e)}` };
+    if (shouldIncludeSummary) {
+      try {
+        const res = await d1
+          .prepare(
+            `SELECT hour, upstream_total_tokens, requests, upstream_usage_reports, upstream_usage_missing
+             FROM ${TABLE}
+             WHERE hour >= ?
+             ORDER BY hour`,
+          )
+          .bind(dailyHourlyStart)
+          .all<UpstreamHourlyRow>();
+        hourlyRows = Array.isArray(res?.results) ? res.results : [];
+      } catch (fallbackError) {
+        hourlyError = fallbackError;
+      }
+    } else {
+      hourlyError = e;
+    }
   }
-  return map;
+  if (hourlyError) {
+    return {
+      daily: hasDailyTableData ? map : { available: false, error: `loadUpstreamDaily: ${asMessage(hourlyError)}` },
+      summaryRows,
+    };
+  }
+
+  const hourlyByDay = new Map<string, UpstreamDailyWindowRow>();
+  for (const row of hourlyRows) {
+    if (!row || typeof row.hour !== 'string') continue;
+    const ms = Date.parse(row.hour);
+    if (!Number.isFinite(ms)) continue;
+    const day = isoDayUtc8(ms);
+    if (day < hourlyStartDayIso || day < startDayIso) continue;
+    const current = hourlyByDay.get(day) || { total: 0, requests: 0, reports: 0, missing: 0 };
+    hourlyByDay.set(day, {
+      total: current.total + (Number(row.upstream_total_tokens) || 0),
+      requests: current.requests + (Number(row.requests) || 0),
+      reports: current.reports + (Number(row.upstream_usage_reports) || 0),
+      missing: current.missing + (Number(row.upstream_usage_missing) || 0),
+    });
+  }
+  for (const [day, value] of hourlyByDay) map.set(day, value);
+  return { daily: map, summaryRows };
 }
 
 export async function loadUpstreamModels(
