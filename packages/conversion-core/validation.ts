@@ -34,18 +34,3 @@ export function parseToolArguments(value: unknown): Record<string, unknown> {
   if (!isRecord(parsed)) throw new ConversionError('conversion_not_supported: tool arguments must be a JSON object');
   return parsed;
 }
-
-export function assertSampling(body: Record<string, unknown>): void {
-  if (body.temperature !== undefined && (typeof body.temperature !== 'number' || body.temperature < 0 || body.temperature > 1)) {
-    throw new ConversionError('conversion_not_supported: temperature must be between 0 and 1');
-  }
-  if (body.top_p !== undefined && (typeof body.top_p !== 'number' || body.top_p < 0 || body.top_p > 1)) {
-    throw new ConversionError('conversion_not_supported: top_p must be between 0 and 1');
-  }
-  if (body.stream !== undefined && typeof body.stream !== 'boolean') {
-    throw new ConversionError('conversion_not_supported: stream must be boolean');
-  }
-  if (body.tools !== undefined && !Array.isArray(body.tools)) {
-    throw new ConversionError('conversion_not_supported: tools must be an array');
-  }
-}
