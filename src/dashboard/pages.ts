@@ -11,6 +11,7 @@ import { getCachedDashboardStats, usageSection } from './usage-view.ts';
 
 const GITHUB_URL = 'https://github.com/fongap-labs/ai-gateway';
 const DOCUMENTATION_URL = `${GITHUB_URL}/tree/main/docs`;
+
 export { __resetDashboardCacheForTests } from './usage-view.ts';
 
 const FAVICON =
