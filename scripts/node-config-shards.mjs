@@ -23,7 +23,7 @@ function pad(index) {
   return String(index).padStart(2, '0');
 }
 
-export function shardKeyName(kind, tierNumber, index) {
+function shardKeyName(kind, tierNumber, index) {
   if (!VALID_TIER_PATTERN.test(String(tierNumber))) {
     throw new Error(`Invalid tier number: ${tierNumber}`);
   }
