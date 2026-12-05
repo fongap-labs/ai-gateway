@@ -26,8 +26,8 @@ export function centerResponseDeadlineMs(deadlineMs: number, nowMs: number = Dat
 
 export const MIN_FAILOVER_RESERVE_MS = 5_000;
 
-export const SIZE_ALLOWANCE_FREE_CHARS = 50_000;
-export const SIZE_ALLOWANCE_CHARS_PER_SEC = 25_000;
+const SIZE_ALLOWANCE_FREE_CHARS = 50_000;
+const SIZE_ALLOWANCE_CHARS_PER_SEC = 25_000;
 export const SIZE_ALLOWANCE_MAX_MS = 45_000;
 
 export function requestSizeAllowanceMs(bodyChars: number | undefined | null): number {
@@ -36,7 +36,7 @@ export function requestSizeAllowanceMs(bodyChars: number | undefined | null): nu
   return Math.min(SIZE_ALLOWANCE_MAX_MS, allowance);
 }
 
-export const HEDGE_ADAPTIVE_MAX_MS = 20_000;
+const HEDGE_ADAPTIVE_MAX_MS = 20_000;
 export const HEDGE_BUFFERED_MIN_MS = 10_000;
 
 export function adaptiveHedgeDelayMs(
