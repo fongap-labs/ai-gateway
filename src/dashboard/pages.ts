@@ -9,8 +9,8 @@ import { quickStartSection } from './quick-start-view.ts';
 import { THEME_CSS } from './theme.ts';
 import { getCachedDashboardStats, usageSection } from './usage-view.ts';
 
-export const GITHUB_URL = 'https://github.com/fongap-labs/ai-gateway';
-export const DOCUMENTATION_URL = `${GITHUB_URL}/tree/main/docs`;
+const GITHUB_URL = 'https://github.com/fongap-labs/ai-gateway';
+const DOCUMENTATION_URL = `${GITHUB_URL}/tree/main/docs`;
 export { __resetDashboardCacheForTests } from './usage-view.ts';
 
 const FAVICON =
