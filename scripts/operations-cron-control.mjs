@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertReleaseTopology } from './check-private-center-release.mjs';
+import { MAINTENANCE_CRON } from './operations-cutover-config.mjs';
 
-export const MAINTENANCE_CRON = '0 3 * * *';
 const GATEWAY = 'ai-gateway';
 const OPERATIONS = 'ai-gateway-operations';
 const SHA = /^[a-f0-9]{40}$/;
