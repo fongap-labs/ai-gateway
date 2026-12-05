@@ -2,14 +2,14 @@ import type { ExecutionContextLike, GatewayEnv } from '../../../packages/contrac
 import { adoptTier1Cooldown, type Tier1SharedCooldown, tier1LongCooldowns } from '../../../src/reliability/tier1-state.ts';
 
 const KV_BINDING = 'TIER1_AFFINITY';
-export const SHARED_COOLDOWN_KEY_PREFIX = 'tier1-cooldown:v1:';
+const SHARED_COOLDOWN_KEY_PREFIX = 'tier1-cooldown:v1:';
 const keyForNode = (nodeId: string): string => SHARED_COOLDOWN_KEY_PREFIX + nodeId;
-export const SHARED_COOLDOWN_MIN_MS = 5 * 60_000;
+const SHARED_COOLDOWN_MIN_MS = 5 * 60_000;
 const REFRESH_MS = 5 * 60_000;
 const READ_TIMEOUT_MS = 50;
 const READ_RETRY_MS = 15_000;
 const MIN_KV_TTL_SECONDS = 60;
-export const SHARED_COOLDOWN_WRITE_RETRY_MS = 60_000;
+const SHARED_COOLDOWN_WRITE_RETRY_MS = 60_000;
 
 type CooldownKV = {
   get(key: string): Promise<string | null | undefined>;
