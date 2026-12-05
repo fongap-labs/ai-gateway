@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { default as operations, scheduled } from '../operations/standalone.ts';
-import { buildOperationsCutoverPhases, USAGE_MAINTENANCE_CRON } from './operations-cutover-config.mjs';
+import { buildOperationsCutoverPhases, MAINTENANCE_CRON } from './operations-cutover-config.mjs';
 
 const read = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
 const gateway = read('wrangler.jsonc');
@@ -35,12 +35,12 @@ const deploymentGateway = {
   ],
 };
 const phases = buildOperationsCutoverPhases(deploymentGateway, candidate);
-assert.deepEqual(phases.prepare.gateway.triggers.crons, [USAGE_MAINTENANCE_CRON]);
+assert.deepEqual(phases.prepare.gateway.triggers.crons, [MAINTENANCE_CRON]);
 assert.deepEqual(phases.prepare.operations.triggers.crons, []);
 assert.deepEqual(phases.detach.gateway.triggers.crons, []);
 assert.deepEqual(phases.detach.operations.triggers.crons, []);
 assert.deepEqual(phases.activate.gateway.triggers.crons, []);
-assert.deepEqual(phases.activate.operations.triggers.crons, [USAGE_MAINTENANCE_CRON]);
+assert.deepEqual(phases.activate.operations.triggers.crons, [MAINTENANCE_CRON]);
 assert.equal(phases.detach.gateway.main, 'apps/gateway/index.ts');
 assert.equal(phases.activate.operations.d1_databases[0].database_id, deploymentGateway.d1_databases[0].database_id);
 assert.deepEqual(
@@ -50,12 +50,12 @@ assert.deepEqual(
 );
 assert.equal(Object.hasOwn(phases.activate.operations, 'services'), false, 'Operations must never inherit Provider Service Bindings');
 assert.equal(Object.hasOwn(phases.activate.operations, 'secrets'), false, 'Operations must never inherit upstream Provider secrets');
-assert.deepEqual(gateway.triggers.crons, [USAGE_MAINTENANCE_CRON], 'The planner cannot mutate live Gateway config');
+assert.deepEqual(gateway.triggers.crons, [MAINTENANCE_CRON], 'The planner cannot mutate live Gateway config');
 assert.deepEqual(candidate.triggers.crons, [], 'The planner cannot activate the staged Operations manifest');
 assert.throws(() => buildOperationsCutoverPhases({ ...deploymentGateway, d1_databases: [] }, candidate), /Exactly one existing Gateway D1 database/);
 assert.throws(() => buildOperationsCutoverPhases({ ...deploymentGateway, vars: { AIG_BUILD_SHA: 'main' } }, candidate), /immutable AIG_BUILD_SHA/);
 assert.throws(
-  () => buildOperationsCutoverPhases(deploymentGateway, { ...candidate, triggers: { crons: [USAGE_MAINTENANCE_CRON] } }),
+  () => buildOperationsCutoverPhases(deploymentGateway, { ...candidate, triggers: { crons: [MAINTENANCE_CRON] } }),
   /Candidate Operations cron must initially be disabled/,
 );
 assert.throws(
