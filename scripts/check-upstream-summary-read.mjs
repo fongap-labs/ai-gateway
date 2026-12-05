@@ -4,7 +4,7 @@ import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageB
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
-import { loadDashboardModelStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
+import { loadDashboardModelStats, loadUpstreamDashboardStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
 
 const now = Date.UTC(2026, 10, 12, 1, 0);
 const currentTotals = {
@@ -84,6 +84,67 @@ assert.equal(summary.cumulative.deliveredTotal, 60);
 assert.equal(summary.cumulative.deliveredRequests, 2);
 assert.equal(summary.cumulative.input, 92);
 assert.equal(summary.coverage, 2 / 3);
+
+const dashboardReads = [];
+const dashboardHours = [
+  {
+    hour: normalizeHour(now),
+    upstream_total_tokens: 7,
+    upstream_attempts: 1,
+    upstream_effective_input_tokens: 30,
+    upstream_output_tokens: 10,
+    upstream_cache_read_input_tokens: 5,
+    upstream_cache_observed_read_tokens: 4,
+    upstream_cache_observed_input_tokens: 30,
+    upstream_cache_read_reports: 1,
+    requests: 1,
+    upstream_usage_reports: 1,
+    upstream_usage_missing: 0,
+  },
+  {
+    hour: normalizeHour(now - 48 * 60 * 60 * 1000),
+    upstream_total_tokens: 70,
+    upstream_attempts: 2,
+    upstream_effective_input_tokens: 70,
+    upstream_output_tokens: 12,
+    upstream_cache_read_input_tokens: 8,
+    upstream_cache_observed_read_tokens: 2,
+    upstream_cache_observed_input_tokens: 20,
+    upstream_cache_read_reports: 1,
+    requests: 2,
+    upstream_usage_reports: 2,
+    upstream_usage_missing: 0,
+  },
+];
+const dashboardD1 = {
+  prepare(sql) {
+    let values = [];
+    return {
+      bind(...nextValues) {
+        values = nextValues;
+        return this;
+      },
+      async first() {
+        dashboardReads.push({ sql, values });
+        return currentTotals;
+      },
+      async all() {
+        dashboardReads.push({ sql, values });
+        if (/FROM token_usage_daily/i.test(sql)) return { results: [{ day: '2026-11-12', upstream_total_tokens: 5, requests: 1 }] };
+        if (/FROM token_usage_hourly/i.test(sql)) return { results: dashboardHours };
+        throw new Error('Unexpected dashboard query.');
+      },
+    };
+  },
+};
+const dashboardStats = await loadUpstreamDashboardStats({ TOKEN_STATS_DB: dashboardD1 }, '2026-11-08', now);
+assert.equal(dashboardReads.length, 3, 'dashboard summary and heatmap share one hourly table read');
+assert.equal(dashboardReads.filter(({ sql }) => /FROM token_usage_hourly/i.test(sql)).length, 1);
+assert.deepEqual(dashboardStats.summary?.today, { total: 7, requests: 1 });
+assert.deepEqual(dashboardStats.summary?.d7, { total: 77, requests: 3 });
+assert.equal(dashboardStats.summary?.h24.input, 26);
+assert.equal(dashboardStats.daily instanceof Map, true);
+assert.equal(dashboardStats.daily.get('2026-11-12')?.total, 7, 'recent hourly rows override the materialized daily value');
 
 const legacySql = [];
 const legacyD1 = {

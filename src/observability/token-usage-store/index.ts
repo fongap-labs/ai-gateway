@@ -27,6 +27,7 @@ export {
 } from './retention.ts';
 export {
   loadDashboardModelStats,
+  loadUpstreamDashboardStats,
   loadUpstreamDaily,
   loadUpstreamModels,
   loadUpstreamSummary,
