@@ -19,7 +19,7 @@ function required(env, name) {
   return value;
 }
 
-export function buildProviderSecretWrites(env, configurations) {
+function buildProviderSecretWrites(env, configurations) {
   const credentials = new Map();
   for (const [name, value] of Object.entries(env)) {
     const shard = credentialShard.exec(name);
