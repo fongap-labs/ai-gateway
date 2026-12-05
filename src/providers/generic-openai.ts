@@ -1,7 +1,7 @@
 import type { Surface } from '../types/protocol.ts';
 import type { ProviderAdapter, ProviderWire } from './types.ts';
 
-export const GENERIC_OPENAI_ADAPTER_ID = 'generic-openai';
+const GENERIC_OPENAI_ADAPTER_ID = 'generic-openai';
 
 const GENERIC_OPENAI_WIRE: ProviderWire = Object.freeze({
   protocol: 'openai',
