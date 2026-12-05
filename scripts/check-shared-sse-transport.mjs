@@ -4,6 +4,7 @@ import { markSyntheticClientStreamHeaders as ownedMarker } from '../packages/tra
 import { convertSseStream as ownedRelay } from '../packages/transport/convert-sse.ts';
 import {
   readWithDeadline as ownedDeadline,
+  createDeadlineReader as ownedDeadlineReader,
   FIRST_EVENT_MAX_SSE_LINE as ownedLimit,
   createSseScanner as ownedScanner,
 } from '../packages/transport/sse.ts';
@@ -11,6 +12,7 @@ import { convertSseStream as legacyRelay } from '../src/conversion/sse.ts';
 import { markSyntheticClientStreamHeaders as legacyMarker } from '../src/stream/client-lifecycle.ts';
 import {
   readWithDeadline as legacyDeadline,
+  createDeadlineReader as legacyDeadlineReader,
   FIRST_EVENT_MAX_SSE_LINE as legacyLimit,
   createSseScanner as legacyScanner,
 } from '../src/stream/guard.ts';
@@ -18,9 +20,33 @@ import {
 assert.strictEqual(ownedRelay, legacyRelay);
 assert.strictEqual(ownedMarker, legacyMarker);
 assert.strictEqual(ownedScanner, legacyScanner);
+assert.strictEqual(ownedDeadlineReader, legacyDeadlineReader);
 assert.strictEqual(ownedDeadline, legacyDeadline);
 assert.equal(ownedLimit, legacyLimit);
 assert.equal(ownedMarker()['x-gateway-internal-synthetic-stream'], '1');
+
+const timeoutSource = new ReadableStream({
+  start(controller) {
+    for (let index = 0; index < 32; index++) controller.enqueue(new Uint8Array([index]));
+    controller.close();
+  },
+});
+const originalSetTimeout = globalThis.setTimeout;
+let deadlineTimerCount = 0;
+globalThis.setTimeout = (...args) => {
+  deadlineTimerCount++;
+  return originalSetTimeout(...args);
+};
+const deadlineReader = ownedDeadlineReader(timeoutSource.getReader(), Date.now() + 60_000, async () => {
+  throw new Error('unexpected deadline');
+});
+try {
+  for (let index = 0; index < 33; index++) assert.equal((await deadlineReader.read()).done, index === 32);
+  assert.equal(deadlineTimerCount, 1, 'a shared response deadline uses one timer across all stream reads');
+} finally {
+  deadlineReader.dispose();
+  globalThis.setTimeout = originalSetTimeout;
+}
 
 const events = [];
 const scanner = ownedScanner((data) => events.push(data));
@@ -31,8 +57,8 @@ assert.deepEqual(events, ['{"delta":"hello"}', '[DONE]']);
 
 const fragmentedEvents = [];
 const fragmentedScanner = ownedScanner((data) => fragmentedEvents.push(data));
-const longEvent = JSON.stringify({ value: '中文🌟' + 'x'.repeat(512 * 1024) });
-const fragmentedWire = 'data: ' + longEvent + '\r\n\r\ndata: {"multi":\r\ndata: true}\r\n\r\ndata: [DONE]';
+const longEvent = JSON.stringify({ value: `中文🌟${'x'.repeat(512 * 1024)}` });
+const fragmentedWire = `data: ${longEvent}\r\n\r\ndata: {"multi":\r\ndata: true}\r\n\r\ndata: [DONE]`;
 for (let offset = 0; offset < fragmentedWire.length; offset += 256) {
   fragmentedScanner.push(fragmentedWire.slice(offset, offset + 256));
 }
@@ -40,7 +66,7 @@ fragmentedScanner.flush();
 assert.deepEqual(fragmentedEvents, [longEvent, '{"multi":\ntrue}', '[DONE]']);
 
 const boundedScanner = ownedScanner(() => assert.fail('oversized partial line must not emit an event'));
-boundedScanner.push('data: ' + 'x'.repeat(ownedLimit - 6));
+boundedScanner.push(`data: ${'x'.repeat(ownedLimit - 6)}`);
 assert.throws(
   () => boundedScanner.push('x'),
   (error) => error?.code === 'first_event_sse_line_exceeded',

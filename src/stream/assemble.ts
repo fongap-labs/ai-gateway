@@ -1,6 +1,6 @@
 import { extractOpenAITextContent } from '../protocol/openai.ts';
 import { UPSTREAM_PROCESSING_ERROR, type UpstreamProcessingErrorCode, upstreamProcessingError } from '../types/upstream-processing.ts';
-import { createSseScanner, readWithDeadline } from './guard.ts';
+import { createDeadlineReader, createSseScanner, readWithDeadline } from './guard.ts';
 
 const MAX_ASSEMBLED_BYTES = 2 * 1024 * 1024;
 const TRAILING_USAGE_GRACE_MS = 250;
@@ -35,6 +35,7 @@ export async function collectOpenAIStreamObject(
 
   let isSemanticEof = false;
   let semanticEofAt: number | null = null;
+  const deadlineReader = createDeadlineReader(reader, deadlineMs, (message) => fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message));
   const scanner = createSseScanner((data) => {
     if (!data || data === '[DONE]') {
       isSemanticEof = true;
@@ -103,7 +104,10 @@ export async function collectOpenAIStreamObject(
         await reader.cancel().catch(() => {});
         throw new DOMException('Client aborted during stream assembly.', 'AbortError');
       }
-      if (isSemanticEof && semanticEofAt === null) semanticEofAt = Date.now();
+      if (isSemanticEof && semanticEofAt === null) {
+        semanticEofAt = Date.now();
+        deadlineReader.dispose();
+      }
       const closeDeadlineMs = semanticEofAt === null ? null : semanticEofAt + TRAILING_USAGE_GRACE_MS;
       const readDeadlineMs = closeDeadlineMs === null ? deadlineMs : Math.min(deadlineMs ?? Number.POSITIVE_INFINITY, closeDeadlineMs);
       if (closeDeadlineMs !== null && closeDeadlineMs <= Date.now()) {
@@ -112,10 +116,13 @@ export async function collectOpenAIStreamObject(
       }
       let read: ReadableStreamReadResult<Uint8Array>;
       try {
-        read = await readWithDeadline(reader, readDeadlineMs, async (message) => {
-          if (isSemanticEof) throw TRAILING_GRACE_EXPIRED;
-          return fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message);
-        });
+        read =
+          closeDeadlineMs === null
+            ? await deadlineReader.read()
+            : await readWithDeadline(reader, readDeadlineMs, async (message) => {
+                if (isSemanticEof) throw TRAILING_GRACE_EXPIRED;
+                return fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message);
+              });
       } catch (e) {
         if (e === TRAILING_GRACE_EXPIRED) {
           await reader.cancel().catch(() => {});
@@ -134,6 +141,8 @@ export async function collectOpenAIStreamObject(
   } catch (e) {
     await reader.cancel().catch(() => {});
     throw e;
+  } finally {
+    deadlineReader.dispose();
   }
 
   if (choices.size === 0) {

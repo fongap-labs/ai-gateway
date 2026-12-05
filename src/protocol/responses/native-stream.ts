@@ -1,5 +1,5 @@
 import { markSyntheticClientStreamHeaders } from '../../stream/client-lifecycle.ts';
-import { createSseScanner, readWithDeadline } from '../../stream/guard.ts';
+import { createDeadlineReader, createSseScanner } from '../../stream/guard.ts';
 import { UPSTREAM_PROCESSING_ERROR, type UpstreamProcessingErrorCode, upstreamProcessingError } from '../../types/upstream-processing.ts';
 import { ResponsesEventBuilder } from './events.ts';
 
@@ -14,6 +14,7 @@ export async function collectResponsesObject(
   if (!upstream.body) throw upstreamProcessingError(UPSTREAM_PROCESSING_ERROR.EMPTY, 'Upstream response has no body.');
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
+  const deadlineReader = createDeadlineReader(reader, deadlineMs, (message) => fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message));
   let receivedBytes = 0;
   let collected: Record<string, unknown> | null = null;
 
@@ -50,7 +51,7 @@ export async function collectResponsesObject(
         await reader.cancel().catch(() => {});
         throw new DOMException('Client aborted during stream assembly.', 'AbortError');
       }
-      const { done, value } = await readWithDeadline(reader, deadlineMs, (message) => fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message));
+      const { done, value } = await deadlineReader.read();
       if (done) break;
       receivedBytes += value.byteLength;
       scanner.push(decoder.decode(value, { stream: true }));
@@ -66,6 +67,8 @@ export async function collectResponsesObject(
   } catch (e) {
     await reader.cancel().catch(() => {});
     throw e;
+  } finally {
+    deadlineReader.dispose();
   }
 
   if (!collected) {

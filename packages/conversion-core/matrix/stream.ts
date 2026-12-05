@@ -1,6 +1,6 @@
 import { markSyntheticClientStreamHeaders } from '../../transport/client-lifecycle.ts';
 import { convertSseStream } from '../../transport/convert-sse.ts';
-import { createSseScanner, readWithDeadline } from '../../transport/sse.ts';
+import { createDeadlineReader, createSseScanner } from '../../transport/sse.ts';
 import { type BudgetStopReason, ConversionBudgetStop, createMatrixBudget, type MatrixConversionBudget, outputUnitsOf } from '../budget.ts';
 import { IrCollector, type IrEvent, type IrPart, type IrProtocol, type IrReply, isRecord } from '../ir.ts';
 import { ResponsesEventBuilder } from '../responses-events.ts';
@@ -229,15 +229,16 @@ export async function collectMatrixObject(
 
   const reader = upstreamBody.getReader();
   const textDecoder = new TextDecoder();
+  const deadlineReader = createDeadlineReader(reader, deadlineMs, () => {
+    throw new Error('Upstream stream deadline exceeded during matrix collection.');
+  });
   try {
     for (;;) {
       if (clientSignal?.aborted) {
         await reader.cancel().catch(() => {});
         throw new DOMException('Client aborted during stream assembly.', 'AbortError');
       }
-      const { done, value } = await readWithDeadline(reader, deadlineMs, () => {
-        throw new Error('Upstream stream deadline exceeded during matrix collection.');
-      });
+      const { done, value } = await deadlineReader.read();
       if (done) break;
       scanner.push(textDecoder.decode(value, { stream: true }));
       if (hasTerminal) {
@@ -249,6 +250,8 @@ export async function collectMatrixObject(
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
+  } finally {
+    deadlineReader.dispose();
   }
   if (!hasTerminal && !decoder.done && !endsCleanly(decoder)) throw new Error('Upstream stream interrupted before terminal event.');
 
