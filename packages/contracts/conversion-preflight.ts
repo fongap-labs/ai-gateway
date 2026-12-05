@@ -5,6 +5,7 @@ import { createInternalTraceparent } from './trace-context.ts';
 export const INFERENCE_PREFLIGHT_PATH = '/internal/conversion/preflight' as const;
 export const INFERENCE_PREFLIGHT_VERSION = '1' as const;
 export const PROTOCOL_PREFLIGHT_PATH = INFERENCE_PREFLIGHT_PATH;
+export const MAX_CONVERSION_PREFLIGHT_BYTES = 2 * 1024 * 1024;
 
 export type InferencePreflightInvocation = { requestId: string; deadlineMs: number };
 export type ConversionPreflightApproval = Pick<ConversionResult, 'fidelity' | 'diagnostics' | 'structuredOutput'> & { ok: true };

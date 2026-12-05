@@ -80,6 +80,7 @@ export async function runFallbackChain({
           from,
           to,
           body: bodyJson,
+          rawBodyText: loopCtx.rawBody?.text,
           isNonstreamPreferred,
           deadlineMs: requestStartMs + failoverBudgetMs,
         }),
