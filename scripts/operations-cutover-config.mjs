@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const USAGE_MAINTENANCE_CRON = '0 3 * * *';
+export const MAINTENANCE_CRON = '0 3 * * *';
 const SOURCE_SHA = /^[0-9a-f]{40}$/;
 
 function isRecord(value) {
@@ -62,7 +62,7 @@ export function buildOperationsCutoverPhases(gatewayConfig, operationsCandidate)
   ) {
     throw new Error('Source Gateway vars contain a prohibited Secret binding.');
   }
-  if (JSON.stringify(crons(gatewayConfig)) !== JSON.stringify([USAGE_MAINTENANCE_CRON])) {
+  if (JSON.stringify(crons(gatewayConfig)) !== JSON.stringify([MAINTENANCE_CRON])) {
     throw new Error('Existing Gateway maintenance cron is not the expected single owner.');
   }
   if (JSON.stringify(crons(operationsCandidate)) !== '[]') {
@@ -108,7 +108,7 @@ export function buildOperationsCutoverPhases(gatewayConfig, operationsCandidate)
   };
   const operationsWithCron = {
     ...operationsWithD1,
-    triggers: { ...operationsCandidate.triggers, crons: [USAGE_MAINTENANCE_CRON] },
+    triggers: { ...operationsCandidate.triggers, crons: [MAINTENANCE_CRON] },
   };
   const phases = {
     prepare: { gateway: gatewayConfig, operations: operationsWithD1 },
