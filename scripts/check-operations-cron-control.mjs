@@ -6,9 +6,9 @@ import {
   classifyCronOwnership,
   createCloudflareCronClient,
   deactivateOperationsCron,
-  MAINTENANCE_CRON,
   readCronSnapshot,
 } from './operations-cron-control.mjs';
+import { MAINTENANCE_CRON } from './operations-cutover-config.mjs';
 
 const cron = [MAINTENANCE_CRON];
 const copied = (value) => structuredClone(value);

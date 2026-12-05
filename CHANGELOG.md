@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 统一 Operations 维护 Cron 配置，并删除无调用方的 Provider Discovery 目录导出。
+
 - 维护: 删除已无调用方的 Tier 1 TTFT 辅助函数，保留当前评分与基线实现。
 
 - 维护: 删除无调用方的仪表盘 TTFT 格式化辅助函数，保留模型状态使用的百分位格式。
