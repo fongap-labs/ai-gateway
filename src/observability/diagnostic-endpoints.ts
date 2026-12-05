@@ -19,7 +19,7 @@ import { summarizeHealthEvidence } from './health-evidence.ts';
 import { snapshotProviderAttemptEvidence } from './provider-attempt-evidence.ts';
 import { startTokenStats, summarizeTokenStats, tokenMetricSeries, tokenStats } from './token-usage.ts';
 
-export const APP_META = Object.freeze({
+const APP_META = Object.freeze({
   name: 'ai-gateway',
   displayName: 'Smart AI Gateway',
 });
