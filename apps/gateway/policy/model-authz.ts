@@ -6,7 +6,7 @@ const modelsByLowercaseByCatalog = new WeakMap<ReadonlySet<string>, ReadonlyMap<
 const allVisibleModelsByCatalog = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
 const visibleModelsByCatalogAndAllowlist = new WeakMap<ReadonlySet<string>, WeakMap<ReadonlySet<string>, ReadonlySet<string>>>();
 
-export function clientModelCore(model: string): string {
+function clientModelCore(model: string): string {
   return model.replace(CONTEXT_LENGTH_SUFFIX, '').trim();
 }
 
