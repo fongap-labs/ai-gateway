@@ -130,7 +130,7 @@ export function createDeadlineReader(
 ): { read(): Promise<ReadableStreamReadResult<Uint8Array>>; dispose(): void } {
   if (!deadlineMs || deadlineMs <= 0) return { read: () => reader.read(), dispose: () => {} };
 
-  const message = 'Attempt deadline reached while assembling the response body.';
+  const deadlineReason = 'Attempt deadline reached while assembling the response body.';
   let timerId: ReturnType<typeof setTimeout> | undefined;
   let hasExpired = false;
   const remainingMs = deadlineMs - Date.now();
@@ -148,12 +148,12 @@ export function createDeadlineReader(
 
   return {
     async read() {
-      if (hasExpired) return onDeadline(message);
+      if (hasExpired) return onDeadline(deadlineReason);
       const result = await Promise.race([
         reader.read().then((value) => ({ isTimedOut: false as const, value })),
         timeoutP,
       ]);
-      if (result.isTimedOut) return onDeadline(message);
+      if (result.isTimedOut) return onDeadline(deadlineReason);
       return result.value;
     },
     dispose() {
