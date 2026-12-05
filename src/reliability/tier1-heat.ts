@@ -1,13 +1,13 @@
 import type { RuntimeNode } from '../types/node.ts';
 import { tier1AccountInFlight } from './tier1-state.ts';
 
-export const TIER1_HEDGE_MAX_CONCURRENCY_PRESSURE = 0.75;
+const TIER1_HEDGE_MAX_CONCURRENCY_PRESSURE = 0.75;
 
 export const TIER1_PROVIDER_MODEL_429_WINDOW_MS = 90_000;
-export const TIER1_PROVIDER_MODEL_429_MILD_ACCOUNTS = 3;
-export const TIER1_PROVIDER_MODEL_429_STRONG_ACCOUNTS = 4;
-export const TIER1_PROVIDER_MODEL_429_MILD_FACTOR = 1.15;
-export const TIER1_PROVIDER_MODEL_429_STRONG_FACTOR = 1.35;
+const TIER1_PROVIDER_MODEL_429_MILD_ACCOUNTS = 3;
+const TIER1_PROVIDER_MODEL_429_STRONG_ACCOUNTS = 4;
+const TIER1_PROVIDER_MODEL_429_MILD_FACTOR = 1.15;
+const TIER1_PROVIDER_MODEL_429_STRONG_FACTOR = 1.35;
 
 type Tier1ProviderModelRateLimitRuntime = {
   accounts: Map<string, number>;

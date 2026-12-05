@@ -494,8 +494,6 @@ export function buildResponsesRequest(ir: IrRequest, diag: MatrixDiag): Record<s
   return out;
 }
 
-export const RESPONSES_DEFAULT_MAX_OUTPUT_TOKENS = 1024;
-
 function inputFilePart(part: IrDocumentPart): Record<string, unknown> {
   return { type: 'input_file', ...(part.filename ? { filename: part.filename } : {}), file_data: `data:${part.mediaType};base64,${part.data}` };
 }

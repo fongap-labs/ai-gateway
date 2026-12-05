@@ -12,7 +12,7 @@ import { trimTrailingSlashes } from './trim.ts';
 
 export const TIER_SHARD_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
 export const SECRET_SHARD_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
-export const MAX_SHARD_INDEX = 10;
+const MAX_SHARD_INDEX = 10;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FORBIDDEN_NODE_FIELDS = ['token', 'credential', 'api_key', 'apikey', 'authorization', 'password', 'secret'];
 const ALLOWED_NODE_FIELDS = new Set(['id', 'provider', 'base_url', 'priority', 'models', 'surfaces', 'key_group', 'reasoning']);
