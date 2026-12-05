@@ -36,7 +36,7 @@ export function outputUnitsOf(event: IrEvent): number {
   }
 }
 
-export function usageOutputTokens(raw: unknown): number | undefined {
+function usageOutputTokens(raw: unknown): number | undefined {
   const at = (container: unknown): number | undefined => {
     if (!isRecord(container)) return undefined;
     for (const key of ['output_tokens', 'completion_tokens']) {
