@@ -1,6 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 
 export const PROTOCOLS = Object.freeze(['openai', 'anthropic']);
@@ -145,5 +143,3 @@ export function loadCatalogFile(filePath) {
 }
 
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-export const SCHEMA_DIR = here;
