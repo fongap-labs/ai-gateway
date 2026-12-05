@@ -7,8 +7,6 @@ export { createDeadlineReader, createSseScanner, FIRST_EVENT_MAX_SSE_LINE, GUARD
 
 export const FIRST_EVENT_MAX_PRE_BYTES = 2 * 1024 * 1024;
 
-export const FIRST_EVENT_MAX_PRE_BYTES_PASSTHROUGH = 64 * 1024;
-
 export function guardedStreamFailureReason(response: Response): string | null {
   return guardedStreamState.get(response)?.failureReason || null;
 }
