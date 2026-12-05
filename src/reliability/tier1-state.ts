@@ -565,10 +565,6 @@ export function recordTier1Success(accountId: string, modelId: string, now: numb
   }
 }
 
-export function tier1FailureState(accountId: string, modelId: string): Tier1FailureState {
-  return getTier1ModelPerf(accountId, modelId)?.failureState ?? FAILURE_STATE.NORMAL;
-}
-
 export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: number = Date.now()): number {
   const account = accounts.get(node.id);
   if (!account || account.accountDisabled) return Infinity;
