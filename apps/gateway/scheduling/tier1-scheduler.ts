@@ -6,8 +6,6 @@ import type { PickedCandidate, RoutableRequest } from '../../../src/types/schedu
 import { cryptoRng } from '../../../src/utils/crypto-rng.ts';
 import { affinityShouldEscape, tier1AffinityFactor } from './tier1-affinity.ts';
 
-const CONSERVATIVE_ATTEMPT_COST_MS = 500;
-
 function createProviderModelHeatFactorLookup(modelId: string, now: number): (node: RuntimeNode) => number {
   const factors = new Map<string, number>();
   return (node) => {
@@ -19,11 +17,6 @@ function createProviderModelHeatFactorLookup(modelId: string, now: number): (nod
     factors.set(key, factor);
     return factor;
   };
-}
-
-export function tier1DeadlineTooSmall(remainingBudgetMs: number, p99TtftMs?: number | null): boolean {
-  const cost = p99TtftMs && p99TtftMs > 0 ? p99TtftMs * 3 : CONSERVATIVE_ATTEMPT_COST_MS;
-  return remainingBudgetMs < cost;
 }
 
 export function pickTier1Candidate(
