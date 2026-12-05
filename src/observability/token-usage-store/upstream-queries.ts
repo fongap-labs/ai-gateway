@@ -455,20 +455,11 @@ export async function loadUpstreamDashboardStats(
   return { summary, daily };
 }
 
-export async function loadUpstreamDaily(
-  env: GatewayEnv,
-  startDayIso: string,
-  now: number = Date.now(),
-): Promise<UpstreamDailyResult> {
+export async function loadUpstreamDaily(env: GatewayEnv, startDayIso: string, now: number = Date.now()): Promise<UpstreamDailyResult> {
   return (await readUpstreamDaily(env, startDayIso, now, false)).daily;
 }
 
-async function readUpstreamDaily(
-  env: GatewayEnv,
-  startDayIso: string,
-  now: number,
-  shouldIncludeSummary: boolean,
-): Promise<UpstreamDailyRead> {
+async function readUpstreamDaily(env: GatewayEnv, startDayIso: string, now: number, shouldIncludeSummary: boolean): Promise<UpstreamDailyRead> {
   const d1 = tokenStatsD1(env);
   if (!d1) return { daily: null, summaryRows: null };
   const map = new Map<string, UpstreamDailyWindowRow>();

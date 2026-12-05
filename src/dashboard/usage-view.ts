@@ -409,10 +409,7 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
   const dow = (new Date(isoDayUtc8(gridStartUtc8)).getUTCDay() + 6) % 7;
   const currentWeekStartUtc8 = gridStartUtc8 - dow * DAY_MS;
   const startIso = isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
-  const [dashboardStats, modelStats] = await Promise.all([
-    loadUpstreamDashboardStats(env, startIso, now),
-    loadDashboardModelStats(env, now),
-  ]);
+  const [dashboardStats, modelStats] = await Promise.all([loadUpstreamDashboardStats(env, startIso, now), loadDashboardModelStats(env, now)]);
   const { summary, daily } = dashboardStats;
   let recentEvidence = modelStats.recentEvidence;
   let historicalEvidence = modelStats.historicalEvidence;
