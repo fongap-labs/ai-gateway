@@ -464,11 +464,6 @@ export function modelsListResponse(request: Request, env: Record<string, unknown
   });
 }
 
-export function sanitizedInternalError(request: Request, env: Record<string, unknown>, isAnthropic: boolean, requestId: string): Response {
-  const message = 'Internal gateway error.';
-  return isAnthropic ? anthropicErrorResponseSafe(request, env, message, requestId) : jsonError(request, env, 500, message, undefined, requestId);
-}
-
 export function sanitizedInternalErrorForRoute(request: Request, env: Record<string, unknown>, route: string, requestId: string): Response {
   const message = 'Internal gateway error.';
   if (route === 'anthropic_messages' || route === 'anthropic_count_tokens') {
