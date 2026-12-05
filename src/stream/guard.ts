@@ -1,6 +1,6 @@
 const guardedStreamState = new WeakMap<object, { failureReason: string | null }>();
 
-import { createDeadlineReader, createSseScanner, GUARD_ERROR, type GuardErrorCode, guardError, type SseEventHandler } from '../../packages/transport/sse.ts';
+import { createSseScanner, GUARD_ERROR, type GuardErrorCode, guardError, type SseEventHandler } from '../../packages/transport/sse.ts';
 
 export type { GuardErrorCode, SseEventHandler, SseEventState } from '../../packages/transport/sse.ts';
 export { createDeadlineReader, createSseScanner, FIRST_EVENT_MAX_SSE_LINE, GUARD_ERROR, readWithDeadline } from '../../packages/transport/sse.ts';

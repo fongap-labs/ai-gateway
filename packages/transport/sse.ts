@@ -149,10 +149,7 @@ export function createDeadlineReader(
   return {
     async read() {
       if (hasExpired) return onDeadline(deadlineReason);
-      const result = await Promise.race([
-        reader.read().then((value) => ({ isTimedOut: false as const, value })),
-        timeoutP,
-      ]);
+      const result = await Promise.race([reader.read().then((value) => ({ isTimedOut: false as const, value })), timeoutP]);
       if (result.isTimedOut) return onDeadline(deadlineReason);
       return result.value;
     },
