@@ -49,20 +49,31 @@ try {
     upstreamAttempts++;
     throw new Error('preflight must never call a Provider');
   };
+  let shouldCheckRawBodyReuse = true;
   for (const from of Object.keys(bodyByProtocol)) {
     for (const to of Object.keys(bodyByProtocol)) {
       if (from === to) continue;
       const requestBody = bodyByProtocol[from];
+      const rawBodyText = shouldCheckRawBodyReuse ? `${JSON.stringify(requestBody)}\n` : undefined;
+      const body = shouldCheckRawBodyReuse
+        ? new Proxy(requestBody, {
+            ownKeys() {
+              throw new Error('raw request body must not be serialized again');
+            },
+          })
+        : requestBody;
+      shouldCheckRawBodyReuse = false;
       const result = await checkInferenceConversion(env, {
         request: client,
         requestId,
         from,
         to,
-        body: requestBody,
+        body,
+        rawBodyText,
         isNonstreamPreferred: false,
         deadlineMs: Date.now() + 15_000,
       });
-      assert.equal(result.body, requestBody, 'preflight never copies translated content back to Gateway');
+      assert.equal(result.body, body, 'preflight never copies translated content back to Gateway');
       assert.ok(Array.isArray(result.diagnostics));
       assert.ok(['exact', 'portable', 'degraded'].includes(result.fidelity));
     }

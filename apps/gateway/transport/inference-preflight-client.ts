@@ -4,6 +4,7 @@ import {
   type ConversionPreflightApproval,
   INFERENCE_PREFLIGHT_PATH,
   isConversionPreflightResult,
+  MAX_CONVERSION_PREFLIGHT_BYTES,
   PROTOCOL_PREFLIGHT_PATH,
 } from '../../../packages/contracts/conversion-preflight.ts';
 import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
@@ -23,6 +24,7 @@ export async function checkInferenceConversion(
     from: IrProtocol;
     to: IrProtocol;
     body: Record<string, unknown>;
+    rawBodyText?: string;
     isNonstreamPreferred: boolean;
     deadlineMs: number;
   },
@@ -48,17 +50,27 @@ export async function checkInferenceConversion(
   if (invocation.request.signal.aborted) onAbort();
   else invocation.request.signal.addEventListener('abort', onAbort, { once: true });
   try {
+    const rawBodyText = invocation.rawBodyText;
+    const bodyPrefix = `{"from":${JSON.stringify(invocation.from)},"to":${JSON.stringify(invocation.to)},"body":`;
+    const bodySuffix = `,"isNonstreamPreferred":${invocation.isNonstreamPreferred}}`;
+    const canReuseRawBody =
+      typeof rawBodyText === 'string' &&
+      rawBodyText.length > 0 &&
+      rawBodyText.length * 3 + bodyPrefix.length + bodySuffix.length <= MAX_CONVERSION_PREFLIGHT_BYTES;
+    const body = canReuseRawBody
+      ? `${bodyPrefix}${rawBodyText}${bodySuffix}`
+      : JSON.stringify({
+          from: invocation.from,
+          to: invocation.to,
+          body: invocation.body,
+          isNonstreamPreferred: invocation.isNonstreamPreferred,
+        });
     const request = new Request(
       `https://${useProtocol ? 'protocol' : 'inference'}.internal${useProtocol ? PROTOCOL_PREFLIGHT_PATH : INFERENCE_PREFLIGHT_PATH}`,
       {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          from: invocation.from,
-          to: invocation.to,
-          body: invocation.body,
-          isNonstreamPreferred: invocation.isNonstreamPreferred,
-        }),
+        body,
         signal: controller.signal,
       },
     );
