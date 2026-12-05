@@ -236,28 +236,3 @@ export function normalizeEffort(value: unknown): IrEffort | null | undefined {
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
-
-export function asString(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
-
-export function isIrToolCall(part: IrPart): part is IrToolCallPart {
-  return part.type === 'tool_call';
-}
-
-export function isIrToolResult(part: IrPart): part is IrToolResultPart {
-  return part.type === 'tool_result';
-}
-
-export function isIrThinking(part: IrPart): part is IrThinkingPart {
-  return part.type === 'thinking';
-}
-
-export function replyHasMeaningfulOutput(reply: IrReply): boolean {
-  return reply.parts.some((p) => {
-    if (p.type === 'text' && p.text.trim()) return true;
-    if (p.type === 'thinking' && p.text.trim()) return true;
-    if (p.type === 'tool_call') return true;
-    return false;
-  });
-}
