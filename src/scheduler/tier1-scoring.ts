@@ -4,15 +4,15 @@ import type { RuntimeNode } from '../types/node.ts';
 
 type Tier1ModelPerf = ReturnType<typeof getTier1ModelPerf>;
 
-export const TIER1_EXPLORATION_FACTOR = 0.9;
-export const TIER1_HALF_OPEN_SCORE_PENALTY = 1.4;
-export const TIER1_NEUTRAL_TTFT_MS = 800;
+const TIER1_EXPLORATION_FACTOR = 0.9;
+const TIER1_HALF_OPEN_SCORE_PENALTY = 1.4;
+const TIER1_NEUTRAL_TTFT_MS = 800;
 
 export const TIER1_SCORE_BASE = 1000;
-export const TIER1_TTFT_WEIGHT = 0.25;
+const TIER1_TTFT_WEIGHT = 0.25;
 export const TIER1_TTFT_CONFIDENCE_SAMPLES = 2;
-export const TIER1_TTFT_FACTOR_MIN = 0.85;
-export const TIER1_TTFT_FACTOR_MAX = 1.5;
+const TIER1_TTFT_FACTOR_MIN = 0.85;
+const TIER1_TTFT_FACTOR_MAX = 1.5;
 
 function median(values: number[]): number {
   if (values.length === 0) return TIER1_NEUTRAL_TTFT_MS;
