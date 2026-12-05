@@ -505,7 +505,7 @@ function imageUrlOf(part: IrImagePart): string {
   return part.data ? `data:${part.mediaType || 'application/octet-stream'};base64,${part.data}` : '';
 }
 
-export function responsesStopToIr(status: unknown, hasToolCalls: boolean): IrStop {
+function responsesStopToIr(status: unknown, hasToolCalls: boolean): IrStop {
   if (status === 'incomplete') return 'length';
   if (status === 'failed') return 'filter';
   if (hasToolCalls) return 'tool';
