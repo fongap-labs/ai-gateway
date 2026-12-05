@@ -1,7 +1,7 @@
 import { mergeReportedUsage } from '../observability/token-usage.ts';
 import { UPSTREAM_PROCESSING_ERROR, type UpstreamProcessingErrorCode, upstreamProcessingError } from '../types/upstream-processing.ts';
 import { markSyntheticClientStreamHeaders } from './client-lifecycle.ts';
-import { createSseScanner, readWithDeadline } from './guard.ts';
+import { createDeadlineReader, createSseScanner } from './guard.ts';
 
 const MAX_COLLECTED_BYTES = 2 * 1024 * 1024;
 const syntheticStreamEncoder = new TextEncoder();
@@ -14,6 +14,7 @@ export async function collectAnthropicMessageObject(
   if (!upstream.body) throw upstreamProcessingError(UPSTREAM_PROCESSING_ERROR.EMPTY, 'Upstream response has no body.');
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
+  const deadlineReader = createDeadlineReader(reader, deadlineMs, (message) => fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message));
   let receivedBytes = 0;
   let hasStopMessageStop = false;
   let messageBase: { id: unknown; model: unknown } | null | undefined;
@@ -92,7 +93,7 @@ export async function collectAnthropicMessageObject(
         await reader.cancel().catch(() => {});
         throw new DOMException('Client aborted during stream assembly.', 'AbortError');
       }
-      const { done, value } = await readWithDeadline(reader, deadlineMs, (message) => fail(UPSTREAM_PROCESSING_ERROR.DEADLINE, message));
+      const { done, value } = await deadlineReader.read();
       if (done) break;
       receivedBytes += value.byteLength;
       scanner.push(decoder.decode(value, { stream: true }));
@@ -108,6 +109,8 @@ export async function collectAnthropicMessageObject(
   } catch (e) {
     await reader.cancel().catch(() => {});
     throw e;
+  } finally {
+    deadlineReader.dispose();
   }
 
   if (!hasStopMessageStop) {
@@ -235,3 +238,4 @@ export function synthesizeAnthropicFromMessage(message: Record<string, unknown> 
     }),
   });
 }
+

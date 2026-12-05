@@ -115,19 +115,50 @@ export async function readWithDeadline(
   deadlineMs: number | null | undefined,
   onDeadline: (message: string) => Promise<never>,
 ): Promise<ReadableStreamReadResult<Uint8Array>> {
-  const message = 'Attempt deadline reached while assembling the response body.';
-  if (!deadlineMs || deadlineMs <= 0) return reader.read();
-  const remaining = deadlineMs - Date.now();
-  if (remaining <= 0) return onDeadline(message);
-  let timerId: ReturnType<typeof setTimeout> | undefined;
-  const timeoutP = new Promise<'timeout'>((resolve) => {
-    timerId = setTimeout(() => resolve('timeout'), remaining);
-  });
+  const deadlineReader = createDeadlineReader(reader, deadlineMs, onDeadline);
   try {
-    const result = await Promise.race([reader.read().then((v) => ({ chunk: v })), timeoutP.then(() => 'timeout' as const)]);
-    if (result === 'timeout') return onDeadline(message);
-    return result.chunk;
+    return await deadlineReader.read();
   } finally {
-    clearTimeout(timerId);
+    deadlineReader.dispose();
   }
 }
+
+export function createDeadlineReader(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  deadlineMs: number | null | undefined,
+  onDeadline: (message: string) => Promise<never>,
+): { read(): Promise<ReadableStreamReadResult<Uint8Array>>; dispose(): void } {
+  if (!deadlineMs || deadlineMs <= 0) return { read: () => reader.read(), dispose: () => {} };
+
+  const message = 'Attempt deadline reached while assembling the response body.';
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  let hasExpired = false;
+  const remainingMs = deadlineMs - Date.now();
+  const timeoutP = new Promise<{ isTimedOut: true }>((resolve) => {
+    if (remainingMs <= 0) {
+      hasExpired = true;
+      resolve({ isTimedOut: true });
+      return;
+    }
+    timerId = setTimeout(() => {
+      hasExpired = true;
+      resolve({ isTimedOut: true });
+    }, remainingMs);
+  });
+
+  return {
+    async read() {
+      if (hasExpired) return onDeadline(message);
+      const result = await Promise.race([
+        reader.read().then((value) => ({ isTimedOut: false as const, value })),
+        timeoutP,
+      ]);
+      if (result.isTimedOut) return onDeadline(message);
+      return result.value;
+    },
+    dispose() {
+      if (timerId !== undefined) clearTimeout(timerId);
+    },
+  };
+}
+

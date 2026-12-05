@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { markSyntheticClientStreamHeaders as ownedMarker } from '../packages/transport/client-lifecycle.ts';
 import { convertSseStream as ownedRelay } from '../packages/transport/convert-sse.ts';
 import {
+  createDeadlineReader as ownedDeadlineReader,
   readWithDeadline as ownedDeadline,
   FIRST_EVENT_MAX_SSE_LINE as ownedLimit,
   createSseScanner as ownedScanner,
@@ -10,6 +11,7 @@ import {
 import { convertSseStream as legacyRelay } from '../src/conversion/sse.ts';
 import { markSyntheticClientStreamHeaders as legacyMarker } from '../src/stream/client-lifecycle.ts';
 import {
+  createDeadlineReader as legacyDeadlineReader,
   readWithDeadline as legacyDeadline,
   FIRST_EVENT_MAX_SSE_LINE as legacyLimit,
   createSseScanner as legacyScanner,
@@ -18,9 +20,33 @@ import {
 assert.strictEqual(ownedRelay, legacyRelay);
 assert.strictEqual(ownedMarker, legacyMarker);
 assert.strictEqual(ownedScanner, legacyScanner);
+assert.strictEqual(ownedDeadlineReader, legacyDeadlineReader);
 assert.strictEqual(ownedDeadline, legacyDeadline);
 assert.equal(ownedLimit, legacyLimit);
 assert.equal(ownedMarker()['x-gateway-internal-synthetic-stream'], '1');
+
+const timeoutSource = new ReadableStream({
+  start(controller) {
+    for (let index = 0; index < 32; index++) controller.enqueue(new Uint8Array([index]));
+    controller.close();
+  },
+});
+const originalSetTimeout = globalThis.setTimeout;
+let deadlineTimerCount = 0;
+globalThis.setTimeout = (...args) => {
+  deadlineTimerCount++;
+  return originalSetTimeout(...args);
+};
+const deadlineReader = ownedDeadlineReader(timeoutSource.getReader(), Date.now() + 60_000, async () => {
+  throw new Error('unexpected deadline');
+});
+try {
+  for (let index = 0; index < 33; index++) assert.equal((await deadlineReader.read()).done, index === 32);
+  assert.equal(deadlineTimerCount, 1, 'a shared response deadline uses one timer across all stream reads');
+} finally {
+  deadlineReader.dispose();
+  globalThis.setTimeout = originalSetTimeout;
+}
 
 const events = [];
 const scanner = ownedScanner((data) => events.push(data));
@@ -219,3 +245,4 @@ assert.equal(
   'x',
 );
 console.log('Shared SSE parser, relay, deadline, synthetic marker and legacy function identity passed.');
+
