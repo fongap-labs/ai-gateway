@@ -442,7 +442,7 @@ assert.ok(gatewayAttemptSelector.includes("from './generation-dispatch.ts'"));
 
 for (const [name, exported] of [
   ['tier1-affinity', ['resolveTier1SessionId', 'readTier1Affinity', 'writeTier1Affinity', '__resetTier1AffinityForTests']],
-  ['tier1-scheduler', ['pickTier1Candidate', 'tier1ModelAvailability', 'tier1DeadlineTooSmall']],
+  ['tier1-scheduler', ['pickTier1Candidate', 'tier1ModelAvailability']],
 ]) {
   const old = readFileSync(join(root, `src/scheduler/${name}.ts`), 'utf8');
   const actual = readFileSync(join(root, `apps/gateway/scheduling/${name}.ts`), 'utf8');
