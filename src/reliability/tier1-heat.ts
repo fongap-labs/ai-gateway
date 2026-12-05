@@ -95,7 +95,7 @@ export function tier1ConcurrencyPressure(node: RuntimeNode): number {
   return concurrencyPressure(tier1AccountInFlight(node.id));
 }
 
-export function tier1HeatPressure(node: RuntimeNode): number {
+function tier1HeatPressure(node: RuntimeNode): number {
   return tier1ConcurrencyPressure(node);
 }
 
