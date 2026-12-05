@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 收紧部署配置、节点分片和运行时密钥脚本中仅模块内部调用的 helper 导出。
+
 - 维护: 统一 Operations 维护 Cron 配置，并删除无调用方的 Provider Discovery 目录导出。
 
 - 维护: 删除已无调用方的 Tier 1 TTFT 辅助函数，保留当前评分与基线实现。
