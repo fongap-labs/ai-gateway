@@ -28,14 +28,13 @@ import {
   TIER1_TIMEOUT_BASE_MS,
   TIER1_TIMEOUT_MAX_MS,
   type Tier1AccountRuntime,
-  type Tier1FailureState,
   type Tier1ModelRuntime,
   type Tier1Outcome,
   type Tier1ReleaseToken,
   type Tier1SharedCooldown,
 } from './tier1-definitions.ts';
 import { normalizeQuotaWindow } from './tier1-quota.ts';
-import { tier1Accounts as accounts, getTier1Account, getTier1Model, getTier1ModelPerf, resetTier1StoreForTests } from './tier1-store.ts';
+import { tier1Accounts as accounts, getTier1Account, getTier1Model, resetTier1StoreForTests } from './tier1-store.ts';
 
 export { classifyTier1Failure } from './tier1-decision.ts';
 export type {
