@@ -72,7 +72,7 @@ export function publicModelStatus(
   return filterDashboardModelStatus(status, env?.AIG_DASHBOARD_MODELS);
 }
 
-export function modelStatusRows(status: { models?: PublicModelStatusEntry[] } | null | undefined): PublicModelStatusEntry[] {
+function modelStatusRows(status: { models?: PublicModelStatusEntry[] } | null | undefined): PublicModelStatusEntry[] {
   if (!status || !Array.isArray(status.models)) return [];
   return status.models;
 }

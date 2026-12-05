@@ -72,10 +72,6 @@ export function loadAccessKeysConfig(env: GatewayEnv): { keys: AccessKeyEntry[];
   return analyzeAccessKeys(env).config;
 }
 
-export function getAccessKeysDiagnostics(env: GatewayEnv): string[] {
-  return analyzeAccessKeys(env).diagnostics;
-}
-
 function analyzeAccessKeys(env: GatewayEnv): AccessKeysAnalysis {
   if (cachedEnv === env && cachedConfig) return cachedConfig;
   cachedEnv = env;

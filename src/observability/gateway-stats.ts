@@ -45,10 +45,6 @@ export function recordStreamInterrupted(reason: string | null): void {
   else if (reason === 'reader_error') streamStats.readerError++;
 }
 
-export function __resetStreamStatsForTests(): void {
-  for (const key of Object.keys(streamStats) as Array<keyof typeof streamStats>) streamStats[key] = 0;
-}
-
 const COUNTED_ROUTES = new Set([
   'POST /v1/chat/completions',
   'POST /chat/completions',
