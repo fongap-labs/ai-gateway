@@ -238,4 +238,3 @@ export function synthesizeAnthropicFromMessage(message: Record<string, unknown> 
     }),
   });
 }
-

@@ -245,4 +245,3 @@ assert.equal(
   'x',
 );
 console.log('Shared SSE parser, relay, deadline, synthetic marker and legacy function identity passed.');
-

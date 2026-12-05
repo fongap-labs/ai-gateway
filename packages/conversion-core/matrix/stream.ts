@@ -360,4 +360,3 @@ function* partToEvents(part: IrPart): Generator<IrEvent, void, undefined> {
       return;
   }
 }
-
