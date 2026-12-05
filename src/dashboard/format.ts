@@ -15,14 +15,6 @@ export function fmtInt(n: number): string {
   return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-export function fmtTtft(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '--';
-  if (ms < 1000) return `${ms}ms`;
-  const sec = ms / 1000;
-  if (Number.isInteger(sec)) return `${sec}s`;
-  return `${sec.toFixed(1)}s`;
-}
-
 export function fmtTooltipDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
