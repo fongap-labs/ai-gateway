@@ -62,12 +62,13 @@ function evictInactiveDomain(): void {
   if (oldestKey !== null) domains.delete(oldestKey);
 }
 
-function getDomain(key: string, now: number): DomainState {
+function getDomain(key: string, now: number): DomainState | null {
   let state = domains.get(key);
   if (state) return state;
   evictInactiveDomain();
+  if (domains.size >= CONCURRENCY_DOMAIN_LIMIT) return null;
   state = emptyDomain(now);
-  if (domains.size < CONCURRENCY_DOMAIN_LIMIT) domains.set(key, state);
+  domains.set(key, state);
   return state;
 }
 
@@ -79,6 +80,7 @@ function effectiveLimit(state: DomainState, hardLimit?: number | null): number {
 export function tryAcquireConcurrencySlot(scope: ConcurrencyScope, id: string, now: number = Date.now(), hardLimit?: number | null): boolean {
   const key = concurrencyDomainKey(scope, id);
   const state = getDomain(key, now);
+  if (!state) return false;
   if (state.active >= effectiveLimit(state, hardLimit)) {
     state.deniedTotal++;
     state.lastObservedAt = now;
@@ -103,6 +105,7 @@ function decreaseLimit(state: DomainState, now: number, observedActive: number):
 
 export function recordConcurrencyCongestion(scope: ConcurrencyScope, id: string, now: number = Date.now()): void {
   const state = getDomain(concurrencyDomainKey(scope, id), now);
+  if (!state) return;
   decreaseLimit(state, now, Math.max(1, state.active + 1));
 }
 
@@ -184,6 +187,7 @@ export function snapshotConcurrencyDomain(
 
 export function recordConcurrencyDenial(scope: ConcurrencyScope, id: string, now: number = Date.now()): void {
   const state = getDomain(concurrencyDomainKey(scope, id), now);
+  if (!state) return;
   state.deniedTotal++;
   state.lastObservedAt = now;
 }

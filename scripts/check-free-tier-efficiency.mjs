@@ -740,5 +740,25 @@ assert.equal(
 assert.equal(snapshotConcurrencyDomain('provider', 'provider-a')?.active, 0);
 
 __resetAdaptiveConcurrencyForTests();
+const trackedConcurrencyDomains = 1024;
+for (let index = 0; index < trackedConcurrencyDomains; index++) {
+  assert.equal(tryAcquireConcurrencySlot('node', `active-${index}`, concurrencyTestNow), true);
+}
+assert.equal(
+  tryAcquireConcurrencySlot('node', 'untracked-overflow', concurrencyTestNow),
+  false,
+  'full state capacity must deny a lease that cannot be tracked',
+);
+assert.equal(
+  releaseConcurrencySlot('node', 'untracked-overflow', 'neutral', concurrencyTestNow + 1),
+  false,
+  'a denied untracked lease must not be releasable',
+);
+for (let index = 0; index < trackedConcurrencyDomains; index++) {
+  assert.equal(releaseConcurrencySlot('node', `active-${index}`, 'neutral', concurrencyTestNow + 1), true);
+}
+assert.equal(tryAcquireConcurrencySlot('node', 'after-release', concurrencyTestNow + 2), true, 'inactive domains remain evictable');
+assert.equal(releaseConcurrencySlot('node', 'after-release', 'neutral', concurrencyTestNow + 3), true);
+__resetAdaptiveConcurrencyForTests();
 
 console.log('Free Tier 1 capacity, adaptive concurrency, 429 recovery, TTFT-confidence and auth-expiry contracts passed offline.');
