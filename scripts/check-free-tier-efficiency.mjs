@@ -154,8 +154,8 @@ assert.equal(daily.rateLimitWindow, 'quota');
 __resetTier1StateForTests();
 const model = 'Free-Model';
 const nodes = [
-  { id: 'baseline', provider: 'test-provider', models: { [model]: 'upstream' } },
-  { id: 'warming', provider: 'test-provider', models: { [model]: 'upstream' } },
+  { id: 'baseline', tier: 'tier-1', provider: 'test-provider', models: { [model]: 'upstream' } },
+  { id: 'warming', tier: 'tier-1', provider: 'test-provider', models: { [model]: 'upstream' } },
 ];
 for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) {
   assert.equal(recordTier1Ttft('baseline', model, 900), true);
@@ -168,6 +168,7 @@ assert.equal(tier1QuotaState('baseline', now), 'near_limit');
 assert.equal(calculateTier1Score(nodes[0], model, nodes), healthyFreeScore);
 assert.equal(recordTier1QuotaReport('baseline', { remainingRequests: 1, limitRequests: 100, resetAtMs: now + 60_000 }, now), true);
 assert.equal(tier1QuotaState('baseline', now), 'near_limit');
+assert.equal(estimatedCapacityFactor(tier1CapacityPrediction(nodes[0], now)), 1, 'near-limit quota does not demote a still-usable free key');
 assert.equal(calculateTier1Score(nodes[0], model, nodes), healthyFreeScore);
 
 __resetTier1StateForTests();
@@ -198,9 +199,9 @@ assert.equal(
   recordTier1QuotaReport(
     sharedQuotaNodes[0].id,
     {
-      remainingRequests: 8,
+      remainingRequests: 18,
       limitRequests: 100,
-      remainingTokens: 800,
+      remainingTokens: 1_800,
       limitTokens: 10_000,
       resetAtMs: now + 60_000,
     },
@@ -212,9 +213,9 @@ assert.equal(
   recordTier1QuotaReport(
     sharedQuotaNodes[1].id,
     {
-      remainingRequests: 5,
+      remainingRequests: 15,
       limitRequests: 100,
-      remainingTokens: 500,
+      remainingTokens: 1_500,
       limitTokens: 10_000,
       resetAtMs: now + 60_000,
     },
@@ -226,10 +227,10 @@ const sharedPredictions = tier1CapacityPredictions(sharedQuotaNodes, now);
 assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id), sharedPredictions.get(sharedQuotaNodes[1].id));
 assert.equal(
   sharedPredictions.get(sharedQuotaNodes[0].id)?.remainingRequests,
-  5,
+  15,
   'shared quota is conservatively counted once, not summed across credentials',
 );
-assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.remainingTokens, 500);
+assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.remainingTokens, 1_500);
 assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.requestRateLimit, 100);
 assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.tokenRateLimit, 10_000);
 const unconstrainedNode = { ...sharedQuotaNodes[0], id: 'capacity-healthy', keyGroup: undefined };

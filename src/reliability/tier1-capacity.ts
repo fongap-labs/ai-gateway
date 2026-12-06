@@ -23,6 +23,7 @@ type CapacityDomainState = {
 
 export type Tier1CapacityPrediction = {
   quotaDomainId: string;
+  isNearLimit: boolean;
   remainingRequests: number | null;
   remainingTokens: number | null;
   requestRateLimit: number | null;
@@ -117,11 +118,13 @@ function predictDomainCapacity(
   let resetAtMs = 0;
   let inFlightRequests = 0;
   let reservedRequests = 0;
+  let isNearLimit = false;
   let lastQuotaObservedAt = 0;
   const knownCapacityFractions: number[] = [];
 
   for (const account of memberAccounts.values()) {
     normalizeQuotaWindow(account, now);
+    if (account.quotaState === 'near_limit') isNearLimit = true;
     inFlightRequests += account.inFlight;
     reservedRequests += account.quotaReservedInFlight;
     if (account.quotaRemainingRequests !== null) {
@@ -154,6 +157,7 @@ function predictDomainCapacity(
 
   return {
     quotaDomainId: domainId,
+    isNearLimit,
     remainingRequests,
     remainingTokens,
     requestRateLimit,
@@ -198,7 +202,7 @@ export function tier1CapacityPrediction(node: RuntimeNode, now: number = Date.no
 
 export function estimatedCapacityFactor(prediction: Tier1CapacityPrediction | null | undefined): number {
   const capacityFraction = prediction?.estimatedAvailableCapacityFraction;
-  if (!prediction || capacityFraction === null || capacityFraction === undefined || prediction.confidence === 0) return 1;
+  if (!prediction || prediction.isNearLimit || capacityFraction === null || capacityFraction === undefined || prediction.confidence === 0) return 1;
   return Math.min(CAPACITY_FACTOR_MAX, 1 + (1 - capacityFraction) * CAPACITY_PRESSURE_WEIGHT * prediction.confidence);
 }
 
