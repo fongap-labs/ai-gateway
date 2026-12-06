@@ -8,6 +8,7 @@ import { corsHeaders, jsonError } from '../protocol/http.ts';
 import { snapshotIsolateRequestActivity } from '../ratelimit/isolate-concurrency.ts';
 import { snapshotNode } from '../reliability/node-state.ts';
 import { snapshotRetryBudget } from '../reliability/retry-budget.ts';
+import { runtimeStateStoreFor } from '../reliability/runtime-state-store.ts';
 import { snapshotSharedTier1Cooldowns } from '../reliability/tier1-shared-cooldowns.ts';
 import { snapshotTier1AccountRuntime } from '../reliability/tier1-state.ts';
 import { snapshotTier1Affinity } from '../scheduler/tier1-affinity.ts';
@@ -177,6 +178,7 @@ export function healthResponse(request: Request, env: Record<string, unknown>, r
   const allowedModels = new Set(filterModelsByKey(filterShape, allLogical));
   const visibleNodeIds = new Set(config.nodes.filter((n) => [...allowedModels].some((model) => servesModel(n, model, allLogical))).map((n) => n.id));
   const endpoints = config.nodes.map((n) => {
+    const runtimeEndpoint = runtimeStateStoreFor(n).endpoint(n.id, now);
     const configuredModels = Object.keys(n.models || {});
     const models = configuredModels.length ? configuredModels : [...allLogical];
     const base = {
@@ -188,13 +190,20 @@ export function healthResponse(request: Request, env: Record<string, unknown>, r
       priority: n.priority,
       models: configuredModels,
     };
-    if (n.tier !== 'tier-1') return { ...base, ...snapshotNode(n.id, now) };
+    if (n.tier !== 'tier-1') {
+      return {
+        ...base,
+        ...snapshotNode(n.id, now),
+        active_requests: runtimeEndpoint.inFlight,
+        cooldown_remaining_ms: runtimeEndpoint.cooldownRemainingMs,
+      };
+    }
     const runtime = snapshotTier1AccountRuntime(n.id, models, now);
     const totals = snapshotNode(n.id, now);
     return {
       ...base,
       status: runtime.state,
-      active_requests: runtime.in_flight,
+      active_requests: runtimeEndpoint.inFlight,
       total_requests: totals.total_requests,
       total_successes: totals.total_successes,
       total_failures: totals.total_failures,
@@ -389,6 +398,7 @@ export function metricsResponse(request: Request, env: Record<string, unknown>, 
   let tier1Disabled = 0;
   let tier1AccountCooling = 0;
   for (const node of config.nodes) {
+    const runtimeEndpoint = runtimeStateStoreFor(node).endpoint(node.id, now);
     const s = snapshotNode(node.id, now);
     const label = `node_id="${sanitizePrometheusLabel(node.id)}",tier="${node.tier}",provider="${sanitizePrometheusLabel(node.provider)}"`;
     if (node.tier === 'tier-1') {
@@ -398,8 +408,8 @@ export function metricsResponse(request: Request, env: Record<string, unknown>, 
       tier1Configured++;
       if (runtime.account_disabled) tier1Disabled++;
       else if (runtime.account_cooldown_remaining_ms > 0) tier1AccountCooling++;
-      counter('gateway_node_active_requests', runtime.in_flight, label);
-      counter('gateway_node_cooldown_remaining_ms', runtime.account_cooldown_remaining_ms, label);
+      counter('gateway_node_active_requests', runtimeEndpoint.inFlight, label);
+      counter('gateway_node_cooldown_remaining_ms', runtimeEndpoint.cooldownRemainingMs, label);
       for (const model of runtime.models) {
         const modelLabel = `${label},model="${sanitizePrometheusLabel(model.model)}"`;
         if (model.ttft_ewma_ms != null) counter('gateway_tier1_model_ttft_ewma_ms', model.ttft_ewma_ms, modelLabel);
@@ -413,8 +423,8 @@ export function metricsResponse(request: Request, env: Record<string, unknown>, 
         ({ closed: 0, 'half-open': 1, open: 2 } as Record<string, number>)[s.circuit_state] ?? 0,
         `node_id="${sanitizePrometheusLabel(node.id)}"`,
       );
-      counter('gateway_node_active_requests', s.active_requests, label);
-      counter('gateway_node_cooldown_remaining_ms', s.cooldown_remaining_ms, label);
+      counter('gateway_node_active_requests', runtimeEndpoint.inFlight, label);
+      counter('gateway_node_cooldown_remaining_ms', runtimeEndpoint.cooldownRemainingMs, label);
       counter('gateway_node_avg_latency_ms', s.avg_latency_ms, label);
     }
     counter('gateway_node_requests_total', s.total_requests, label);

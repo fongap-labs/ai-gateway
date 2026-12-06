@@ -51,6 +51,10 @@ export function getNodeState(nodeId: string): NodeState {
   return s;
 }
 
+export function peekNodeState(nodeId: string): Readonly<NodeState> | null {
+  return nodeState.get(nodeId) ?? null;
+}
+
 export function peekAvailability(nodeId: string, now: number = Date.now()): 'yes' | 'probe' | 'no' {
   const s = getNodeState(nodeId);
   if (s.cooldownUntil > now) return 'no';

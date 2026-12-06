@@ -1,7 +1,9 @@
 import type { RuntimeNode } from '../types/node.ts';
-import type { EndpointState, QuotaRuntimeState, RuntimeStateStore } from '../types/runtime-state.ts';
-import { getCooldownRemainingMs, getModelCooldownRemainingMs, getModelPerf, getNodeState, peekAvailability } from './node-state.ts';
-import { getTier1Account, getTier1ModelPerf, tier1QuotaState } from './tier1-state.ts';
+import type { NodeState } from '../types/reliability.ts';
+import type { EndpointState, QuotaRuntimeState, RuntimeAvailability, RuntimeStateStore } from '../types/runtime-state.ts';
+import { peekNodeState } from './node-state.ts';
+import { tier1QuotaState } from './tier1-quota.ts';
+import { getTier1ModelPerf, tier1Accounts } from './tier1-store.ts';
 
 function remainingMs(until: number, now: number): number {
   return until > now ? until - now : 0;
@@ -22,7 +24,8 @@ const TIER1_QUOTA_STATE = Object.freeze({
 } as const);
 
 const tier1QuotaOf = (accountId: string, now: number): QuotaRuntimeState => {
-  const account = getTier1Account(accountId);
+  const account = tier1Accounts.get(accountId);
+  if (!account) return UNKNOWN_QUOTA;
   if (account.quotaResetAt > 0 && account.quotaResetAt <= now) {
     return UNKNOWN_QUOTA;
   }
@@ -40,13 +43,13 @@ const tier1QuotaOf = (accountId: string, now: number): QuotaRuntimeState => {
 };
 
 const tier1Endpoint = (accountId: string, now: number): EndpointState => {
-  const account = getTier1Account(accountId);
-  const cooldownRemainingMs = remainingMs(account.accountCooldownUntil, now);
+  const account = tier1Accounts.get(accountId);
+  const cooldownRemainingMs = remainingMs(account?.accountCooldownUntil ?? 0, now);
   return {
-    availability: account.accountDisabled ? 'unavailable' : cooldownRemainingMs > 0 ? 'cooling' : 'available',
-    inFlight: account.inFlight,
+    availability: account?.accountDisabled ? 'unavailable' : cooldownRemainingMs > 0 ? 'cooling' : 'available',
+    inFlight: account?.inFlight ?? 0,
     cooldownRemainingMs,
-    cooldownReason: cooldownRemainingMs > 0 ? account.accountCooldownReason : null,
+    cooldownReason: cooldownRemainingMs > 0 ? (account?.accountCooldownReason ?? null) : null,
     circuit: null,
     health: null,
     ttftEwmaMs: null,
@@ -58,12 +61,12 @@ const tier1Endpoint = (accountId: string, now: number): EndpointState => {
 export const tier1RuntimeStateStore: RuntimeStateStore = {
   endpoint: (accountId, now = Date.now()) => tier1Endpoint(accountId, now),
   account: (accountId, now = Date.now()) => {
-    const account = getTier1Account(accountId);
+    const account = tier1Accounts.get(accountId);
     return {
-      disabled: account.accountDisabled,
-      cooldownRemainingMs: remainingMs(account.accountCooldownUntil, now),
+      disabled: account?.accountDisabled ?? false,
+      cooldownRemainingMs: remainingMs(account?.accountCooldownUntil ?? 0, now),
       quota: tier1QuotaOf(accountId, now),
-      inFlight: account.inFlight,
+      inFlight: account?.inFlight ?? 0,
     };
   },
   model: (accountId, modelId, now = Date.now()) => {
@@ -86,30 +89,42 @@ const NODE_AVAILABILITY = Object.freeze({
   no: 'unavailable',
 } as const);
 
+function nodeAvailability(state: Readonly<NodeState> | null, now: number): RuntimeAvailability {
+  if (!state) return 'available';
+  if (state.cooldownUntil > now) return NODE_AVAILABILITY.no;
+  if (state.circuitState === 'closed') return NODE_AVAILABILITY.yes;
+  if (state.circuitState === 'open') return NODE_AVAILABILITY.probe;
+  return state.probeInFlight ? NODE_AVAILABILITY.no : NODE_AVAILABILITY.probe;
+}
+
 export const nodeRuntimeStateStore: RuntimeStateStore = {
   endpoint: (nodeId, now = Date.now()) => {
-    const s = getNodeState(nodeId);
+    const s = peekNodeState(nodeId);
     return {
-      availability: NODE_AVAILABILITY[peekAvailability(nodeId, now)],
-      inFlight: s.activeRequests,
-      cooldownRemainingMs: getCooldownRemainingMs(nodeId, now),
-      cooldownReason: s.cooldownUntil > now ? s.cooldownReason : null,
-      circuit: s.circuitState === 'half-open' ? 'half_open' : s.circuitState,
-      health: s.healthScore,
-      ttftEwmaMs: s.avgTtftMs > 0 ? s.avgTtftMs : null,
-      latencyEwmaMs: s.avgLatencyMs > 0 ? s.avgLatencyMs : null,
-      lastUsedAt: s.lastUsedAt,
+      availability: nodeAvailability(s, now),
+      inFlight: s?.activeRequests ?? 0,
+      cooldownRemainingMs: remainingMs(s?.cooldownUntil ?? 0, now),
+      cooldownReason: s && s.cooldownUntil > now ? s.cooldownReason : null,
+      circuit: s ? (s.circuitState === 'half-open' ? 'half_open' : s.circuitState) : null,
+      health: s?.healthScore ?? null,
+      ttftEwmaMs: s && s.avgTtftMs > 0 ? s.avgTtftMs : null,
+      latencyEwmaMs: s && s.avgLatencyMs > 0 ? s.avgLatencyMs : null,
+      lastUsedAt: s?.lastUsedAt ?? 0,
     };
   },
-  account: (nodeId, now = Date.now()) => ({
-    disabled: false,
-    cooldownRemainingMs: getCooldownRemainingMs(nodeId, now),
-    quota: UNKNOWN_QUOTA,
-    inFlight: getNodeState(nodeId).activeRequests,
-  }),
+  account: (nodeId, now = Date.now()) => {
+    const s = peekNodeState(nodeId);
+    return {
+      disabled: false,
+      cooldownRemainingMs: remainingMs(s?.cooldownUntil ?? 0, now),
+      quota: UNKNOWN_QUOTA,
+      inFlight: s?.activeRequests ?? 0,
+    };
+  },
   model: (nodeId, modelId, now = Date.now()) => {
-    const perf = getModelPerf(nodeId, modelId);
-    const cooling = getModelCooldownRemainingMs(nodeId, modelId, now);
+    const state = peekNodeState(nodeId);
+    const perf = state?.modelPerf.get(modelId) ?? null;
+    const cooling = remainingMs(state?.modelCooldowns.get(modelId) ?? 0, now);
     if (!perf && cooling === 0) return null;
     return {
       supported: cooling === 0,
