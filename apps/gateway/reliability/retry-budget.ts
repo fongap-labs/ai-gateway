@@ -5,6 +5,8 @@ import type { RuntimeNode } from '../../../src/types/node.ts';
 export const RETRY_BUDGET_RATIO = 0.2;
 export const RETRY_INDEPENDENT_KEY_RATIO = 0.4;
 export const RETRY_BUDGET_MIN = 3;
+export const RETRY_DOMAIN_EXPANSION_PER_KEY = 1;
+export const RETRY_DOMAIN_EXPANSION_MAX = 8;
 
 export function isIndependentKeyRecovery(previousNode: RuntimeNode | undefined, candidate: RuntimeNode): boolean {
   return previousNode !== undefined && credentialSlotId(previousNode) !== credentialSlotId(candidate);
@@ -154,11 +156,19 @@ export class RetrySlot {
   }
 
   tryAcquire(independentKey: boolean = false): boolean {
+    return this.tryAcquireWithDomains(independentKey, 0);
+  }
+
+  tryAcquireWithDomains(independentKey: boolean, independentDomainCount: number): boolean {
     if (this.isEnded) return false;
     if (this.isHeld) return true;
-    const ratio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
-    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * ratio));
-    if (retryingRequests >= maxRetrying) {
+    const baseRatio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
+    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));
+    const validDomainCount = Number.isFinite(independentDomainCount)
+      ? Math.max(0, Math.min(RETRY_DOMAIN_EXPANSION_MAX, Math.trunc(independentDomainCount)))
+      : 0;
+    const domainExpansion = independentKey ? Math.min(validDomainCount * RETRY_DOMAIN_EXPANSION_PER_KEY, activeRequests - maxRetrying) : 0;
+    if (retryingRequests >= maxRetrying + Math.max(0, domainExpansion)) {
       deniedTotal++;
       return false;
     }

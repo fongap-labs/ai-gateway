@@ -143,15 +143,36 @@ for (const slot of active) slot.end();
 assert.equal(active[4].tryAcquire(true), false, 'a completed request cannot reacquire');
 assert.deepEqual(snapshotRetryBudget(), { active: 0, retrying: 0, denied: 2 });
 
+__resetRetryBudgetForTests();
+const domainBudgetSlots = Array.from({ length: 10 }, () => new RetrySlot());
+for (let index = 0; index < 7; index++) {
+  assert.equal(domainBudgetSlots[index].tryAcquireWithDomains(true, 3), true, 'independent domains expand the guarded retry lane');
+}
+assert.equal(domainBudgetSlots[7].tryAcquireWithDomains(true, 3), false, 'domain expansion remains capped by independent candidates');
+assert.equal(domainBudgetSlots[7].tryAcquireWithDomains(true, 0), false, 'unknown candidate capacity adds no retry budget');
+assert.equal(domainBudgetSlots[7].tryAcquireWithDomains(true, Number.NaN), false, 'invalid domain counts do not expand the retry budget');
+assert.equal(
+  domainBudgetSlots[7].tryAcquireWithDomains(true, Number.POSITIVE_INFINITY),
+  false,
+  'unbounded domain counts do not expand the retry budget',
+);
+assert.equal(snapshotRetryBudget().retrying, 7);
+for (const slot of domainBudgetSlots) slot.end();
+assert.equal(snapshotRetryBudget().retrying, 0, 'expanded retry slots release with the request lifecycle');
+
 const tierLoop = readFileSync(new URL('../apps/gateway/tier-loop.ts', import.meta.url), 'utf8');
 const requestHandler = readFileSync(new URL('../apps/gateway/request-handler.ts', import.meta.url), 'utf8');
-assert.match(tierLoop, /const retryDecision = mayDispatchNextAttempt\(state, node\)/);
+assert.match(tierLoop, /const retryDecision = mayDispatchNextAttempt\(state, node, reqDescriptor, knownModels, policy\.maxInFlight \?\? null\)/);
 const retryHelper = tierLoop.slice(tierLoop.indexOf('function mayDispatchNextAttempt'), tierLoop.indexOf('export async function runTierLoop'));
+assert.match(retryHelper, /isTier1CandidateEligible\(node, request, now, knownModels, maxInFlight\)/);
+assert.match(retryHelper, /supportsRequest\(node, request, knownModels\)/);
+assert.match(retryHelper, /credentialId === failedCredentialId/);
 assert.doesNotMatch(retryHelper, /state\.retryShed\s*=/, 'budget denial must not stop later independent tiers before they are examined');
 assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a denied tier must yield to the next tier');
 assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
 assert.match(tierLoop, /retryBudgetDenial = null;/, 'a later tier admitted through the independent channel clears an earlier denial');
 assert.match(tierLoop, /preferUntriedCredentialSlots\(/);
+assert.match(retryHelper, /candidateDomains\.add\(credentialId\)/);
 assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts, knownNodeById\)/, 'index only appended retry records');
 assert.doesNotMatch(tierLoop, /state\.attempts\.filter\(/, 'avoid rescanning and reallocating the complete attempt history');
 assert.match(tierLoop, /retryHistory\.credentialWideFailureCredentialIds/, 'hard-exclude only proven credential-wide failures');

@@ -2,6 +2,7 @@ import type { Limits } from '../config/timeouts.ts';
 import type { NormalizedUsageReport } from '../observability/token-usage.ts';
 import type { FailureKind } from '../reliability/classify.ts';
 import type { RetrySlot } from '../reliability/retry-budget.ts';
+import type { Tier1ReleaseToken } from '../reliability/tier1-definitions.ts';
 import type { EdgeCachePlan } from '../request/edge-cache.ts';
 import type { RuntimeNode } from './node.ts';
 import type { PolicyConfig } from './policy.ts';
@@ -126,14 +127,7 @@ export type AttemptContext = {
   policy: PolicyConfig;
   tierNumber: Tier;
   conversionContext: ConversionContext | null;
-  tier1ReleaseToken: {
-    accountId: string;
-    modelId: string | null;
-    released: boolean;
-    settled: boolean;
-    quotaReserved: number;
-    quotaReported: boolean;
-  } | null;
+  tier1ReleaseToken: Tier1ReleaseToken | null;
   tier1EscapedFromAffinity: boolean;
   tier1UpdateAffinity: boolean;
   tier1AffinityAccountId: string | null;

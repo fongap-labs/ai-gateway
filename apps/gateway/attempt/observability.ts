@@ -6,6 +6,7 @@ import { clearAdaptive429State } from '../../../src/reliability/adaptive-429.ts'
 import { classifyStreamInterrupted } from '../../../src/reliability/classify.ts';
 import { applyHealthPenalty, bumpNodeCounters, recordFailure, recordNeutralEnd, recordSuccess } from '../../../src/reliability/node-state.ts';
 import { credentialSlotId } from '../../../src/reliability/shared-credential-group.ts';
+import { recordCapacityObservation } from '../../../src/reliability/tier1-capacity.ts';
 import { recordTier1ProviderModelSuccess } from '../../../src/reliability/tier1-heat.ts';
 import {
   applyTier1Outcome,
@@ -123,7 +124,7 @@ export function recordNodeBudgetStop(c: AttemptContext, node: RuntimeNode, reaso
   if (node.tier === 'tier-1') {
     const settlement = settlementOf(c);
     const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? 0;
-    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
+    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed ?? undefined);
     releaseTier1Slot(node.id, c.tier1ReleaseToken);
   } else {
     recordNeutralEnd(node.id);
@@ -164,9 +165,10 @@ export function recordNodeSuccess(c: AttemptContext, node: RuntimeNode, latencyM
     recordTier1ProviderModelSuccess(node.provider, upstreamModelOf(node, logicalModel), credentialSlotId(node));
     recordTier1UpstreamModelServed(node.id, upstreamModelOf(node, logicalModel));
     const settlement = settlementOf(c);
-    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? 0;
-    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
-    releaseTier1Slot(node.id, c.tier1ReleaseToken);
+    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? null;
+    recordCapacityObservation(node, { outcome: 'success', consumedTokens: consumed, elapsedMs: latencyMs });
+    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed ?? undefined);
+    releaseTier1Slot(node.id, c.tier1ReleaseToken, 'success', latencyMs ?? undefined, Date.now());
     bumpNodeCounters(node.id, { requests: 1, successes: 1 });
     if (c.tier1UpdateAffinity && c.tier1Session) writeTier1Affinity(c.env, c.ctx, c.tier1Session, node.id);
     return;
@@ -231,7 +233,7 @@ export function makeNodeStreamTrack(
           c.reqDescriptor?.model ?? c.state?.requestedModel,
           classifyTier1Failure({ kind: classifyStreamInterrupted().kind, streamReason: d.reason }),
         );
-        releaseTier1Slot(node.id, c.tier1ReleaseToken);
+        releaseTier1Slot(node.id, c.tier1ReleaseToken, 'failure', Date.now() - (c.attemptStartMs ?? Date.now()), Date.now());
         bumpNodeCounters(node.id, { requests: 1, failures: 1 });
       } else {
         applyHealthPenalty(node.id, 'stream');

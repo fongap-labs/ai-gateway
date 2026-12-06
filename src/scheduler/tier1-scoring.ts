@@ -1,3 +1,4 @@
+import { estimatedCapacityFactor, type Tier1CapacityPrediction, tier1CapacityPrediction } from '../reliability/tier1-capacity.ts';
 import { tier1ProviderModelHeatFactor } from '../reliability/tier1-heat.ts';
 import { getTier1ModelPerf, TIER1_FAILURE_STATES } from '../reliability/tier1-state.ts';
 import type { RuntimeNode } from '../types/node.ts';
@@ -88,14 +89,17 @@ export function calculateTier1Score(
   now: number = Date.now(),
   ttftBaseline?: number,
   providerModelHeatFactorOverride?: number,
+  capacityPredictionOverride?: Tier1CapacityPrediction,
 ): number {
   const metric = getTier1ModelPerf(node.id, modelId);
+  const capacityPrediction = capacityPredictionOverride ?? tier1CapacityPrediction(node, now);
   return Math.max(
     1,
     TIER1_SCORE_BASE *
       ttftFactor(metric, modelId, candidates, ttftBaseline) *
       failureFactor(metric) *
       (providerModelHeatFactorOverride ?? tier1ProviderModelHeatFactor(node.provider, upstreamModelOf(node, modelId), now)) *
+      estimatedCapacityFactor(capacityPrediction) *
       affinityFactor *
       explorationFactor(metric),
   );
