@@ -1,7 +1,7 @@
 import type { RuntimeNode } from '../types/node.ts';
 import type { NodeState } from '../types/reliability.ts';
 import type { EndpointState, QuotaRuntimeState, RuntimeAvailability, RuntimeStateStore } from '../types/runtime-state.ts';
-import { peekNodeState } from './node-state.ts';
+import { HEALTH_INITIAL, peekNodeState } from './node-state.ts';
 import { tier1QuotaState } from './tier1-quota.ts';
 import { getTier1ModelPerf, tier1Accounts } from './tier1-store.ts';
 
@@ -105,8 +105,8 @@ export const nodeRuntimeStateStore: RuntimeStateStore = {
       inFlight: s?.activeRequests ?? 0,
       cooldownRemainingMs: remainingMs(s?.cooldownUntil ?? 0, now),
       cooldownReason: s && s.cooldownUntil > now ? s.cooldownReason : null,
-      circuit: s ? (s.circuitState === 'half-open' ? 'half_open' : s.circuitState) : null,
-      health: s?.healthScore ?? null,
+      circuit: s ? (s.circuitState === 'half-open' ? 'half_open' : s.circuitState) : 'closed',
+      health: s?.healthScore ?? HEALTH_INITIAL,
       ttftEwmaMs: s && s.avgTtftMs > 0 ? s.avgTtftMs : null,
       latencyEwmaMs: s && s.avgLatencyMs > 0 ? s.avgLatencyMs : null,
       lastUsedAt: s?.lastUsedAt ?? 0,

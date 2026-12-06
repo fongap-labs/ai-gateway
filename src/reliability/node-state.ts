@@ -5,7 +5,7 @@ import { jitterCooldownMs } from './cooldown-jitter.ts';
 export const CIRCUIT_FAILURE_THRESHOLD = 3;
 export const CIRCUIT_OPEN_MS = 30_000;
 
-const HEALTH_INITIAL = 50;
+export const HEALTH_INITIAL = 50;
 const HEALTH_MIN = 1;
 const HEALTH_MAX = 100;
 const HEALTH_SUCCESS_GAIN = 3;
@@ -310,22 +310,23 @@ export function getCooldownRemainingMs(nodeId: string, now: number = Date.now())
 }
 
 export function snapshotNode(nodeId: string, now: number = Date.now()) {
-  const s = getNodeState(nodeId);
-  const cooling = s.cooldownUntil > now;
+  const s = peekNodeState(nodeId);
+  const cooldownUntil = s?.cooldownUntil ?? 0;
+  const cooling = cooldownUntil > now;
   return {
-    health_score: Math.round(s.healthScore),
+    health_score: Math.round(s?.healthScore ?? HEALTH_INITIAL),
     status: cooling ? 'cooling_down' : 'active',
-    cooldown_remaining_ms: cooling ? s.cooldownUntil - now : 0,
-    cooldown_reason: cooling ? s.cooldownReason : null,
-    circuit_state: s.circuitState,
-    active_requests: s.activeRequests,
-    consecutive_failures: s.consecutiveFailures,
-    avg_latency_ms: Math.round(s.avgLatencyMs),
-    avg_ttft_ms: Math.round(s.avgTtftMs),
-    total_requests: s.totalRequests,
-    total_successes: s.totalSuccesses,
-    total_failures: s.totalFailures,
-    last_used_at: s.lastUsedAt > 0 ? new Date(s.lastUsedAt).toISOString() : null,
+    cooldown_remaining_ms: cooling ? cooldownUntil - now : 0,
+    cooldown_reason: cooling ? (s?.cooldownReason ?? null) : null,
+    circuit_state: s?.circuitState ?? 'closed',
+    active_requests: s?.activeRequests ?? 0,
+    consecutive_failures: s?.consecutiveFailures ?? 0,
+    avg_latency_ms: Math.round(s?.avgLatencyMs ?? 0),
+    avg_ttft_ms: Math.round(s?.avgTtftMs ?? 0),
+    total_requests: s?.totalRequests ?? 0,
+    total_successes: s?.totalSuccesses ?? 0,
+    total_failures: s?.totalFailures ?? 0,
+    last_used_at: s && s.lastUsedAt > 0 ? new Date(s.lastUsedAt).toISOString() : null,
   };
 }
 

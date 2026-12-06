@@ -15,7 +15,7 @@ import {
   tryAcquireConcurrencySlot,
 } from '../src/reliability/adaptive-concurrency.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
-import { peekNodeState } from '../src/reliability/node-state.ts';
+import { peekNodeState, snapshotNode } from '../src/reliability/node-state.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import { runtimeStateStoreFor } from '../src/reliability/runtime-state-store.ts';
 import {
@@ -102,8 +102,13 @@ const nodeStateStore = runtimeStateStoreFor({ tier: 'tier-2' });
 const tier1StateStore = runtimeStateStoreFor({ tier: 'tier-1' });
 assert.equal(peekNodeState(unobservedNodeId), null);
 assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).inFlight, 0);
-assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).health, null);
+assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).circuit, 'closed');
+assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).health, 50);
 assert.equal(peekNodeState(unobservedNodeId), null, 'read-only node projection must not allocate state');
+const unobservedNodeSnapshot = snapshotNode(unobservedNodeId, quotaNow);
+assert.equal(unobservedNodeSnapshot.health_score, 50);
+assert.equal(unobservedNodeSnapshot.circuit_state, 'closed');
+assert.equal(peekNodeState(unobservedNodeId), null, 'read-only node snapshots must not allocate state');
 assert.equal(nodeStateStore.account(unobservedNodeId, quotaNow).quota.state, 'unknown');
 assert.equal(nodeStateStore.model(unobservedNodeId, 'unknown-model', quotaNow), null);
 assert.equal(tier1Accounts.has(unobservedTier1Id), false);
