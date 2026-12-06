@@ -1,4 +1,5 @@
 import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
+import type { Tier1ReleaseToken } from '../../../src/reliability/tier1-definitions.ts';
 import { tier1CountDispatchableNodes, tier1HasDispatchableNode } from '../../../src/reliability/tier1-state.ts';
 import { routingStrategyFor } from '../../../src/scheduler/routing-strategy.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
@@ -35,14 +36,7 @@ export type TierPickResult = {
   node?: RuntimeNode;
   raceLost?: boolean;
   raceLostNodeId?: string;
-  tier1ReleaseToken?: {
-    accountId: string;
-    modelId: string | null;
-    released: boolean;
-    settled: boolean;
-    quotaReserved: number;
-    quotaReported: boolean;
-  } | null;
+  tier1ReleaseToken?: Tier1ReleaseToken | null;
   tier1EscapedFromAffinity?: boolean;
   tier1UpdateAffinity?: boolean;
   tier1AffinityHit?: boolean;

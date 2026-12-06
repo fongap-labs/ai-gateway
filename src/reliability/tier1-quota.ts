@@ -14,6 +14,8 @@ export function normalizeQuotaWindow(account: Tier1AccountRuntime, now: number):
     account.quotaState = 'normal';
     account.quotaRemainingRequests = null;
     account.quotaRemainingTokens = null;
+    account.quotaLimitRequests = null;
+    account.quotaLimitTokens = null;
   }
 }
 
@@ -67,8 +69,34 @@ export function recordTier1QuotaReport(
   if (!signal) return false;
   const account = getTier1Account(accountId);
   normalizeQuotaWindow(account, now);
-  if (typeof signal.remainingRequests === 'number' && Number.isFinite(signal.remainingRequests) && signal.remainingRequests >= 0) {
-    const reported = Math.trunc(signal.remainingRequests);
+  const hasRemainingRequests =
+    typeof signal.remainingRequests === 'number' && Number.isSafeInteger(signal.remainingRequests) && signal.remainingRequests >= 0;
+  const hasRemainingTokens =
+    typeof signal.remainingTokens === 'number' && Number.isSafeInteger(signal.remainingTokens) && signal.remainingTokens >= 0;
+  const hasLimitRequests = typeof signal.limitRequests === 'number' && Number.isSafeInteger(signal.limitRequests) && signal.limitRequests > 0;
+  const hasLimitTokens = typeof signal.limitTokens === 'number' && Number.isSafeInteger(signal.limitTokens) && signal.limitTokens > 0;
+  const hasResetAt = typeof signal.resetAtMs === 'number' && Number.isFinite(signal.resetAtMs) && signal.resetAtMs > now;
+  const remainingRequests = hasRemainingRequests ? Math.trunc(signal.remainingRequests as number) : undefined;
+  const remainingTokens = hasRemainingTokens ? Math.trunc(signal.remainingTokens as number) : undefined;
+  const limitRequests = hasLimitRequests ? signal.limitRequests : undefined;
+  const limitTokens = hasLimitTokens ? signal.limitTokens : undefined;
+  const knownRequestLimit = limitRequests ?? account.quotaLimitRequests;
+  const knownTokenLimit = limitTokens ?? account.quotaLimitTokens;
+  if (!hasRemainingRequests && !hasRemainingTokens && !hasLimitRequests && !hasLimitTokens && !hasResetAt) return false;
+  if (now < account.quotaLastObservedAt) return false;
+  if (
+    (remainingRequests !== undefined && knownRequestLimit !== null && knownRequestLimit !== undefined && remainingRequests > knownRequestLimit) ||
+    (remainingTokens !== undefined && knownTokenLimit !== null && knownTokenLimit !== undefined && remainingTokens > knownTokenLimit) ||
+    (limitRequests !== undefined && account.quotaRemainingRequests !== null && account.quotaRemainingRequests > limitRequests) ||
+    (limitTokens !== undefined && account.quotaRemainingTokens !== null && account.quotaRemainingTokens > limitTokens)
+  ) {
+    return false;
+  }
+  if (limitRequests !== undefined) account.quotaLimitRequests = limitRequests;
+  if (limitTokens !== undefined) account.quotaLimitTokens = limitTokens;
+  account.quotaLastObservedAt = now;
+  if (remainingRequests !== undefined) {
+    const reported = remainingRequests;
     if (
       currentReservation?.accountId === accountId &&
       !currentReservation.released &&
@@ -82,19 +110,19 @@ export function recordTier1QuotaReport(
     }
     account.quotaRemainingRequests = Math.max(0, reported - account.quotaUnreportedInFlight);
   }
-  if (typeof signal.remainingTokens === 'number' && Number.isFinite(signal.remainingTokens) && signal.remainingTokens >= 0) {
-    account.quotaRemainingTokens = Math.max(0, Math.trunc(signal.remainingTokens));
+  if (remainingTokens !== undefined) {
+    account.quotaRemainingTokens = remainingTokens;
   }
-  if (typeof signal.resetAtMs === 'number' && Number.isFinite(signal.resetAtMs) && signal.resetAtMs > now) {
-    account.quotaResetAt = signal.resetAtMs;
+  if (hasResetAt) {
+    account.quotaResetAt = signal.resetAtMs as number;
   } else if (account.quotaResetAt <= now && (signal.remainingRequests === 0 || signal.remainingTokens === 0)) {
     account.quotaResetAt = 0;
   }
   if (typeof signal.source === 'string' && signal.source) account.quotaSource = signal.source;
 
-  const remaining = signal.remainingRequests ?? signal.remainingTokens;
+  const remaining = remainingRequests ?? remainingTokens;
   if (remaining === undefined) return true;
-  const tails = [quotaTailRatio(signal.remainingRequests, signal.limitRequests), quotaTailRatio(signal.remainingTokens, signal.limitTokens)].filter(
+  const tails = [quotaTailRatio(remainingRequests, limitRequests), quotaTailRatio(remainingTokens, limitTokens)].filter(
     (tail): tail is number => tail !== null,
   );
   if (tails.length === 0) return true;
@@ -105,8 +133,8 @@ export function recordTier1QuotaReport(
   } else if (exhausted || worstTail <= 0.1) {
     account.quotaState = 'near_limit';
     if (account.quotaResetAt <= now) {
-      if (signal.remainingRequests === 0) account.quotaRemainingRequests = null;
-      if (signal.remainingTokens === 0) account.quotaRemainingTokens = null;
+      if (remainingRequests === 0) account.quotaRemainingRequests = null;
+      if (remainingTokens === 0) account.quotaRemainingTokens = null;
     }
   } else {
     account.quotaState = 'normal';

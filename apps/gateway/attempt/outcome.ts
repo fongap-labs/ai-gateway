@@ -15,6 +15,7 @@ import type { FailureClassification, FailureKind } from '../../../src/reliabilit
 import { classifyHedgeRaceLoss, KIND } from '../../../src/reliability/classify.ts';
 import { applyHealthPenalty, bumpNodeCounters, recordFailure, recordModelMissing, recordNeutralEnd } from '../../../src/reliability/node-state.ts';
 import { credentialPeers, credentialSlotId, hasSharedCredential, noteKeyGroup429 } from '../../../src/reliability/shared-credential-group.ts';
+import { recordCapacityObservation } from '../../../src/reliability/tier1-capacity.ts';
 import { recordTier1ProviderModelRateLimit } from '../../../src/reliability/tier1-heat.ts';
 import {
   adoptTier1Cooldown,
@@ -23,6 +24,7 @@ import {
   decideTier1RateLimitScope,
   getTier1Account,
   getTier1Model,
+  recordTier1ConcurrencyCongestion,
   recordTier1Oversize,
   releaseTier1Slot,
   settleTier1Quota,
@@ -176,9 +178,14 @@ export function recordOutcome(
       bumpNodeCounters(node.id, { requests: 1 });
     } else {
       settleTier1Quota(node.id, c.tier1ReleaseToken, 0);
-      releaseTier1Slot(node.id, c.tier1ReleaseToken);
+      releaseTier1Slot(node.id, c.tier1ReleaseToken, 'failure');
     }
     if (classification.action !== 'neutral') {
+      const settlementOf = c.attemptSettlement;
+      const consumed = settlementOf?.normalizedUsageReport?.usage.total ?? null;
+      if (classification.kind === KIND.RATE_LIMIT || classification.counted) {
+        recordCapacityObservation(node, { outcome: 'failure', consumedTokens: consumed, elapsedMs: latencyMs });
+      }
       const upstreamModel = upstreamModelOf(node, effectiveModel);
       let tier1RetryAfterMs = classification.retryAfterMs || 0;
       const tier1RateLimitClass: string | undefined = classification.rateLimitWindow;
@@ -188,6 +195,7 @@ export function recordOutcome(
         const observedScope = hasSharedCredential(node) ? noteKeyGroup429(node, upstreamModel) : decideTier1RateLimitScope(node.id, effectiveModel);
         tier1RateLimitScope = classification.rateLimitWindow === 'quota' ? 'account' : observedScope;
         const now = Date.now();
+        recordTier1ConcurrencyCongestion(node, effectiveModel, tier1RateLimitScope === 'account' ? 'credential-domain' : 'model', now);
 
         const ladderModel = tier1RateLimitScope === 'model' ? effectiveModel : '';
         const isWindowLadder = classification.rateLimitWindow === 'window';
@@ -211,6 +219,9 @@ export function recordOutcome(
         const adaptive429 = snapshotAdaptive429State(node.provider, credentialSlotId(node), now, ladderModel);
         tier1RateLimitStage = adaptive429.stage;
         tier1RateLimitCooldownMs = adaptive429.cooldown_remaining_ms;
+      }
+      if (classification.counted && classification.kind !== KIND.RATE_LIMIT) {
+        recordTier1ConcurrencyCongestion(node, effectiveModel, 'node');
       }
       const t1Class = classifyTier1Failure(
         tier1RateLimitScope ? { ...classification, rateLimitScope: tier1RateLimitScope, rateLimitClass: tier1RateLimitClass } : classification,

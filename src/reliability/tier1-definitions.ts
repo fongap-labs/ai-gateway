@@ -55,6 +55,9 @@ export type Tier1ModelRuntime = {
 };
 
 export type Tier1QuotaState = 'normal' | 'near_limit' | 'exhausted_until';
+export type Tier1ConcurrencyScope = 'isolate' | 'provider' | 'credential-domain' | 'node' | 'model';
+export type Tier1ConcurrencyOutcome = 'success' | 'failure' | 'neutral';
+export type Tier1ConcurrencyLease = { scope: Tier1ConcurrencyScope; id: string };
 
 export type Tier1AccountRuntime = {
   accountId: string;
@@ -76,6 +79,9 @@ export type Tier1AccountRuntime = {
   quotaResetAt: number;
   quotaRemainingRequests: number | null;
   quotaRemainingTokens: number | null;
+  quotaLimitRequests: number | null;
+  quotaLimitTokens: number | null;
+  quotaLastObservedAt: number;
   quotaSource: string | null;
   quotaReservedInFlight: number;
   quotaUnreportedInFlight: number;
@@ -90,6 +96,7 @@ export type Tier1ReleaseToken = {
   settled: boolean;
   quotaReserved: number;
   quotaReported: boolean;
+  concurrencyScopes?: Tier1ConcurrencyLease[];
 };
 
 export type Tier1FailureInput =

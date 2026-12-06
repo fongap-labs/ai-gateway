@@ -3,7 +3,15 @@ import { RUNTIME_TUNABLES } from '../config/runtime-vars.ts';
 import type { RuntimeNode } from '../types/node.ts';
 import type { RoutableRequest } from '../types/scheduler.ts';
 import { cryptoRng } from '../utils/crypto-rng.ts';
+import {
+  __resetAdaptiveConcurrencyForTests,
+  recordConcurrencyCongestion,
+  recordConcurrencyDenial,
+  releaseConcurrencySlot,
+  tryAcquireConcurrencySlot,
+} from './adaptive-concurrency.ts';
 import { jitterCooldownMs } from './cooldown-jitter.ts';
+import { credentialSlotId } from './shared-credential-group.ts';
 import {
   FAILURE_STATE,
   TIER1_5XX_BASE_MS,
@@ -28,6 +36,9 @@ import {
   TIER1_TIMEOUT_BASE_MS,
   TIER1_TIMEOUT_MAX_MS,
   type Tier1AccountRuntime,
+  type Tier1ConcurrencyLease,
+  type Tier1ConcurrencyOutcome,
+  type Tier1ConcurrencyScope,
   type Tier1ModelRuntime,
   type Tier1Outcome,
   type Tier1ReleaseToken,
@@ -39,6 +50,9 @@ import { tier1Accounts as accounts, getTier1Account, getTier1Model, resetTier1St
 export { classifyTier1Failure } from './tier1-decision.ts';
 export type {
   Tier1AccountRuntime,
+  Tier1ConcurrencyLease,
+  Tier1ConcurrencyOutcome,
+  Tier1ConcurrencyScope,
   Tier1FailureInput,
   Tier1FailureState,
   Tier1ModelRuntime,
@@ -78,6 +92,30 @@ export { getTier1Account, getTier1Model, getTier1ModelPerf, tier1AccountInFlight
 const PROBE_TIMEOUT_TUNABLE = RUNTIME_TUNABLES.find((entry) => entry.name === 'AIG_TIER1_PROBE_TIMEOUT_MS') ?? null;
 
 type RateLimitProbeScope = { rateLimitRecoveryUntil: number };
+
+export function tier1ConcurrencyLeases(node: RuntimeNode, modelId: string | null): Tier1ConcurrencyLease[] {
+  const credentialDomainId = credentialSlotId(node);
+  const physicalModel = modelId ? resolvePhysicalModel(node, modelId) : '';
+  const modelLease: Tier1ConcurrencyLease[] = modelId ? [{ scope: 'model', id: JSON.stringify([credentialDomainId, physicalModel]) }] : [];
+  const leases: Tier1ConcurrencyLease[] = [
+    { scope: 'isolate', id: 'tier-1' },
+    { scope: 'provider', id: JSON.stringify([node.tier, node.provider]) },
+    { scope: 'credential-domain', id: credentialDomainId },
+    { scope: 'node', id: node.id },
+    ...modelLease,
+  ];
+  return leases;
+}
+
+export function recordTier1ConcurrencyCongestion(
+  node: RuntimeNode,
+  modelId: string | null,
+  scope: Tier1ConcurrencyScope,
+  now: number = Date.now(),
+): void {
+  const lease = tier1ConcurrencyLeases(node, modelId).find((candidate) => candidate.scope === scope);
+  if (lease) recordConcurrencyCongestion(lease.scope, lease.id, now);
+}
 
 const probeGate: { v2: boolean; timeoutMs: number } = {
   v2: false,
@@ -131,6 +169,18 @@ export function claimTier1Slot(
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
   if (maxInFlight !== null && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
   if (account.quotaRemainingRequests !== null && account.quotaRemainingRequests <= 0) return false;
+  if (account.quotaRemainingTokens !== null && account.quotaRemainingTokens <= 0) return false;
+  const acquiredConcurrencyLeases: Tier1ConcurrencyLease[] = [];
+  for (const lease of tier1ConcurrencyLeases(node, modelId)) {
+    if (!tryAcquireConcurrencySlot(lease.scope, lease.id, now, lease.scope === 'node' ? maxInFlight : null)) {
+      recordConcurrencyDenial(lease.scope, lease.id, now);
+      for (const acquiredLease of acquiredConcurrencyLeases) {
+        releaseConcurrencySlot(acquiredLease.scope, acquiredLease.id, 'neutral', now);
+      }
+      return false;
+    }
+    acquiredConcurrencyLeases.push(lease);
+  }
   account.inFlight++;
   if (modelId) getTier1Model(node.id, modelId).inFlight++;
   if (account.quotaRemainingRequests !== null) {
@@ -149,17 +199,36 @@ export function claimTier1Slot(
   return true;
 }
 
-export function makeTier1ReleaseToken(accountId: string, modelId: string | null = null): Tier1ReleaseToken {
+export function makeTier1ReleaseToken(nodeOrId: RuntimeNode | string, modelId: string | null = null): Tier1ReleaseToken {
+  const node = typeof nodeOrId === 'string' ? null : nodeOrId;
+  const accountId = typeof nodeOrId === 'string' ? nodeOrId : nodeOrId.id;
   const account = accounts.get(accountId);
   const reserved = account && account.quotaRemainingRequests !== null ? 1 : 0;
-  return { accountId, modelId, released: false, settled: false, quotaReserved: reserved, quotaReported: false };
+  return {
+    accountId,
+    modelId,
+    released: false,
+    settled: false,
+    quotaReserved: reserved,
+    quotaReported: false,
+    concurrencyScopes: node ? tier1ConcurrencyLeases(node, modelId) : [],
+  };
 }
 
-export function releaseTier1Slot(accountId: string, token: Tier1ReleaseToken | null | undefined): boolean {
+export function releaseTier1Slot(
+  accountId: string,
+  token: Tier1ReleaseToken | null | undefined,
+  outcome: Tier1ConcurrencyOutcome = 'neutral',
+  elapsedMs: number | null = null,
+  now: number = Date.now(),
+): boolean {
   if (!token || token.accountId !== accountId || token.released) return false;
   token.released = true;
   const account = accounts.get(accountId);
   if (account) {
+    for (const lease of token.concurrencyScopes ?? []) {
+      releaseConcurrencySlot(lease.scope, lease.id, outcome, now, elapsedMs);
+    }
     account.inFlight = Math.max(0, account.inFlight - 1);
     const model = token.modelId ? account.models.get(token.modelId) : null;
     if (model) model.inFlight = Math.max(0, model.inFlight - 1);
@@ -233,6 +302,7 @@ function isTier1RuntimeEligible(
   if (exceedsOversizeCeiling(account, req.model, req.bodyChars, now)) return false;
   if (account.quotaState === 'exhausted_until' && account.quotaResetAt > now) return false;
   if (account.quotaRemainingRequests !== null && account.quotaRemainingRequests <= 0) return false;
+  if (account.quotaRemainingTokens !== null && account.quotaRemainingTokens <= 0) return false;
   if (maxInFlight !== null && maxInFlight !== undefined && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
   return true;
 }
@@ -605,4 +675,5 @@ export function adoptTier1Cooldown(entry: Tier1SharedCooldown, now: number = Dat
 
 export function __resetTier1StateForTests(): void {
   resetTier1StoreForTests();
+  __resetAdaptiveConcurrencyForTests();
 }

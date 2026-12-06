@@ -9,6 +9,13 @@ import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedA
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import {
+  __resetTier1CapacityForTests,
+  estimatedCapacityFactor,
+  recordCapacityObservation,
+  tier1CapacityPrediction,
+  tier1CapacityPredictions,
+} from '../src/reliability/tier1-capacity.ts';
+import {
   __resetTier1HeatForTests,
   recordTier1ProviderModelRateLimit,
   tier1AffinityHeatFactor,
@@ -156,6 +163,151 @@ assert.equal(tier1QuotaState('baseline', now), 'near_limit');
 assert.equal(calculateTier1Score(nodes[0], model, nodes), healthyFreeScore);
 
 __resetTier1StateForTests();
+__resetTier1CapacityForTests();
+const sharedQuotaNodes = [
+  {
+    id: 'capacity-shared-a',
+    tier: 'tier-1',
+    provider: 'capacity-provider',
+    baseUrl: 'https://capacity.example',
+    keyGroup: 'shared-free-key',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    models: { [model]: 'physical-capacity-model' },
+  },
+  {
+    id: 'capacity-shared-b',
+    tier: 'tier-1',
+    provider: 'capacity-provider',
+    baseUrl: 'https://capacity.example',
+    keyGroup: 'shared-free-key',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    models: { [model]: 'physical-capacity-model' },
+  },
+];
+assert.equal(
+  recordTier1QuotaReport(
+    sharedQuotaNodes[0].id,
+    {
+      remainingRequests: 8,
+      limitRequests: 100,
+      remainingTokens: 800,
+      limitTokens: 10_000,
+      resetAtMs: now + 60_000,
+    },
+    now,
+  ),
+  true,
+);
+assert.equal(
+  recordTier1QuotaReport(
+    sharedQuotaNodes[1].id,
+    {
+      remainingRequests: 5,
+      limitRequests: 100,
+      remainingTokens: 500,
+      limitTokens: 10_000,
+      resetAtMs: now + 60_000,
+    },
+    now,
+  ),
+  true,
+);
+const sharedPredictions = tier1CapacityPredictions(sharedQuotaNodes, now);
+assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id), sharedPredictions.get(sharedQuotaNodes[1].id));
+assert.equal(
+  sharedPredictions.get(sharedQuotaNodes[0].id)?.remainingRequests,
+  5,
+  'shared quota is conservatively counted once, not summed across credentials',
+);
+assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.remainingTokens, 500);
+assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.requestRateLimit, 100);
+assert.equal(sharedPredictions.get(sharedQuotaNodes[0].id)?.tokenRateLimit, 10_000);
+const unconstrainedNode = { ...sharedQuotaNodes[0], id: 'capacity-healthy', keyGroup: undefined };
+assert.equal(
+  recordTier1QuotaReport(
+    unconstrainedNode.id,
+    {
+      remainingRequests: 80,
+      limitRequests: 100,
+      remainingTokens: 8_000,
+      limitTokens: 10_000,
+      resetAtMs: now + 60_000,
+    },
+    now,
+  ),
+  true,
+);
+const scoringNodes = [...sharedQuotaNodes, unconstrainedNode];
+const scoringPredictions = tier1CapacityPredictions(scoringNodes, now);
+assert.ok(
+  calculateTier1Score(sharedQuotaNodes[0], model, scoringNodes, 1, now, undefined, 1, scoringPredictions.get(sharedQuotaNodes[0].id)) >
+    calculateTier1Score(unconstrainedNode, model, scoringNodes, 1, now, undefined, 1, scoringPredictions.get(unconstrainedNode.id)),
+  'low reported capacity receives a bounded soft score penalty',
+);
+const capacityAwarePick = pickTier1Candidate(
+  [sharedQuotaNodes[0], unconstrainedNode],
+  { model, protocol: 'openai', surface: 'chat_completions' },
+  new Set(),
+  { now, rng: () => 0.5 },
+);
+assert.equal(capacityAwarePick?.node?.id, unconstrainedNode.id, 'a deterministic P2C comparison selects the healthier free-capacity domain');
+releaseTier1Slot(unconstrainedNode.id, capacityAwarePick?.releaseToken);
+assert.equal(
+  recordTier1QuotaReport(sharedQuotaNodes[0].id, { remainingRequests: 9, limitRequests: 8 }, now + 1),
+  false,
+  'contradictory provider quota reports must be rejected',
+);
+assert.equal(
+  recordTier1QuotaReport(sharedQuotaNodes[0].id, { remainingRequests: 101 }, now + 1),
+  false,
+  'remaining quota above the previously reported limit must be rejected',
+);
+assert.equal(
+  recordTier1QuotaReport(sharedQuotaNodes[0].id, { remainingRequests: 7, limitRequests: 100 }, now - 1),
+  false,
+  'out-of-order quota reports must be rejected',
+);
+const sharedQuotaAccount = getTier1Account(sharedQuotaNodes[0].id);
+sharedQuotaAccount.quotaReservedInFlight = 2;
+const reservedPrediction = tier1CapacityPrediction(sharedQuotaNodes[0], now);
+assert.equal(reservedPrediction?.reservedRequests, 2);
+assert.equal(reservedPrediction?.reservedTokens, null, 'unknown token reservations remain explicitly unknown');
+const unknownCapacityNode = { ...sharedQuotaNodes[0], id: 'capacity-unknown', keyGroup: undefined };
+const unknownPrediction = tier1CapacityPrediction(unknownCapacityNode, now);
+assert.equal(unknownPrediction?.remainingRequests, null);
+assert.equal(unknownPrediction?.estimatedAvailableCapacityFraction, null);
+assert.equal(unknownPrediction?.confidence, 0, 'an expired quota window cannot retain confidence in unknown capacity');
+assert.equal(estimatedCapacityFactor(unknownPrediction), 1, 'unknown capacity must not be treated as zero or infinite pressure');
+const tokenExhaustedNode = { ...sharedQuotaNodes[0], id: 'capacity-token-exhausted', keyGroup: undefined };
+assert.equal(
+  recordTier1QuotaReport(
+    tokenExhaustedNode.id,
+    {
+      remainingRequests: 3,
+      limitRequests: 10,
+      remainingTokens: 0,
+      limitTokens: 1_000,
+      resetAtMs: now + 60_000,
+    },
+    now,
+  ),
+  true,
+);
+assert.equal(claimTier1Slot(tokenExhaustedNode, now, model), false, 'an explicitly exhausted token quota blocks admission');
+const recoveredCapacity = tier1CapacityPrediction(tokenExhaustedNode, now + 60_001);
+assert.equal(recoveredCapacity?.remainingTokens, null);
+assert.equal(recoveredCapacity?.confidence, 0, 'quota recovery returns capacity to unknown until a fresh report arrives');
+recordCapacityObservation(sharedQuotaNodes[0], { outcome: 'success', consumedTokens: 100, elapsedMs: 1_000 }, now);
+const observedPrediction = tier1CapacityPrediction(sharedQuotaNodes[0], now);
+assert.equal(observedPrediction?.observedSuccessRate, 1);
+assert.equal(observedPrediction?.observedRequestThroughput, 1);
+assert.equal(observedPrediction?.observedTokenThroughput, 100);
+assert.ok(observedPrediction && observedPrediction.confidence > 0);
+
+__resetTier1StateForTests();
+__resetTier1CapacityForTests();
 const reservationNode = {
   id: 'quota-reservation-current-request',
   tier: 'tier-1',
@@ -167,9 +319,9 @@ const reservationNode = {
 const reservationAccount = getTier1Account(reservationNode.id);
 reservationAccount.quotaRemainingRequests = 10;
 assert.equal(claimTier1Slot(reservationNode, now, model), true);
-const currentReservation = makeTier1ReleaseToken(reservationNode.id, model);
+const currentReservation = makeTier1ReleaseToken(reservationNode, model);
 assert.equal(claimTier1Slot(reservationNode, now, model), true);
-const peerReservation = makeTier1ReleaseToken(reservationNode.id, model);
+const peerReservation = makeTier1ReleaseToken(reservationNode, model);
 assert.equal(reservationAccount.quotaRemainingRequests, 8);
 assert.equal(reservationAccount.quotaReservedInFlight, 2);
 assert.equal(reservationAccount.quotaUnreportedInFlight, 2);
@@ -197,9 +349,9 @@ const neutralReservationNode = { ...reservationNode, id: 'quota-reservation-neut
 const neutralReservationAccount = getTier1Account(neutralReservationNode.id);
 neutralReservationAccount.quotaRemainingRequests = 10;
 assert.equal(claimTier1Slot(neutralReservationNode, now, model), true);
-const neutralCurrentReservation = makeTier1ReleaseToken(neutralReservationNode.id, model);
+const neutralCurrentReservation = makeTier1ReleaseToken(neutralReservationNode, model);
 assert.equal(claimTier1Slot(neutralReservationNode, now, model), true);
-const neutralPeerReservation = makeTier1ReleaseToken(neutralReservationNode.id, model);
+const neutralPeerReservation = makeTier1ReleaseToken(neutralReservationNode, model);
 releaseTier1Slot(neutralReservationNode.id, neutralCurrentReservation);
 settleTier1Quota(neutralReservationNode.id, neutralCurrentReservation, 0);
 assert.equal(neutralReservationAccount.quotaReservedInFlight, 1, 'a released lease cannot settle or consume a peer reservation');
@@ -217,7 +369,7 @@ const settledReservationNode = { ...reservationNode, id: 'quota-reservation-sett
 const settledReservationAccount = getTier1Account(settledReservationNode.id);
 settledReservationAccount.quotaRemainingRequests = 10;
 assert.equal(claimTier1Slot(settledReservationNode, now, model), true);
-const settledReservation = makeTier1ReleaseToken(settledReservationNode.id, model);
+const settledReservation = makeTier1ReleaseToken(settledReservationNode, model);
 settleTier1Quota(settledReservationNode.id, settledReservation, 0);
 assert.equal(settledReservationAccount.quotaUnreportedInFlight, 0);
 assert.equal(settledReservationAccount.quotaRemainingRequests, 9);

@@ -1,4 +1,6 @@
-import { releaseTier1Slot } from '../../src/reliability/tier1-state.ts';
+import { isModelCooling, peekAvailability } from '../../src/reliability/node-state.ts';
+import { credentialSlotId } from '../../src/reliability/shared-credential-group.ts';
+import { isTier1CandidateEligible, releaseTier1Slot } from '../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../src/types/node.ts';
 import type { ConversionContext, LoopContext, LoopState } from '../../src/types/request.ts';
 import type { RoutableRequest, TierMap } from '../../src/types/scheduler.ts';
@@ -13,19 +15,43 @@ import {
   syncRetryAttemptHistory,
 } from './reliability/retry-budget.ts';
 import { buildBudgetExhaustedResponse } from './response/errors.ts';
+import { supportsRequest } from './scheduling/scheduler.ts';
 import { computeTierCaps, countRemainingDispatchableAttempts, pickForTier, redistributeUnusedTierAttempts } from './scheduling/tier-policy.ts';
 import { recordTier1AffinityDecision } from './scheduling/tier1-affinity.ts';
 
 type RetryDispatchDecision = { allowed: true } | { allowed: false; budgetDenied?: { kind: string; independentKey: boolean } };
 
-function mayDispatchNextAttempt(state: LoopState, candidate: RuntimeNode): RetryDispatchDecision {
+function mayDispatchNextAttempt(
+  state: LoopState,
+  candidate: RuntimeNode,
+  request: RoutableRequest,
+  knownModels: ReadonlySet<string>,
+  maxInFlight: number | null,
+): RetryDispatchDecision {
   if (state.retryShed) return { allowed: false };
   const last = state.attempts.at(-1);
   if (!last || !isSpeculativeRetryAfter(last.kind)) return { allowed: true };
   const lastNodeId = typeof last.node_id === 'string' ? last.node_id : null;
   const lastNode = lastNodeId === null ? undefined : (state.nodeById?.get(lastNodeId) ?? state.nodes?.find((node) => node.id === lastNodeId));
   const independentKey = isIndependentKeyRecovery(lastNode, candidate);
-  if (!state.retrySlot || state.retrySlot.tryAcquire(independentKey)) return { allowed: true };
+  const candidateDomains = new Set<string>();
+  const failedCredentialId = lastNode ? credentialSlotId(lastNode) : null;
+  const now = Date.now();
+  for (const node of state.nodes ?? []) {
+    if (node.tier !== candidate.tier || state.attempted.has(node.id)) continue;
+    const isDispatchable =
+      node.tier === 'tier-1'
+        ? isTier1CandidateEligible(node, request, now, knownModels, maxInFlight)
+        : supportsRequest(node, request, knownModels) && peekAvailability(node.id, now) !== 'no' && !isModelCooling(node.id, request.model, now);
+    if (!isDispatchable) continue;
+    const credentialId = credentialSlotId(node);
+    if (failedCredentialId !== null && credentialId === failedCredentialId) continue;
+    candidateDomains.add(credentialId);
+  }
+  const candidateCredentialId = credentialSlotId(candidate);
+  if (failedCredentialId === null || candidateCredentialId !== failedCredentialId) candidateDomains.add(candidateCredentialId);
+  const independentDomainCount = candidateDomains.size;
+  if (!state.retrySlot || state.retrySlot.tryAcquireWithDomains(independentKey, independentDomainCount)) return { allowed: true };
   return { allowed: false, budgetDenied: { kind: String(last.kind), independentKey } };
 }
 
@@ -120,7 +146,7 @@ export async function runTierLoop(
         continue;
       }
       const node = pick.node as RuntimeNode;
-      const retryDecision = mayDispatchNextAttempt(state, node);
+      const retryDecision = mayDispatchNextAttempt(state, node, reqDescriptor, knownModels, policy.maxInFlight ?? null);
       if (!retryDecision.allowed) {
         if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
         if (retryDecision.budgetDenied) {

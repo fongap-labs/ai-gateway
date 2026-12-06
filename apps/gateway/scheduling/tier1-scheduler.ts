@@ -1,3 +1,4 @@
+import { tier1CapacityPredictions } from '../../../src/reliability/tier1-capacity.ts';
 import { tier1CanAcceptHedge, tier1ProviderModelHeatFactor, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
 import { claimTier1Slot, isTier1CandidateEligible, makeTier1ReleaseToken } from '../../../src/reliability/tier1-state.ts';
 import { calculateTier1Score, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
@@ -60,6 +61,7 @@ export function pickTier1Candidate(
     eligible.push(node);
   }
   if (eligible.length === 0) return null;
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now);
 
   const affinityIndex = affinityAccountId ? eligible.findIndex((n) => n.id === affinityAccountId) : -1;
   const affinityNode = affinityIndex >= 0 ? (eligible[affinityIndex] ?? null) : null;
@@ -81,6 +83,7 @@ export function pickTier1Candidate(
       now,
       ttftBaseline,
       providerModelHeatFactorFor(node),
+      capacityPredictionByNode.get(node.id),
     );
   };
 
@@ -118,7 +121,7 @@ export function pickTier1Candidate(
   }
   return {
     node: chosen,
-    releaseToken: makeTier1ReleaseToken(chosen.id, req.model),
+    releaseToken: makeTier1ReleaseToken(chosen, req.model),
     escapedFromAffinity: hasEscapedFromAffinity,
     updateAffinity,
     affinityHit: Boolean(affinityAccountId && chosen.id === affinityAccountId),
@@ -163,12 +166,22 @@ export function tier1ModelAvailability(
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now);
   const providerModelHeatFactorFor = createProviderModelHeatFactorLookup(req.model, now);
   let best = Infinity;
   for (const node of eligible) {
     best = Math.min(
       best,
-      calculateTier1Score(node, req.model, eligible, tier1SelectionHeatFactor(node, 1), now, baseline, providerModelHeatFactorFor(node)),
+      calculateTier1Score(
+        node,
+        req.model,
+        eligible,
+        tier1SelectionHeatFactor(node, 1),
+        now,
+        baseline,
+        providerModelHeatFactorFor(node),
+        capacityPredictionByNode.get(node.id),
+      ),
     );
   }
   return best;

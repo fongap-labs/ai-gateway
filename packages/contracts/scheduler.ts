@@ -23,6 +23,10 @@ export type PickedCandidate = {
     settled: boolean;
     quotaReserved: number;
     quotaReported: boolean;
+    concurrencyScopes?: Array<{
+      scope: 'isolate' | 'provider' | 'credential-domain' | 'node' | 'model';
+      id: string;
+    }>;
   } | null;
   updateAffinity?: boolean;
   escapedFromAffinity?: boolean;
