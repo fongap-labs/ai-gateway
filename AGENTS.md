@@ -1,2 +1,3 @@
 # 智能体指南
-完整规范见 [中央工程治理](https://github.com/fongap-labs/action-worker/blob/main/docs/AGENT_POLICY.md)，仓库专属边界见 [AGENT_CONTEXT.md](AGENT_CONTEXT.md)。保护分支使用 PR；按规则验证并如实报告，不泄露凭据。
+请先阅读中央规范：https://github.com/fongap-labs/action-worker/blob/main/docs/AGENT_POLICY.md
+再阅读本仓库 AGENT_CONTEXT.md；冲突以中央规范为准。保护分支走 PR；接口、注释及日志用英文，维护文档用简体中文；验证后如实报告，禁止泄露凭据。
