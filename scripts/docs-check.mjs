@@ -25,7 +25,7 @@ check('docs/ root has no stray .md files', unexpectedDocsRoot.length === 0, unex
 const unexpectedDocsDirs = docsDirs.filter((d) => !ALLOWED_DOCS_DIRS.includes(d));
 check(`docs/ only contains allowed subdirectories: ${ALLOWED_DOCS_DIRS.join(', ')}`, unexpectedDocsDirs.length === 0, unexpectedDocsDirs.join(', '));
 
-const ALLOWED_ROOT_MDS = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md'];
+const ALLOWED_ROOT_MDS = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md', 'AGENT_CONTEXT.md', 'CLAUDE.md', 'CHANGELOG.md'];
 const rootEntries = fs.readdirSync(root, { withFileTypes: true });
 const rootMds = rootEntries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => e.name);
 const unexpectedRootMds = rootMds.filter((f) => !ALLOWED_ROOT_MDS.includes(f));
