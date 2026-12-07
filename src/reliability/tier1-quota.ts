@@ -119,6 +119,7 @@ function normalizeDomainWindow(domain: Tier1QuotaDomainRuntime, now: number): vo
   if (domain.resetAt > 0 && domain.resetAt <= now) {
     domain.resetAt = 0;
     domain.quotaState = 'normal';
+    domain.hasReport = false;
     domain.remainingRequests = null;
     domain.remainingTokens = null;
     domain.reportedRemainingRequests = null;
@@ -139,6 +140,7 @@ function normalizeDomainWindow(domain: Tier1QuotaDomainRuntime, now: number): vo
     domain.unboundedTokenReservations === 0
   ) {
     domain.quotaState = 'normal';
+    domain.hasReport = false;
     domain.remainingRequests = null;
     domain.remainingTokens = null;
     domain.reportedRemainingRequests = null;

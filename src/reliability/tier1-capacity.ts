@@ -225,7 +225,13 @@ function predictDomainCapacity(
     reservedTokens = sharedQuota.reservedTokens;
     isTokenUsageUncertain = sharedQuota.tokenUsageUncertain;
     if (estimatedAvailableTokens !== null) {
-      estimatedAvailableTokens = isTokenUsageUncertain ? null : reservedTokens === null ? 0 : Math.max(0, estimatedAvailableTokens - reservedTokens);
+      estimatedAvailableTokens = isTokenUsageUncertain
+        ? null
+        : reservedTokens === null
+          ? inFlightRequests === 0
+            ? estimatedAvailableTokens
+            : null
+          : Math.max(0, estimatedAvailableTokens - reservedTokens);
     }
   }
 
