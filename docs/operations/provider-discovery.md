@@ -91,6 +91,8 @@ node scripts/provider-discovery.mjs runtime-check <catalog.json> <runtime-view.j
 node scripts/provider-discovery.mjs live --previous <previous-models.json> --out-dir <directory>
 ```
 
+未传 `--previous` 时以空快照作为首次运行基线。显式提供的快照必须可读取、是有效 JSON 且包含 `nodes` 数组；缺失或无效时命令失败，不生成输出目录，避免把损坏的基线误报为全量新增。
+
 退出码 `2` 表示高优先级的运行时一致性告警；它并不是自动修改运行时配置的信号。
 
 ## 工作流

@@ -164,19 +164,29 @@ function cmdSummary(argv) {
 function loadPreviousSnapshot(file) {
   if (!file) return { schema_version: 1, generated_at: null, nodes: [] };
   const resolved = resolveAgainstCwd(file);
-  if (!fs.existsSync(resolved)) return { schema_version: 1, generated_at: null, nodes: [] };
+  let contents;
   try {
-    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    return parsed && Array.isArray(parsed.nodes) ? parsed : { schema_version: 1, generated_at: null, nodes: [] };
+    contents = fs.readFileSync(resolved, 'utf8');
   } catch {
-    return { schema_version: 1, generated_at: null, nodes: [] };
+    die('previous snapshot could not be read');
   }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    die('previous snapshot is not valid JSON');
+  }
+  if (!parsed || !Array.isArray(parsed.nodes)) die('previous snapshot must contain a nodes array');
+  return parsed;
 }
 
 async function cmdLive(argv) {
   const { opts } = readArgs(argv);
   const outDir = resolveAgainstCwd(String(opts['out-dir'] || 'model-discovery'));
-  const previous = loadPreviousSnapshot(opts.previous ? String(opts.previous) : '');
+  const previousPath = Object.hasOwn(opts, 'previous') ? String(opts.previous) : '';
+  if (Object.hasOwn(opts, 'previous') && !previousPath.trim()) die('previous snapshot path must not be empty');
+  const previous = loadPreviousSnapshot(previousPath);
   const allowPrivate =
     String(process.env.AIG_CAN_DISCOVER_PRIVATE_PROVIDERS || '')
       .trim()
