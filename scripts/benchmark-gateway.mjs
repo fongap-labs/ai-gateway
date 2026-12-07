@@ -1,14 +1,18 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { readReportedUsage, summarizeSuccessfulUsage } from './benchmark-gateway-metrics.mjs';
+import { readReportedUsage, summarizeBenchmarkSeries } from './benchmark-gateway-metrics.mjs';
 
 const { values } = parseArgs({
   options: {
+    help: { type: 'boolean' },
     url: { type: 'string' },
     'expected-sha': { type: 'string' },
     'chat-model': { type: 'string' },
     requests: { type: 'string', default: '100' },
     concurrency: { type: 'string', default: '4' },
+    rounds: { type: 'string', default: '1' },
+    'report-file': { type: 'string' },
     'timeout-ms': { type: 'string', default: '90000' },
     'prompt-chars': { type: 'string', default: '0' },
     stream: { type: 'boolean' },
@@ -17,20 +21,18 @@ const { values } = parseArgs({
   },
 });
 
+if (values.help) {
+  console.log(
+    'Usage: node scripts/benchmark-gateway.mjs --confirm-staging --url <https-staging-or-loopback> --expected-sha <full-sha> --chat-model <model> [--requests 100] [--concurrency 4] [--rounds 3] [--report-file <new-file>] [--stream] [--stream-usage] [--prompt-chars 0]',
+  );
+  process.exit(0);
+}
+
 function integer(name, min, max) {
   const raw = values[name];
   const value = Number(raw);
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid ${name}.`);
   return value;
-}
-
-function percentile(samples, fraction) {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return sorted.length ? Math.round(sorted[Math.ceil(sorted.length * fraction) - 1] * 100) / 100 : null;
-}
-
-function distribution(samples) {
-  return { count: samples.length, p50: percentile(samples, 0.5), p95: percentile(samples, 0.95), p99: percentile(samples, 0.99) };
 }
 
 async function run() {
@@ -46,6 +48,7 @@ async function run() {
   if (!key) throw new Error('AIG_ACCESS_KEY_AIR is required.');
   const count = integer('requests', 1, 1000);
   const concurrency = integer('concurrency', 1, Math.min(count, 64));
+  const roundCount = integer('rounds', 1, 10);
   const timeoutMs = integer('timeout-ms', 1000, 180000);
   const promptChars = integer('prompt-chars', 0, 1000000);
   const isStream = values.stream === true;
@@ -64,12 +67,24 @@ async function run() {
     if (!response.ok || ready.build !== values['expected-sha'] || ready.ready !== true || ready.degraded !== false) {
       throw new Error('Staging build is not ready or does not match expected SHA.');
     }
+    const tiers = ready.tiers && typeof ready.tiers === 'object' ? ready.tiers : {};
+    return {
+      configured_nodes_total: Number.isSafeInteger(ready.nodes_total) ? ready.nodes_total : null,
+      configured_nodes_usable: Number.isSafeInteger(ready.nodes_usable) ? ready.nodes_usable : null,
+      tier1_nodes: Number.isSafeInteger(tiers['tier-1']) ? tiers['tier-1'] : null,
+      tier2_nodes: Number.isSafeInteger(tiers['tier-2']) ? tiers['tier-2'] : null,
+    };
   }
-  await verifyBuild();
-  const results = [];
-  let next = 0;
-  let active = 0;
-  let peak = 0;
+  const workload = {
+    model: values['chat-model'],
+    stream: isStream,
+    stream_usage: includeStreamUsage,
+    requests_per_round: count,
+    concurrency,
+    prompt_chars: promptChars,
+    max_tokens: 32,
+    timeout_ms: timeoutMs,
+  };
   async function request() {
     const started = performance.now();
     const result = {
@@ -173,72 +188,104 @@ async function run() {
     }
     return result;
   }
-  const cpuStart = process.cpuUsage();
-  const started = performance.now();
-  await Promise.all(
-    Array.from({ length: concurrency }, async () => {
-      while (next < count) {
-        next++;
-        active++;
-        peak = Math.max(peak, active);
-        try {
-          results.push(await request());
-        } finally {
-          active--;
-        }
-      }
-    }),
-  );
-  const seconds = (performance.now() - started) / 1000;
-  const cpu = process.cpuUsage(cpuStart);
-  const successes = results.filter((result) => result.outcome === 'success');
-  const statuses = {};
-  const outcomes = {};
-  for (const result of results) {
-    statuses[result.status] = (statuses[result.status] ?? 0) + 1;
-    outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
-  }
+  const startedAt = new Date().toISOString();
+  const roundData = [];
   let isBuildVerified = true;
-  try {
-    await verifyBuild();
-  } catch {
-    isBuildVerified = false;
+  let isNodeScopeStable = true;
+  let previousNodeScope = null;
+  for (let roundIndex = 0; roundIndex < roundCount; roundIndex++) {
+    const roundStartedAt = new Date().toISOString();
+    const beforeNodeScope = await verifyBuild();
+    if (previousNodeScope && JSON.stringify(previousNodeScope) !== JSON.stringify(beforeNodeScope)) isNodeScopeStable = false;
+    previousNodeScope = beforeNodeScope;
+    const results = [];
+    let next = 0;
+    let active = 0;
+    let peakInFlight = 0;
+    const cpuStart = process.cpuUsage();
+    const roundStart = performance.now();
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (next < count) {
+          next++;
+          active++;
+          peakInFlight = Math.max(peakInFlight, active);
+          try {
+            results.push(await request());
+          } finally {
+            active--;
+          }
+        }
+      }),
+    );
+    const elapsedSeconds = (performance.now() - roundStart) / 1000;
+    const cpu = process.cpuUsage(cpuStart);
+    let afterNodeScope = null;
+    let roundBuildVerified = true;
+    try {
+      afterNodeScope = await verifyBuild();
+    } catch {
+      roundBuildVerified = false;
+      isBuildVerified = false;
+    }
+    const scopeStable = afterNodeScope !== null && JSON.stringify(beforeNodeScope) === JSON.stringify(afterNodeScope);
+    if (!scopeStable) isNodeScopeStable = false;
+    const measurementInput = { results, elapsedSeconds, peakInFlight, clientCpuMs: (cpu.user + cpu.system) / 1000 };
+    const measurement = summarizeBenchmarkSeries([measurementInput]);
+    roundData.push({
+      round: roundIndex + 1,
+      started_at: roundStartedAt,
+      completed_at: new Date().toISOString(),
+      build_verified: roundBuildVerified,
+      node_scope: { before: beforeNodeScope, after: afterNodeScope, stable: scopeStable },
+      measurementInput,
+      metrics: measurement,
+    });
+    if (!roundBuildVerified || measurement.requests_succeeded !== count) process.exitCode = 1;
   }
-  console.log(
-    JSON.stringify(
-      {
-        build: values['expected-sha'],
-        build_verified: isBuildVerified,
-        client_node: process.version,
-        workload: { model: values['chat-model'], stream: isStream, requests: count, concurrency, prompt_chars: promptChars, timeout_ms: timeoutMs },
-        peak_in_flight: peak,
-        elapsed_seconds: seconds,
-        attempted_rps: count / seconds,
-        successful_rps: successes.length / seconds,
-        error_rate: (count - successes.length) / count,
-        statuses,
-        outcomes,
-        latency_ms: distribution(results.map((result) => result.elapsedMs)),
-        success_latency_ms: distribution(successes.map((result) => result.elapsedMs)),
-        success_headers_ms: distribution(successes.map((result) => result.headersMs)),
-        success_ttft_ms: distribution(successes.flatMap((result) => (result.ttftMs === null ? [] : [result.ttftMs]))),
-        dispatches: {
-          reported: results.filter((result) => result.dispatches !== null).length,
-          total: results.reduce((total, result) => total + (result.dispatches ?? 0), 0),
-        },
-        usage: summarizeSuccessfulUsage(results, seconds),
-        client_cpu_ms: (cpu.user + cpu.system) / 1000,
-      },
-      null,
-      2,
-    ),
-  );
-  if (!isBuildVerified || successes.length !== count) process.exitCode = 1;
+  const metrics = summarizeBenchmarkSeries(roundData.map((round) => round.measurementInput));
+  const roundReports = roundData.map(({ measurementInput: _measurementInput, ...round }) => round);
+  const report = {
+    schema_version: 1,
+    target_kind: isLocal ? 'local_loopback' : 'https_staging',
+    build: values['expected-sha'],
+    build_verified: isBuildVerified,
+    client_node: process.version,
+    started_at: startedAt,
+    completed_at: new Date().toISOString(),
+    workload,
+    node_scope_stable: isNodeScopeStable,
+    node_scopes: roundReports.map(({ round, node_scope }) => ({ round, ...node_scope })),
+    rounds: roundReports,
+    summary: metrics,
+    unavailable_metrics: {
+      worker_cpu_ms: null,
+      worker_memory_bytes: null,
+      kv_reads: null,
+      kv_writes: null,
+      d1_rows_read: null,
+      d1_rows_written: null,
+      tier2_fallback_ratio: null,
+      free_capacity_utilization: null,
+      failure_recovery_ms: null,
+    },
+  };
+  if (!isNodeScopeStable) process.exitCode = 1;
+  if (values['report-file']) await writeFile(values['report-file'], `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  console.log(JSON.stringify(report, null, 2));
 }
 
 try {
   await run();
-} catch {
-  console.error('Benchmark aborted: verify staging authorization, origin, arguments, access key and readiness SHA.');
+} catch (error) {
+  const errorName = error instanceof Error ? error.name : 'Error';
+  const errorCode =
+    error instanceof Error && typeof error.code === 'string'
+      ? error.code
+      : error instanceof Error && error.cause && typeof error.cause === 'object'
+        ? error.cause.code
+        : null;
+  const errorTag = typeof errorCode === 'string' && /^[A-Z0-9_]+$/.test(errorCode) ? `${errorName}/${errorCode}` : errorName;
+  console.error(`Benchmark aborted (${errorTag}): verify staging authorization, origin, arguments, access key and readiness SHA.`);
   process.exitCode = 1;
 }

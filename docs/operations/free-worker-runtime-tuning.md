@@ -39,8 +39,10 @@ Gateway 默认开启 `AIG_HOT_PATH_GUARDS`：无活跃失败记录时跳过仅�
 在相同地区、Node 版本、测试节点、模型、路由配置与请求长度下分别测量基线 SHA 和候选 SHA；先以模拟上游运行，再在获准的免费测试池小流量运行。每轮明确请求数量及并发，不超过脚本的安全上限；先低并发，再逐级增加，达到错误或额度阈值停止，不自动重试。示例（替换测试地址、SHA 和模型）：
 
 ```bash
-node scripts/benchmark-gateway.mjs --confirm-staging --url https://staging.example.invalid --expected-sha <full-sha> --chat-model <model> --requests 100 --concurrency 4
+node scripts/benchmark-gateway.mjs --confirm-staging --url https://staging.example.invalid --expected-sha <full-sha> --chat-model <model> --requests 100 --concurrency 4 --rounds 3 --report-file ./gateway-baseline-<full-sha>.json
 ```
+
+`--rounds 3` 顺序重复完全相同的负载；报告包含逐轮及合并分位数、成功请求/Token 吞吐、HTTP 状态比例、派发与 usage 覆盖、构建 SHA 和节点规模。`--report-file` 必须指向新文件，脚本拒绝覆盖；报告不保存访问 Key、请求内容或目标 URL。Worker CPU/内存、KV、D1、Tier 2 兜底比例、免费容量利用率和恢复时间若无法从公开观测取得，会写为 `null`。三轮通过仍只证明该目标环境的数据，不能代替对 Provider 费用和生产资源的单独核实。
 
 另加 `--stream` 测试 Chat SSE，使用 `--prompt-chars` 测试长请求。`--stream-usage` 会显式请求 `stream_options.include_usage`，仅在确认目标 provider 兼容时启用；未启用时仍会读取响应中自然提供的 usage。重复相同负载至少三轮，分别保留报告，不将短时突发 RPS 换算为可持续日吞吐。闭环固定并发模型并非恒定到达率，报告只覆盖 Chat Completions，不替代现有 Responses、Messages、工具调用及视觉合同。SSE 成功要求非空文本、结束原因和 DONE，TTFT 是客户端首次收到文本的时刻，不是上游计算时长；非流式无 TTFT 数据。错误、超时、不完整响应和部署版本变化返回非零退出状态。派发头缺失时保留未知样本，不按零派发计费。报告总 Token 用量覆盖率、完整成功 Token/s 与成功 Token/物理派发；只有全部成功响应均报告 `total_tokens` 时才给出完整 `successful_tokens_per_second`，覆盖不全时该值为 `null`，另提供 `reported_successful_tokens_per_second` 表示已报告用量的吞吐。完整 Token/物理派发还要求所有请求都有派发头，分母包含失败请求的物理派发；派发覆盖不全时该值为 `null`，另保留同一成功响应内 usage/派发均已知的配对效率。缺失 usage 保持 `null`，不按零或字符数估算；usage 是协议报告值，不等同于供应商最终结算账单。
 
