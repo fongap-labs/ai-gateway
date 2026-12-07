@@ -3,6 +3,7 @@ import { FIRST_EVENT_MAX_SSE_LINE } from './guard.ts';
 import { SseLifecycleObserver, type SseProtocol } from './sse-lifecycle.ts';
 
 const TRACK_MAX_LINE_BUFFER = FIRST_EVENT_MAX_SSE_LINE;
+const TRACK_MAX_DECODE_BYTES = 16 * 1024;
 const rewrittenStreamEncoder = new TextEncoder();
 
 export type TrackStreamEndInfo = {
@@ -83,13 +84,13 @@ export function trackStreamResponse(
   }
   const reader = response.body.getReader();
   const encoder = rewriteModel !== undefined ? rewrittenStreamEncoder : null;
-  const tailDecoder = encoder || !protocol ? new TextDecoder() : null;
+  const needsSequenceTracking = interruptionChunk && (!protocol || protocol === 'openai_responses');
+  const tailDecoder = encoder || !protocol || needsSequenceTracking ? new TextDecoder() : null;
   let lineBuffer = '';
   let diagnosticTail = '';
   let hasSeenErrorEvent = false;
   let hasSeenTerminalFailure = false;
   const lifecycle = protocol ? new SseLifecycleObserver(protocol) : null;
-  const sequenceDecoder = interruptionChunk && (!protocol || protocol === 'openai_responses') ? new TextDecoder() : null;
   let sequenceTail = '';
   let completionSeen = lifecycle ? false : !completionMarker;
   let completionAt: number | null = null;
@@ -143,18 +144,16 @@ export function trackStreamResponse(
     }
   };
 
-  const scanSequenceNumbers = (bytes: Uint8Array) => {
-    if (!sequenceDecoder) return;
-    for (let offset = 0; offset < bytes.byteLength; offset += 16 * 1024) {
-      const text = sequenceTail + sequenceDecoder.decode(bytes.subarray(offset, offset + 16 * 1024), { stream: true });
-      const sequencePattern = /"sequence_number"\s*:\s*(\d+)/g;
-      let match = sequencePattern.exec(text);
-      while (match) {
-        nextSequenceNumber = Math.max(nextSequenceNumber, Number(match[1]) + 1);
-        match = sequencePattern.exec(text);
-      }
-      sequenceTail = text.slice(-128);
+  const scanSequenceNumbers = (text: string) => {
+    if (!needsSequenceTracking) return;
+    const scanWindow = sequenceTail + text;
+    const sequencePattern = /"sequence_number"\s*:\s*(\d+)/g;
+    let match = sequencePattern.exec(scanWindow);
+    while (match) {
+      nextSequenceNumber = Math.max(nextSequenceNumber, Number(match[1]) + 1);
+      match = sequencePattern.exec(scanWindow);
     }
+    sequenceTail = scanWindow.slice(-128);
   };
 
   const finalize = (result: 'success' | 'failure' | 'neutral') => {
@@ -291,7 +290,10 @@ export function trackStreamResponse(
       if (done) {
         const trailingText = tailDecoder?.decode() ?? '';
         if (tailDecoder) {
-          if (trailingText) lifecycle?.push(trailingText);
+          if (trailingText) {
+            lifecycle?.push(trailingText);
+            scanSequenceNumbers(trailingText);
+          }
           lifecycle?.flush();
         } else {
           lifecycle?.finishBytes();
@@ -326,12 +328,20 @@ export function trackStreamResponse(
       receivedBytes += value.byteLength;
       let decoded = '';
       if (tailDecoder) {
-        decoded = tailDecoder.decode(value, { stream: true });
-        lifecycle?.push(decoded);
+        if (needsSequenceTracking) {
+          for (let offset = 0; offset < value.byteLength; offset += TRACK_MAX_DECODE_BYTES) {
+            const chunk = tailDecoder.decode(value.subarray(offset, offset + TRACK_MAX_DECODE_BYTES), { stream: true });
+            decoded += chunk;
+            lifecycle?.push(chunk);
+            scanSequenceNumbers(chunk);
+          }
+        } else {
+          decoded = tailDecoder.decode(value, { stream: true });
+          lifecycle?.push(decoded);
+        }
       } else {
         lifecycle?.pushBytes(value);
       }
-      scanSequenceNumbers(value);
       if (!hasSeenErrorEvent || !completionSeen) {
         if (lifecycle) {
           completionSeen = hasCleanCompletion(lifecycle);

@@ -141,6 +141,32 @@ for (const { protocol, wire, tokens } of wires) {
 }
 
 {
+  const wire = wires.find((entry) => entry.protocol === 'openai_responses').wire;
+  const sourceBytes = encoder.encode(wire);
+  const originalDecode = TextDecoder.prototype.decode;
+  let decodedBytes = 0;
+  TextDecoder.prototype.decode = function (input, ...args) {
+    if (input instanceof Uint8Array) decodedBytes += input.byteLength;
+    return originalDecode.call(this, input, ...args);
+  };
+  try {
+    const callbacks = counters();
+    const tracked = trackStreamResponse(chunkedResponse(wire, 3), {
+      protocol: 'openai_responses',
+      idleTimeoutMs: 1000,
+      interruptionChunk: (_reason, details) => encoder.encode(`data: {"sequence_number":${details?.nextSequenceNumber ?? 0}}\n\n`),
+      ...callbacks,
+    });
+    const output = await tracked.arrayBuffer();
+    assert.deepEqual(Buffer.from(output), Buffer.from(sourceBytes), 'Responses tracking preserves upstream bytes');
+    assert.equal(decodedBytes, sourceBytes.byteLength, 'Responses lifecycle and interruption sequence tracking share one UTF-8 decode');
+    assert.equal(callbacks.record.success, 1);
+  } finally {
+    TextDecoder.prototype.decode = originalDecode;
+  }
+}
+
+{
   const wire = wires[0].wire;
   const callbacks = counters();
   const result = trackStreamResponse(chunkedResponse(wire, 5), {
