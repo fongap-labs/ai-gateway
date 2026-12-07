@@ -544,6 +544,6 @@ async function deliver(response: Response, loopCtx: LoopContext): Promise<Respon
   }
   const plan = loopCtx.edgeCachePlan;
   if (!plan || response.status !== 200) return response;
-  await storeEdgeCacheResponse(loopCtx.ctx, plan.keyRequest, response.clone(), plan.ttlSec, plan.stream, plan.route, loopCtx.request.signal);
+  await storeEdgeCacheResponse(loopCtx.ctx, plan.keyRequest, response, plan.ttlSec, plan.stream, plan.route, loopCtx.request.signal);
   return injectMissHeader(response, loopCtx.request, loopCtx.env);
 }

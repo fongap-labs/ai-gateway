@@ -42,6 +42,16 @@ try {
 }
 
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+const previousClone = Object.getOwnPropertyDescriptor(Response.prototype, 'clone');
+const nativeClone = Response.prototype.clone;
+let cloneCalls = 0;
+Object.defineProperty(Response.prototype, 'clone', {
+  configurable: true,
+  value(...args) {
+    cloneCalls++;
+    return nativeClone.apply(this, args);
+  },
+});
 let storedBody;
 let resolveStored;
 let timeout;
@@ -62,6 +72,78 @@ Object.defineProperty(globalThis, 'caches', {
 });
 
 try {
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: {} });
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/cache-key'),
+    new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
+    60,
+    false,
+    'openai_chat',
+  );
+  assert.equal(cloneCalls, 0, 'a missing Cache API must not tee the response body');
+
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: { async put() {} } } });
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/cache-key'),
+    new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
+    60,
+    true,
+    'openai_chat',
+  );
+  assert.equal(cloneCalls, 0, 'a response with a mismatched cache representation must not tee its body');
+
+  const alreadyAborted = new AbortController();
+  alreadyAborted.abort();
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/cache-key'),
+    new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
+    60,
+    false,
+    'openai_chat',
+    alreadyAborted.signal,
+  );
+  assert.equal(cloneCalls, 0, 'an already-cancelled cache task must not tee the response body');
+
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/cache-key'),
+    new Response('{"ok":true}', { headers: { 'content-type': 'application/json', 'content-length': '10000000' } }),
+    60,
+    false,
+    'openai_chat',
+  );
+  assert.equal(cloneCalls, 0, 'a response above the cache size limit must not tee its body');
+
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: { default: { async put(_key, response) { await response.text(); } } },
+  });
+  const cacheableResponse = new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/cache-key'),
+    cacheableResponse,
+    60,
+    false,
+    'openai_chat',
+  );
+  assert.equal(cloneCalls, 1, 'a cacheable response tees its body exactly once for storage');
+  assert.equal(await cacheableResponse.text(), '{"ok":true}', 'cache storage must leave the client response readable');
+
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      default: {
+        async put(_key, response) {
+          storedBody = await response.text();
+          resolveStored();
+        },
+      },
+    },
+  });
   const fallback = storeEdgeCacheResponse(
     {
       waitUntil() {
@@ -77,10 +159,13 @@ try {
   await fallback;
   await stored;
   assert.equal(storedBody, '{"ok":true}', 'fallback must await the cache write after registration fails');
+  assert.equal(cloneCalls, 2, 'the cache fallback also clones only after accepting the response');
 } finally {
   clearTimeout(timeout);
   if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
   else delete globalThis.caches;
+  if (previousClone) Object.defineProperty(Response.prototype, 'clone', previousClone);
+  else delete Response.prototype.clone;
 }
 
 console.log('Edge-cache scope reuse, cache-route and background registration contracts passed.');

@@ -264,10 +264,14 @@ export async function storeEdgeCacheResponse(
   const ct = response.headers.get('content-type') || '';
   const isStream = /text\/event-stream/i.test(ct);
   if (isStream !== isStreamExpected || (!isStream && !/json/i.test(ct))) return;
+  if (signal?.aborted) return;
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_CACHED_BYTES) return;
+  const cacheResponse = response.clone();
   const buffering = response.headers.get('x-accel-buffering');
   const task = (async () => {
     const route = routeHint || decodeURIComponent(new URL(keyRequest.url).pathname.split('/').filter(Boolean).at(-2) || '');
-    const bytes = await readCachedResponseBytes(response, MAX_CACHED_BYTES, isStream ? protocolForRoute(route) : undefined, signal);
+    const bytes = await readCachedResponseBytes(cacheResponse, MAX_CACHED_BYTES, isStream ? protocolForRoute(route) : undefined, signal);
     if (bytes === null || (!isStream && !jsonResponseIsCacheSafe(bytes))) return;
     if (signal?.aborted) return;
     const headers = new Headers({ 'content-type': ct });

@@ -36,6 +36,10 @@ Gateway 默认开启 `AIG_HOT_PATH_GUARDS`：无活跃失败记录时跳过仅�
 
 复现候选测量：`node scripts/benchmark-stream-tracking.mjs --streams 500`。基线来自该 PR 基点 `545677592510aaf85b7e8d29ed30535dd5a28f61` 的 `src/stream/track.ts`；脚本仅生成本地合成流，不调用 Provider 或远程状态服务。
 
+### 边缘缓存延迟克隆响应
+
+交付路径现在将原始 `Response` 传给缓存写入函数；函数仅在 Cache API 存在、状态与正文有效、JSON/SSE 表示匹配、缓存任务未取消且已声明正文不超过既有上限后才调用 `Response.clone()`。未进入缓存存储的响应不创建 tee 分支；被接受的响应仍只克隆一次，并保留客户端正文可读。`scripts/check-edge-cache-background.mjs` 以克隆调用计数覆盖 Cache API 缺失、JSON/SSE 不匹配、预先取消、超限与成功写入路径。该回归证明分支创建减少，不量化实际 Worker CPU 或峰值内存收益；线上收益仍待授权环境测量。
+
 节点状态清理仅淘汰无在途请求、无冷却、无熔断、无连续失败证据的空闲状态；开路或半开节点必须保留到恢复探测结束，避免内存清理把故障节点重新视为健康。该保护只影响 isolate 内存，不增加 KV/D1 操作。
 
 未修改跨请求节点配置缓存。没有可信的配置版本与失效机制时，跨环境共享凭据缓存可能引入热更新和安全风险。
