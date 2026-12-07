@@ -1,7 +1,7 @@
 import { tier1CapacityPredictions } from '../../../src/reliability/tier1-capacity.ts';
 import { tier1CanAcceptHedge, tier1ProviderModelHeatFactor, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
 import { claimTier1Slot, isTier1CandidateEligible, makeTier1ReleaseToken } from '../../../src/reliability/tier1-state.ts';
-import { calculateTier1Score, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
+import { calculateTier1Score, tier1TokenThroughputBaseline, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { PickedCandidate, RoutableRequest } from '../../../src/types/scheduler.ts';
 import { cryptoRng } from '../../../src/utils/crypto-rng.ts';
@@ -40,6 +40,7 @@ export function pickTier1Candidate(
     knownModels = null,
     raceLostIds = null,
     maxInFlight = null,
+    remainingBudgetMs,
   }: {
     affinityAccountId?: string | null;
     evaluateAffinity?: boolean;
@@ -49,6 +50,7 @@ export function pickTier1Candidate(
     knownModels?: ReadonlySet<string> | null;
     raceLostIds?: Set<string> | null;
     maxInFlight?: number | null;
+    remainingBudgetMs?: number;
   } = {},
 ): PickedCandidate | null {
   const eligible: RuntimeNode[] = [];
@@ -62,6 +64,7 @@ export function pickTier1Candidate(
   }
   if (eligible.length === 0) return null;
   const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
+  const tokenThroughputBaseline = tier1TokenThroughputBaseline(eligible, capacityPredictionByNode);
 
   const affinityIndex = affinityAccountId ? eligible.findIndex((n) => n.id === affinityAccountId) : -1;
   const affinityNode = affinityIndex >= 0 ? (eligible[affinityIndex] ?? null) : null;
@@ -84,6 +87,7 @@ export function pickTier1Candidate(
       ttftBaseline,
       providerModelHeatFactorFor(node),
       capacityPredictionByNode.get(node.id),
+      { requestBodyChars: req.bodyChars, remainingBudgetMs, tokenThroughputBaseline },
     );
   };
 
@@ -166,7 +170,8 @@ export function tier1ModelAvailability(
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);
-  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now);
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
+  const tokenThroughputBaseline = tier1TokenThroughputBaseline(eligible, capacityPredictionByNode);
   const providerModelHeatFactorFor = createProviderModelHeatFactorLookup(req.model, now);
   let best = Infinity;
   for (const node of eligible) {
@@ -181,6 +186,7 @@ export function tier1ModelAvailability(
         baseline,
         providerModelHeatFactorFor(node),
         capacityPredictionByNode.get(node.id),
+        { requestBodyChars: req.bodyChars, tokenThroughputBaseline },
       ),
     );
   }

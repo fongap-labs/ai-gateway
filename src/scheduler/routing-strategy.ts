@@ -15,6 +15,7 @@ export type RoutingPickOptions = {
   excludeIds?: ReadonlySet<string> | null;
   raceLostIds?: Set<string> | null;
   maxInFlight?: number | null;
+  remainingBudgetMs?: number;
 };
 
 export interface RoutingStrategy {

@@ -51,6 +51,7 @@ type PickForTierOpts = {
   excludeId?: string | null;
   raceLostIds?: Set<string> | null;
   maxInFlight?: number | null;
+  remainingBudgetMs?: number;
 };
 
 export function pickForTier(

@@ -14,6 +14,7 @@ import { buildBudgetExhaustedResponse, buildClientErrorResponse, summarizeFailov
 import { loadExecutionConfig } from '../src/config/nodes.ts';
 import { classifyUpstreamStatus, KIND } from '../src/reliability/classify.ts';
 import { __resetKeyGroupForTests, credentialPeers, credentialSlotId, noteKeyGroup429 } from '../src/reliability/shared-credential-group.ts';
+import { __resetTier1CapacityForTests, recordCapacityObservation, tier1CapacityPrediction } from '../src/reliability/tier1-capacity.ts';
 import {
   __resetTier1HeatForTests,
   recordTier1ProviderModelRateLimit,
@@ -22,7 +23,7 @@ import {
   tier1ProviderModelRateLimitCount,
 } from '../src/reliability/tier1-heat.ts';
 import { __resetTier1StateForTests, getTier1Account, getTier1Model, getTier1ModelPerf, recordTier1Ttft } from '../src/reliability/tier1-state.ts';
-import { tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
+import { calculateTier1Score, tier1TokenThroughputBaseline, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const missing422 = classifyUpstreamStatus(422, new Headers(), {}, Date.now(), 'No endpoints found for model physical-max');
 assert.equal(missing422.kind, KIND.MODEL_MISSING);
@@ -732,4 +733,268 @@ for (const [model, samples, expected] of [
 }
 __resetTier1StateForTests();
 
-console.log('Tier 1 reliability, TTFT median and anonymous failover diagnostics contracts passed offline.');
+__resetTier1CapacityForTests();
+const capacityConfidenceModel = 'capacity-confidence-model';
+const capacityConfidenceNode = {
+  id: 'capacity-confidence-node',
+  tier: 'tier-1',
+  provider: 'simulation',
+  baseUrl: 'https://simulation.invalid',
+  models: { [capacityConfidenceModel]: capacityConfidenceModel },
+};
+const capacityConfidenceNow = 1_000_000;
+recordCapacityObservation(capacityConfidenceNode, { outcome: 'failure', elapsedMs: 1000 }, capacityConfidenceNow, capacityConfidenceModel);
+let capacityConfidence = tier1CapacityPrediction(capacityConfidenceNode, capacityConfidenceNow, capacityConfidenceModel);
+assert.equal(capacityConfidence.observationConfidence, 0.125, 'failure observations should increase success-rate confidence');
+assert.equal(
+  capacityConfidence.tokenThroughputConfidence,
+  0,
+  'failures without successful token usage should not increase token-throughput confidence',
+);
+recordCapacityObservation(
+  capacityConfidenceNode,
+  { outcome: 'success', consumedTokens: 50, elapsedMs: 1000 },
+  capacityConfidenceNow + 1,
+  capacityConfidenceModel,
+);
+capacityConfidence = tier1CapacityPrediction(capacityConfidenceNode, capacityConfidenceNow + 1, capacityConfidenceModel);
+assert.equal(capacityConfidence.observationConfidence, 0.25);
+assert.equal(capacityConfidence.tokenThroughputConfidence, 0.125, 'token-throughput confidence should count successful usage samples separately');
+assert.equal(capacityConfidence.observedTokenThroughput, 50);
+__resetTier1CapacityForTests();
+
+const simulationModel = 'offline-adaptive-scheduling';
+const simulationNodes = [
+  {
+    id: 'fast-unreliable',
+    provider: 'simulation',
+    tier: 'tier-1',
+    models: { [simulationModel]: simulationModel },
+    successRate: 0.55,
+    rateLimitRate: 0.15,
+    serverFailureRate: 0.3,
+    tokenRate: 38,
+    ttft: 80,
+  },
+  {
+    id: 'reliable-throughput',
+    provider: 'simulation',
+    tier: 'tier-1',
+    models: { [simulationModel]: simulationModel },
+    successRate: 0.97,
+    rateLimitRate: 0.01,
+    serverFailureRate: 0.02,
+    tokenRate: 78,
+    ttft: 130,
+  },
+  {
+    id: 'balanced',
+    provider: 'simulation',
+    tier: 'tier-1',
+    models: { [simulationModel]: simulationModel },
+    successRate: 0.82,
+    rateLimitRate: 0.04,
+    serverFailureRate: 0.14,
+    tokenRate: 55,
+    ttft: 115,
+  },
+];
+for (const node of simulationNodes) {
+  for (let i = 0; i < 3; i++) recordTier1Ttft(node.id, simulationModel, node.ttft);
+}
+const simulatedOutputTokens = 25;
+const simulatedBudgetMs = 700;
+const simulatedTier2LatencyMs = 50 + (simulatedOutputTokens * 1000) / 50;
+const simulationCapacity = new Map(
+  simulationNodes.map((node) => [
+    node.id,
+    {
+      quotaDomainId: `simulation-${node.id}`,
+      isNearLimit: false,
+      remainingRequests: null,
+      remainingTokens: null,
+      requestRateLimit: null,
+      tokenRateLimit: null,
+      resetAtMs: 0,
+      inFlightRequests: 2,
+      reservedRequests: 0,
+      reservedTokens: null,
+      observedSuccessRate: node.successRate,
+      observedRequestThroughput: 1000 / (node.ttft + (simulatedOutputTokens * 1000) / node.tokenRate),
+      observedTokenThroughput: node.tokenRate,
+      observationConfidence: 1,
+      tokenThroughputConfidence: 1,
+      estimatedAvailableRequests: null,
+      estimatedAvailableTokens: null,
+      estimatedAvailableCapacityFraction: 0.8,
+      confidence: 0.5,
+      lastObservedAt: 1_000_000,
+    },
+  ]),
+);
+const simulationThroughputBaseline = tier1TokenThroughputBaseline(simulationNodes, simulationCapacity);
+const simulationTtftBaseline = tier1TtftBaseline(simulationModel, simulationNodes);
+function fixedSeed(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+}
+function percentile(values, fraction) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+}
+function simulateP2c(adaptive, seed) {
+  const rng = fixedSeed(seed);
+  const requests = 1000;
+  let deliveredTokens = 0;
+  let successfulRequests = 0;
+  let tier1Dispatches = 0;
+  let tier2FallbackRequests = 0;
+  let rateLimits = 0;
+  let scoreEvaluations = 0;
+  let totalElapsedMs = 0;
+  const requestLatenciesMs = [];
+  const tier1DispatchesByNode = new Map(simulationNodes.map((node) => [node.id, 0]));
+  for (let request = 0; request < requests; request++) {
+    const attemptedIds = new Set();
+    let elapsedMs = 0;
+    let delivered = false;
+    while (attemptedIds.size < simulationNodes.length && elapsedMs < simulatedBudgetMs) {
+      const eligible = simulationNodes.filter((node) => !attemptedIds.has(node.id));
+      const scoreFor = (node) => {
+        scoreEvaluations++;
+        return calculateTier1Score(
+          node,
+          simulationModel,
+          simulationNodes,
+          1,
+          1_000_000,
+          simulationTtftBaseline,
+          1,
+          simulationCapacity.get(node.id),
+          adaptive
+            ? {
+                requestBodyChars: 36_000,
+                remainingBudgetMs: simulatedBudgetMs - elapsedMs,
+                tokenThroughputBaseline: simulationThroughputBaseline,
+              }
+            : undefined,
+        );
+      };
+      let winner;
+      if (eligible.length === 1) {
+        winner = eligible[0];
+      } else {
+        const firstIndex = Math.floor(rng() * eligible.length);
+        let secondIndex = Math.floor(rng() * (eligible.length - 1));
+        if (secondIndex >= firstIndex) secondIndex++;
+        const first = eligible[firstIndex];
+        const second = eligible[secondIndex];
+        winner = scoreFor(first) <= scoreFor(second) ? first : second;
+      }
+      attemptedIds.add(winner.id);
+      tier1Dispatches++;
+      tier1DispatchesByNode.set(winner.id, tier1DispatchesByNode.get(winner.id) + 1);
+      const outcome = rng();
+      if (outcome < winner.rateLimitRate) {
+        rateLimits++;
+        elapsedMs += 60;
+        continue;
+      }
+      if (outcome < winner.rateLimitRate + winner.serverFailureRate) {
+        elapsedMs += 60;
+        continue;
+      }
+      const completionMs = winner.ttft + (simulatedOutputTokens * 1000) / winner.tokenRate;
+      if (completionMs > simulatedBudgetMs - elapsedMs) {
+        elapsedMs = simulatedBudgetMs;
+        break;
+      }
+      elapsedMs += completionMs;
+      successfulRequests++;
+      deliveredTokens += simulatedOutputTokens;
+      delivered = true;
+      break;
+    }
+    if (!delivered && simulatedBudgetMs - elapsedMs >= simulatedTier2LatencyMs) {
+      tier2FallbackRequests++;
+      elapsedMs += simulatedTier2LatencyMs;
+      if (rng() < 0.96) {
+        successfulRequests++;
+        deliveredTokens += simulatedOutputTokens;
+        delivered = true;
+      }
+    }
+    totalElapsedMs += elapsedMs;
+    requestLatenciesMs.push(elapsedMs);
+  }
+  const dispatches = tier1Dispatches + tier2FallbackRequests;
+  return {
+    requests,
+    successfulRequests,
+    deliveredTokens,
+    successfulRequestRate: successfulRequests / requests,
+    successfulTokenThroughput: (deliveredTokens * 1000) / totalElapsedMs,
+    p95LatencyMs: percentile(requestLatenciesMs, 0.95),
+    p99LatencyMs: percentile(requestLatenciesMs, 0.99),
+    dispatchAmplification: dispatches / requests,
+    tier2UsageRate: tier2FallbackRequests / requests,
+    rateLimitRate: rateLimits / dispatches,
+    idleNodeRate: [...tier1DispatchesByNode.values()].filter((count) => count === 0).length / simulationNodes.length,
+    scoreEvaluationsPerRequest: scoreEvaluations / requests,
+  };
+}
+const baselineSimulation = simulateP2c(false, 0x71e1);
+const adaptiveSimulation = simulateP2c(true, 0x71e1);
+assert(
+  adaptiveSimulation.successfulRequestRate >= baselineSimulation.successfulRequestRate,
+  'adaptive scheduling must not reduce successful request volume in the paired fixture',
+);
+assert(
+  adaptiveSimulation.deliveredTokens > baselineSimulation.deliveredTokens,
+  `fixed-seed offline simulation should improve delivered output tokens (${adaptiveSimulation.deliveredTokens} vs ${baselineSimulation.deliveredTokens})`,
+);
+assert(adaptiveSimulation.successfulTokenThroughput > baselineSimulation.successfulTokenThroughput);
+assert(adaptiveSimulation.p95LatencyMs <= baselineSimulation.p95LatencyMs);
+assert(adaptiveSimulation.p99LatencyMs <= baselineSimulation.p99LatencyMs);
+assert(adaptiveSimulation.dispatchAmplification <= baselineSimulation.dispatchAmplification);
+assert(adaptiveSimulation.tier2UsageRate <= baselineSimulation.tier2UsageRate);
+assert(adaptiveSimulation.rateLimitRate <= baselineSimulation.rateLimitRate);
+assert(adaptiveSimulation.idleNodeRate <= baselineSimulation.idleNodeRate);
+assert(adaptiveSimulation.scoreEvaluationsPerRequest <= baselineSimulation.scoreEvaluationsPerRequest);
+assert.equal(
+  calculateTier1Score(
+    simulationNodes[1],
+    simulationModel,
+    simulationNodes,
+    1,
+    1_000_000,
+    simulationTtftBaseline,
+    1,
+    simulationCapacity.get('reliable-throughput'),
+    { requestBodyChars: 36_000, remainingBudgetMs: simulatedBudgetMs, tokenThroughputBaseline: simulationThroughputBaseline },
+  ) <
+    calculateTier1Score(
+      simulationNodes[0],
+      simulationModel,
+      simulationNodes,
+      1,
+      1_000_000,
+      simulationTtftBaseline,
+      1,
+      simulationCapacity.get('fast-unreliable'),
+      { requestBodyChars: 36_000, remainingBudgetMs: simulatedBudgetMs, tokenThroughputBaseline: simulationThroughputBaseline },
+    ),
+  true,
+  'confidence-weighted reliability and token throughput should overcome a modest TTFT disadvantage',
+);
+console.log(
+  `Offline fixed-seed Tier 1 simulation (synthetic, not production): success ${baselineSimulation.successfulRequestRate.toFixed(3)} -> ${adaptiveSimulation.successfulRequestRate.toFixed(3)}, delivered tokens ${baselineSimulation.deliveredTokens} -> ${adaptiveSimulation.deliveredTokens}, successful tokens/s ${baselineSimulation.successfulTokenThroughput.toFixed(2)} -> ${adaptiveSimulation.successfulTokenThroughput.toFixed(2)}, P95/P99 ${baselineSimulation.p95LatencyMs}/${baselineSimulation.p99LatencyMs} -> ${adaptiveSimulation.p95LatencyMs}/${adaptiveSimulation.p99LatencyMs} ms, dispatch amplification ${baselineSimulation.dispatchAmplification.toFixed(3)} -> ${adaptiveSimulation.dispatchAmplification.toFixed(3)}, Tier 2 use ${baselineSimulation.tier2UsageRate.toFixed(3)} -> ${adaptiveSimulation.tier2UsageRate.toFixed(3)}, 429 rate ${baselineSimulation.rateLimitRate.toFixed(3)} -> ${adaptiveSimulation.rateLimitRate.toFixed(3)}, idle-node rate ${baselineSimulation.idleNodeRate.toFixed(3)} -> ${adaptiveSimulation.idleNodeRate.toFixed(3)}, score evaluations/request ${baselineSimulation.scoreEvaluationsPerRequest.toFixed(2)} -> ${adaptiveSimulation.scoreEvaluationsPerRequest.toFixed(2)}.`,
+);
+
+__resetTier1StateForTests();
+
+console.log('Tier 1 reliability, adaptive scheduling, TTFT median and anonymous failover diagnostics contracts passed offline.');

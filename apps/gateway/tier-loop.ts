@@ -125,6 +125,7 @@ export async function runTierLoop(
         rng: tier1Rng,
         raceLostIds,
         maxInFlight: policy.maxInFlight ?? null,
+        remainingBudgetMs,
       };
       syncRetryAttemptHistory(retryHistory, state.attempts, knownNodeById);
       const strictlyAttempted =

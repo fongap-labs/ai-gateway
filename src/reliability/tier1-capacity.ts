@@ -16,6 +16,7 @@ type CapacityDomainState = {
   observedSuccessRate: number | null;
   observedRequestThroughput: number | null;
   observedTokenThroughput: number | null;
+  tokenThroughputSampleCount: number;
   sampleCount: number;
   windowStartedAt: number;
   lastObservedAt: number;
@@ -35,6 +36,8 @@ export type Tier1CapacityPrediction = {
   observedSuccessRate: number | null;
   observedRequestThroughput: number | null;
   observedTokenThroughput: number | null;
+  observationConfidence: number;
+  tokenThroughputConfidence: number;
   estimatedAvailableRequests: number | null;
   estimatedAvailableTokens: number | null;
   estimatedAvailableCapacityFraction: number | null;
@@ -79,6 +82,7 @@ function stateFor(domainId: string, now: number): CapacityDomainState {
     observedSuccessRate: null,
     observedRequestThroughput: null,
     observedTokenThroughput: null,
+    tokenThroughputSampleCount: 0,
     sampleCount: 0,
     windowStartedAt: now,
     lastObservedAt: now,
@@ -186,6 +190,8 @@ function predictDomainCapacity(
     observedSuccessRate: state?.observedSuccessRate ?? null,
     observedRequestThroughput: state?.observedRequestThroughput ?? null,
     observedTokenThroughput: state?.observedTokenThroughput ?? null,
+    observationConfidence: state ? clamp01(state.sampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0,
+    tokenThroughputConfidence: state ? clamp01(state.tokenThroughputSampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0,
     estimatedAvailableRequests: remainingRequests,
     estimatedAvailableTokens: remainingTokens,
     estimatedAvailableCapacityFraction,
@@ -245,8 +251,10 @@ export function recordCapacityObservation(
     const requestsPerSecond = outcome === 'success' ? 1000 / Math.max(1, elapsedMs) : 0;
     state.observedRequestThroughput = sampleEwma(state.observedRequestThroughput, requestsPerSecond, sampleCount);
     if (outcome === 'success' && hasValidTokenCount) {
+      const tokenThroughputSampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.tokenThroughputSampleCount + 1);
       const tokensPerSecond = (consumedTokens * 1000) / Math.max(1, elapsedMs);
-      state.observedTokenThroughput = sampleEwma(state.observedTokenThroughput, tokensPerSecond, sampleCount);
+      state.observedTokenThroughput = sampleEwma(state.observedTokenThroughput, tokensPerSecond, tokenThroughputSampleCount);
+      state.tokenThroughputSampleCount = tokenThroughputSampleCount;
     }
   }
   state.sampleCount = sampleCount;
