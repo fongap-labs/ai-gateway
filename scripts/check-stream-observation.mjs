@@ -140,7 +140,6 @@ for (const { protocol, wire, tokens } of wires) {
   assert.equal(callbacks.record.deliveries[0][tokens], 3);
 }
 
-
 {
   const wire = wires.find((entry) => entry.protocol === 'openai_responses').wire;
   const sourceBytes = encoder.encode(wire);
