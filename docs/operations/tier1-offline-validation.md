@@ -45,6 +45,7 @@ node scripts/check-two-tier-runtime.mjs
 | --- | --- | --- |
 | T01 配额预留与结算 | `node scripts/check-free-tier-efficiency.mjs` | 可信输出上限预留；实测 usage 只结算一次；dispatch 前失败退款、dispatch 后不退款；未知 token 消耗使该额度域暂不可选，直到新报告；请求/Token 余额分别保留 provider 报告和本地估值；旧 reservation 序号不能覆盖新反馈。 |
 | T01 容量趋势 | 同上 | 两次 Token 额度报告和实际 usage 形成消耗/恢复速率、预计耗尽时间、可持续吞吐；趋势因子进入既有 Tier 1 评分，未知额度没有合成成正余量。 |
+| T01 窗口恢复 | 同上 | 额度窗口重置或旧报告过期后，账户级新报告重新进入容量预测；无在途请求时按最新账户报告估算可用 Token，在途用量未知时仍保留未知估值。 |
 | T02 完成时延 | 同上及 `node scripts/check-effective-model-reliability.mjs` | 截止时间因子使用直接的成功请求时延或 TTFT；并发请求吞吐倒数不再充当单请求完成时延。 |
 | T03 并发闭环 | 同上 | 容量 2 与 8 的合成阶梯、启动突发、过载收缩、冷却期和渐进恢复；跨凭据共享额度域共用并发租约；重复释放不会减少在途计数。 |
 | T03 生命周期 | 同上、`node scripts/check-hedge-cancel.mjs`、`node scripts/check-two-tier-runtime.mjs` | 流完成、断流、客户端取消、hedge 败方取消和重试切换均验证租约释放；所有并发 scope 最终回到零。 |

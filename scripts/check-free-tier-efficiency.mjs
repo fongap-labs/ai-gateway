@@ -760,6 +760,44 @@ assert.ok((quotaTrendPrediction?.estimatedTimeToExhaustMs ?? 0) > 0);
 assert.ok((quotaTrendPrediction?.sustainableTokenThroughput ?? 0) > 0);
 assert.ok(estimatedCapacityFactor(quotaTrendPrediction) > 1, 'quota trend modifies the existing capacity score factor');
 
+for (const [label, initialResetAt, elapsedAfterInitialReport] of [
+  ['window reset', now + 1_000, 1_001],
+  ['stale report expiry', 0, 5 * 60_000 + 1],
+]) {
+  __resetTier1StateForTests();
+  __resetTier1CapacityForTests();
+  const fallbackNode = { ...quotaTrendNode, id: `quota-reset-fallback-${label.replaceAll(' ', '-')}` };
+  const fallbackReportToken = {
+    accountId: fallbackNode.id,
+    modelId: model,
+    released: false,
+    settled: false,
+    quotaReserved: 0,
+    quotaReported: false,
+    quotaDomainId: fallbackNode.id,
+    quotaAccountState: true,
+  };
+  const firstResetAt = initialResetAt > 0 ? initialResetAt : undefined;
+  assert.equal(
+    recordTier1QuotaReport(
+      fallbackNode.id,
+      { remainingTokens: 100, limitTokens: 100, ...(firstResetAt ? { resetAtMs: firstResetAt } : {}) },
+      now,
+      fallbackReportToken,
+    ),
+    true,
+  );
+  const refreshAt = now + elapsedAfterInitialReport;
+  assert.equal(tier1CapacityPrediction(fallbackNode, refreshAt, model)?.reportedRemainingTokens, null);
+  assert.equal(
+    recordTier1QuotaReport(fallbackNode.id, { remainingTokens: 50, limitTokens: 100, resetAtMs: refreshAt + 60_000 }, refreshAt + 1),
+    true,
+  );
+  const refreshedPrediction = tier1CapacityPrediction(fallbackNode, refreshAt + 1, model);
+  assert.equal(refreshedPrediction?.reportedRemainingTokens, 50, `${label} allows fresh account fallback quota`);
+  assert.equal(refreshedPrediction?.estimatedAvailableTokens, 50, `${label} keeps new capacity in the scheduler projection`);
+}
+
 const inferenceDispatchSource = readFileSync(new URL('../apps/gateway/attempt/inference-dispatch.ts', import.meta.url), 'utf8');
 const generationDispatchSource = readFileSync(new URL('../apps/gateway/attempt/generation-dispatch.ts', import.meta.url), 'utf8');
 const currentReservationReport = /recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\), Date\.now\(\), c\.tier1ReleaseToken\)/;
