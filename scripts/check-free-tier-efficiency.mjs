@@ -15,7 +15,9 @@ import {
   tryAcquireConcurrencySlot,
 } from '../src/reliability/adaptive-concurrency.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
+import { peekNodeState, snapshotNode } from '../src/reliability/node-state.ts';
 import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
+import { runtimeStateStoreFor } from '../src/reliability/runtime-state-store.ts';
 import {
   __resetTier1CapacityForTests,
   estimatedCapacityFactor,
@@ -49,6 +51,7 @@ import {
   tier1HasDispatchableNode,
   tier1QuotaState,
 } from '../src/reliability/tier1-state.ts';
+import { tier1Accounts } from '../src/reliability/tier1-store.ts';
 import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const bufferSource = readFileSync(new URL('../packages/usage-store/buffer.ts', import.meta.url), 'utf8');
@@ -93,6 +96,26 @@ assert.equal(rateLimitWindowOf('Requests per minute reached; daily quota also li
 assert.equal(rateLimitWindowOf('Requests per minute reached; daily quota also listed', 3_600_000), 'quota');
 
 const quotaNow = 1_700_000_000_000;
+const unobservedNodeId = 'runtime-state-unobserved-node';
+const unobservedTier1Id = 'runtime-state-unobserved-tier1';
+const nodeStateStore = runtimeStateStoreFor({ tier: 'tier-2' });
+const tier1StateStore = runtimeStateStoreFor({ tier: 'tier-1' });
+assert.equal(peekNodeState(unobservedNodeId), null);
+assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).inFlight, 0);
+assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).circuit, 'closed');
+assert.equal(nodeStateStore.endpoint(unobservedNodeId, quotaNow).health, 50);
+assert.equal(peekNodeState(unobservedNodeId), null, 'read-only node projection must not allocate state');
+const unobservedNodeSnapshot = snapshotNode(unobservedNodeId, quotaNow);
+assert.equal(unobservedNodeSnapshot.health_score, 50);
+assert.equal(unobservedNodeSnapshot.circuit_state, 'closed');
+assert.equal(peekNodeState(unobservedNodeId), null, 'read-only node snapshots must not allocate state');
+assert.equal(nodeStateStore.account(unobservedNodeId, quotaNow).quota.state, 'unknown');
+assert.equal(nodeStateStore.model(unobservedNodeId, 'unknown-model', quotaNow), null);
+assert.equal(tier1Accounts.has(unobservedTier1Id), false);
+assert.equal(tier1StateStore.endpoint(unobservedTier1Id, quotaNow).inFlight, 0);
+assert.equal(tier1StateStore.account(unobservedTier1Id, quotaNow).quota.state, 'unknown');
+assert.equal(tier1StateStore.model(unobservedTier1Id, 'unknown-model', quotaNow), null);
+assert.equal(tier1Accounts.has(unobservedTier1Id), false, 'read-only Tier 1 projection must not allocate state');
 for (const protocol of ['openai', 'anthropic']) {
   const headerName = (dimension, kind) =>
     protocol === 'openai' ? 'x-ratelimit-' + kind + '-' + dimension : 'anthropic-ratelimit-' + dimension + '-' + kind;
