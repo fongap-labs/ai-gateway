@@ -91,7 +91,7 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
     const errorText = await safeReadErrorBody(upstream, 4096, c.attemptDeadlineMs);
     const classification = classifyUpstreamStatus(upstream.status, upstream.headers, env, undefined, errorText);
     recordOutcome(state, node, classification, c, { latencyMs: c.headersMs, status: upstream.status });
-    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers), Date.now(), c.tier1ReleaseToken);
     if (upstream.status === 429 || upstream.status === 404) return { rotate: true, kind: classification.kind };
     return {
       response: gatewayError(
@@ -110,7 +110,7 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
   if (upstream.headers.get('x-aig-generation-normalized') !== 'true') {
     detach();
     const outcome = terminate(c, 502, 'gateway_generation_contract_invalid', 'Private image-generation response contract was invalid.', true);
-    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers));
+    if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers), Date.now(), c.tier1ReleaseToken);
     return outcome;
   }
   if (node.tier === 'tier-1') {

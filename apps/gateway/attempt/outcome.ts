@@ -26,6 +26,7 @@ import {
   getTier1Model,
   recordTier1ConcurrencyCongestion,
   recordTier1Oversize,
+  recordTier1QuotaRetryAfter,
   releaseTier1Slot,
   settleTier1Quota,
 } from '../../../src/reliability/tier1-state.ts';
@@ -184,7 +185,7 @@ export function recordOutcome(
       const settlementOf = c.attemptSettlement;
       const consumed = settlementOf?.normalizedUsageReport?.usage.total ?? null;
       if (classification.kind === KIND.RATE_LIMIT || classification.counted) {
-        recordCapacityObservation(node, { outcome: 'failure', consumedTokens: consumed, elapsedMs: latencyMs });
+        recordCapacityObservation(node, { outcome: 'failure', consumedTokens: consumed, elapsedMs: latencyMs }, Date.now(), effectiveModel);
       }
       const upstreamModel = upstreamModelOf(node, effectiveModel);
       let tier1RetryAfterMs = classification.retryAfterMs || 0;
@@ -219,6 +220,10 @@ export function recordOutcome(
         const adaptive429 = snapshotAdaptive429State(node.provider, credentialSlotId(node), now, ladderModel);
         tier1RateLimitStage = adaptive429.stage;
         tier1RateLimitCooldownMs = adaptive429.cooldown_remaining_ms;
+        const quotaRetryAfterMs = classification.retryAfterMs;
+        if (classification.rateLimitWindow === 'quota' && quotaRetryAfterMs !== undefined && quotaRetryAfterMs > 0) {
+          recordTier1QuotaRetryAfter(node, effectiveModel, Math.min(quotaRetryAfterMs, TIER1_QUOTA_COOLDOWN_MAX_MS), now);
+        }
       }
       if (classification.counted && classification.kind !== KIND.RATE_LIMIT) {
         recordTier1ConcurrencyCongestion(node, effectiveModel, 'node');

@@ -11,7 +11,7 @@ import {
   tryAcquireConcurrencySlot,
 } from './adaptive-concurrency.ts';
 import { jitterCooldownMs } from './cooldown-jitter.ts';
-import { credentialSlotId } from './shared-credential-group.ts';
+import { credentialSlotId, hasConfiguredQuotaGroup } from './shared-credential-group.ts';
 import {
   FAILURE_STATE,
   TIER1_5XX_BASE_MS,
@@ -44,7 +44,14 @@ import {
   type Tier1ReleaseToken,
   type Tier1SharedCooldown,
 } from './tier1-definitions.ts';
-import { normalizeQuotaWindow } from './tier1-quota.ts';
+import {
+  __resetTier1QuotaDomainsForTests,
+  isTier1QuotaDomainEligible,
+  normalizeQuotaWindow,
+  releaseTier1QuotaReservation,
+  reserveTier1Quota,
+  tier1QuotaReservationForToken,
+} from './tier1-quota.ts';
 import { tier1Accounts as accounts, getTier1Account, getTier1Model, resetTier1StoreForTests } from './tier1-store.ts';
 
 export { classifyTier1Failure } from './tier1-decision.ts';
@@ -86,7 +93,13 @@ export {
   TIER1_TIMEOUT_MAX_MS,
 } from './tier1-definitions.ts';
 export { snapshotTier1AccountRuntime, snapshotTier1Runtime, tier1LongCooldowns } from './tier1-diagnostics.ts';
-export { recordTier1QuotaReport, recordTier1QuotaSignal, settleTier1Quota, tier1QuotaState } from './tier1-quota.ts';
+export {
+  recordTier1QuotaReport,
+  recordTier1QuotaRetryAfter,
+  recordTier1QuotaSignal,
+  settleTier1Quota,
+  tier1QuotaState,
+} from './tier1-quota.ts';
 export { getTier1Account, getTier1Model, getTier1ModelPerf, tier1AccountInFlight } from './tier1-store.ts';
 
 const PROBE_TIMEOUT_TUNABLE = RUNTIME_TUNABLES.find((entry) => entry.name === 'AIG_TIER1_PROBE_TIMEOUT_MS') ?? null;
@@ -168,8 +181,6 @@ export function claimTier1Slot(
   if (model && rateLimitProbeBlocked(model, model.inFlight, now)) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
   if (maxInFlight !== null && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
-  if (account.quotaRemainingRequests !== null && account.quotaRemainingRequests <= 0) return false;
-  if (account.quotaRemainingTokens !== null && account.quotaRemainingTokens <= 0) return false;
   const acquiredConcurrencyLeases: Tier1ConcurrencyLease[] = [];
   for (const lease of tier1ConcurrencyLeases(node, modelId)) {
     if (!tryAcquireConcurrencySlot(lease.scope, lease.id, now, lease.scope === 'node' ? maxInFlight : null)) {
@@ -181,13 +192,14 @@ export function claimTier1Slot(
     }
     acquiredConcurrencyLeases.push(lease);
   }
+  if (!reserveTier1Quota(node, modelId, account, now)) {
+    for (const acquiredLease of acquiredConcurrencyLeases) {
+      releaseConcurrencySlot(acquiredLease.scope, acquiredLease.id, 'neutral', now);
+    }
+    return false;
+  }
   account.inFlight++;
   if (modelId) getTier1Model(node.id, modelId).inFlight++;
-  if (account.quotaRemainingRequests !== null) {
-    account.quotaRemainingRequests--;
-    account.quotaReservedInFlight++;
-    account.quotaUnreportedInFlight++;
-  }
   if (account.rateLimitRecoveryPending) {
     account.rateLimitRecoveryPending = false;
     account.rateLimitRecoveryUntil = now + recoveryGateMs();
@@ -203,14 +215,23 @@ export function makeTier1ReleaseToken(nodeOrId: RuntimeNode | string, modelId: s
   const node = typeof nodeOrId === 'string' ? null : nodeOrId;
   const accountId = typeof nodeOrId === 'string' ? nodeOrId : nodeOrId.id;
   const account = accounts.get(accountId);
-  const reserved = account && account.quotaRemainingRequests !== null ? 1 : 0;
+  const reservation = tier1QuotaReservationForToken(nodeOrId, modelId, account);
+  const accountReserved =
+    (reservation?.accountReserved ?? (account?.quotaRemainingRequests !== null && account?.quotaRemainingRequests !== undefined)) ? 1 : 0;
+  const domainReserved = reservation?.domainReserved ? 1 : 0;
   return {
     accountId,
     modelId,
     released: false,
     settled: false,
-    quotaReserved: reserved,
+    quotaReserved: accountReserved || domainReserved ? 1 : 0,
     quotaReported: false,
+    accountQuotaReserved: accountReserved,
+    domainQuotaReserved: domainReserved,
+    accountQuotaReported: false,
+    domainQuotaReported: false,
+    ...(reservation?.quotaDomainId ? { quotaDomainId: reservation.quotaDomainId } : {}),
+    quotaAccountState: reservation?.quotaAccountState ?? (node ? !hasConfiguredQuotaGroup(node, modelId) : true),
     concurrencyScopes: node ? tier1ConcurrencyLeases(node, modelId) : [],
   };
 }
@@ -232,14 +253,8 @@ export function releaseTier1Slot(
     account.inFlight = Math.max(0, account.inFlight - 1);
     const model = token.modelId ? account.models.get(token.modelId) : null;
     if (model) model.inFlight = Math.max(0, model.inFlight - 1);
-    if (!token.settled && token.quotaReserved > 0 && account.quotaReservedInFlight > 0) {
-      account.quotaReservedInFlight--;
-      if (!token.quotaReported) {
-        account.quotaUnreportedInFlight = Math.max(0, account.quotaUnreportedInFlight - 1);
-        if (account.quotaRemainingRequests !== null) account.quotaRemainingRequests++;
-      }
-    }
   }
+  releaseTier1QuotaReservation(account, token);
   return true;
 }
 
@@ -257,7 +272,7 @@ export function isTier1Eligible(
   const upstreamModel = tier1UpstreamModelForRequest(node, req, knownModels);
   if (!upstreamModel) return false;
   const account = accounts.get(node.id);
-  return isTier1RuntimeEligible(account, undefined, false, req, upstreamModel, now, maxInFlight);
+  return isTier1RuntimeEligible(node, account, undefined, false, req, upstreamModel, now, maxInFlight);
 }
 
 export function isTier1CandidateEligible(
@@ -272,7 +287,7 @@ export function isTier1CandidateEligible(
   transitionModelToHalfOpen(model, now);
   const upstreamModel = tier1UpstreamModelForRequest(node, req, knownModels);
   if (!upstreamModel) return false;
-  return isTier1RuntimeEligible(account, model, true, req, upstreamModel, now, maxInFlight);
+  return isTier1RuntimeEligible(node, account, model, true, req, upstreamModel, now, maxInFlight);
 }
 
 function tier1UpstreamModelForRequest(node: RuntimeNode, req: RoutableRequest, knownModels?: ReadonlySet<string> | null): string | null {
@@ -283,6 +298,7 @@ function tier1UpstreamModelForRequest(node: RuntimeNode, req: RoutableRequest, k
 }
 
 function isTier1RuntimeEligible(
+  node: RuntimeNode,
   account: Tier1AccountRuntime | undefined,
   cachedModel: Tier1ModelRuntime | undefined,
   hasCachedModel: boolean,
@@ -291,7 +307,7 @@ function isTier1RuntimeEligible(
   now: number,
   maxInFlight?: number | null,
 ): boolean {
-  if (!account) return true;
+  if (!account) return isTier1QuotaDomainEligible(node, req.model, undefined, now);
   normalizeQuotaWindow(account, now);
   if (account.accountDisabled || account.accountCooldownUntil > now) return false;
   if (rateLimitProbeBlocked(account, account.inFlight, now)) return false;
@@ -300,9 +316,7 @@ function isTier1RuntimeEligible(
   if (modelBlocked(model, now) || (model && rateLimitProbeBlocked(model, model.inFlight, now))) return false;
   if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return false;
   if (exceedsOversizeCeiling(account, req.model, req.bodyChars, now)) return false;
-  if (account.quotaState === 'exhausted_until' && account.quotaResetAt > now) return false;
-  if (account.quotaRemainingRequests !== null && account.quotaRemainingRequests <= 0) return false;
-  if (account.quotaRemainingTokens !== null && account.quotaRemainingTokens <= 0) return false;
+  if (!isTier1QuotaDomainEligible(node, req.model, account, now)) return false;
   if (maxInFlight !== null && maxInFlight !== undefined && maxInFlight > 0 && account.inFlight >= maxInFlight) return false;
   return true;
 }
@@ -676,4 +690,5 @@ export function adoptTier1Cooldown(entry: Tier1SharedCooldown, now: number = Dat
 export function __resetTier1StateForTests(): void {
   resetTier1StoreForTests();
   __resetAdaptiveConcurrencyForTests();
+  __resetTier1QuotaDomainsForTests();
 }

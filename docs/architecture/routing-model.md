@@ -240,3 +240,5 @@ attempt 分配器会为后续的请求计划机会保留有界的逃逸时间，
 ## 共享凭据节点
 
 节点 `key_group` 是运营者显式声明的可选非敏感标识。它只影响实际同一 tier/provider/base_url 下的额度故障域，不取代现有 `Tier + node id` 的 Secret 绑定；不同组不交叉冷却。未声明时与此前完全一致。真实上游模型和协议仍按现有模型映射与节点 surface 选择，组名绝不代表模型能力或额外配额。
+
+`quota_group` 与 `physical_model_quota_groups` 是独立的额度域声明：前者可明确多个不同凭据共享账号额度，后者可为物理模型指定额度域。只有运营者能依据 Provider 契约确认时才配置；相同标识仅在同一 tier/provider/base URL 范围内共享额度预留。未配置时不依据 Key 名称、模型名称或相似配置推测额度关系。

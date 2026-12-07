@@ -166,7 +166,7 @@ export function recordNodeSuccess(c: AttemptContext, node: RuntimeNode, latencyM
     recordTier1UpstreamModelServed(node.id, upstreamModelOf(node, logicalModel));
     const settlement = settlementOf(c);
     const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? null;
-    recordCapacityObservation(node, { outcome: 'success', consumedTokens: consumed, elapsedMs: latencyMs });
+    recordCapacityObservation(node, { outcome: 'success', consumedTokens: consumed, elapsedMs: latencyMs }, Date.now(), logicalModel);
     settleTier1Quota(node.id, c.tier1ReleaseToken, consumed ?? undefined);
     releaseTier1Slot(node.id, c.tier1ReleaseToken, 'success', latencyMs ?? undefined, Date.now());
     bumpNodeCounters(node.id, { requests: 1, successes: 1 });

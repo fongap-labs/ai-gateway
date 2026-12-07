@@ -59,6 +59,10 @@ models
 ```text
 priority
 surfaces
+key_group
+quota_group
+physical_model_quota_groups
+reasoning
 ```
 
 示例：
@@ -69,6 +73,10 @@ surfaces
   "provider": "<registered-provider-id>",
   "base_url": "https://provider.example/v1",
   "priority": 10,
+  "quota_group": "shared-free-account",
+  "physical_model_quota_groups": {
+    "<upstream-model-id>": "model-specific-window"
+  },
   "models": {
     "<logical-model-id>": "<upstream-model-id>"
   }
@@ -84,6 +92,8 @@ surfaces
 - 除非显式启用了不安全的 HTTP，否则 `base_url` 必须是绝对的 HTTPS 地址。
 - 若提供了 `priority`，它必须是非负整数。Tier 2 可以使用它；Tier 1 不会将静态节点 priority 用作 P2C 评分。
 - `models` 是一个从逻辑模型到上游模型的映射对象。执行时必须存在显式且非空的物理模型映射；同名映射合法。空映射 `{}` 可以解析，但不会产生可派发的物理模型。
+- `quota_group` 是运营者根据 Provider 契约显式声明的非敏感额度域标识。同一 tier、provider、base_url 下使用相同标识的节点会共享本地请求额度预留；它允许不同凭据共享账号额度。它不会创建额度、增加限额或跨隔离实例协调。未配置时仍按实际相同凭据分组，无法确认共享关系时各节点保持隔离。
+- `physical_model_quota_groups` 可将已配置的物理模型映射到独立额度域。键必须是 `models` 中实际使用的物理模型 ID；值遵循 `quota_group` 的标识规则，且同一作用域中的相同值表示共享额度。模型级声明优先于节点级 `quota_group`。仅在有 Provider 证据时配置；不得把 `key_group` 当作多凭据共享额度声明。
 - 跨协议转换到 Responses 时，未给出最大输出 Token 数的请求保持未设置，让真实 Provider 自行处理；显式设置的输出上限不丢失。
 - `AIG_USAGE_INCLUDE_MODE` 未配置时不会给上游流式请求追加 `stream_options.include_usage`。仅显式设置 `on` 或 `auto` 才允许注入（`auto` 继续尊重 Provider 默认与排除列表）。这避免免费兼容节点因不支持附加参数而返回 422。
 - `protocol`、`limits`、凭据字段以及其他未知字段均会被拒绝。`surfaces` 是可选的节点级 API 接口列表，用于约束或显式启用物理端点，不能据此推断模型工具、推理等能力。
