@@ -2,12 +2,11 @@ import { resolvePhysicalModel } from '../../../packages/config-core/registry.ts'
 import type { ModelEntry } from '../../../src/config/models.ts';
 import { credentialSlotId } from '../../../src/reliability/shared-credential-group.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
-import { isCredentialWideFailure } from '../reliability/retry-budget.ts';
+import { classifyRequestFailureDomains } from '../reliability/retry-budget.ts';
 import { inferMirroredModelSiblings } from './automatic-model-family.ts';
 
 const DEFAULT_FAMILY_ATTEMPT_BUDGET = 6;
 const EMPTY_FAILED_DOMAIN_NODE_IDS: ReadonlySet<string> = new Set();
-const KEY_FAILURE_KINDS: ReadonlySet<string> = new Set(['auth', 'server', 'network', 'headers_timeout', 'first_event_timeout', 'stream_interrupted']);
 const keyFailureDomainByNode = new WeakMap<RuntimeNode, { slotId: string; key: string }>();
 const modelFailureDomainByNode = new WeakMap<RuntimeNode, { slotId: string; physicalModel: string | null; key: string }>();
 const physicalRouteFailureDomainByNode = new WeakMap<
@@ -373,7 +372,7 @@ export function rememberFailedDomains(
     if (attempt.dispatched !== true || typeof attempt.node_id !== 'string') continue;
     const node = nodesById.get(attempt.node_id);
     if (!node) continue;
-    if (KEY_FAILURE_KINDS.has(String(attempt.kind)) || isCredentialWideFailure(attempt)) {
+    if (classifyRequestFailureDomains(attempt).modelFallbackCredentialWide) {
       failedDomains.add(keyFailureDomainKey(node));
     }
     const rejectedRoute =

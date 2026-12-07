@@ -18,6 +18,21 @@ export type RetryBudgetSignals = {
   dispatchAmplification?: number;
 };
 
+export type RequestFailureDomains = Readonly<{
+  retryCredentialWide: boolean;
+  modelFallbackCredentialWide: boolean;
+  providerWide: boolean;
+}>;
+
+const MODEL_FALLBACK_KEY_FAILURE_KINDS: ReadonlySet<string> = new Set([
+  KIND.AUTH,
+  KIND.SERVER,
+  KIND.NETWORK,
+  KIND.HEADERS_TIMEOUT,
+  KIND.FIRST_EVENT_TIMEOUT,
+  KIND.STREAM_INTERRUPTED,
+]);
+
 const FAILURE_PRESSURE: Readonly<Partial<Record<FailureKind, number>>> = Object.freeze({
   [KIND.SERVER]: 0.2,
   [KIND.NETWORK]: 0.35,
@@ -84,15 +99,32 @@ export function isIndependentKeyRecovery(previousNode: RuntimeNode | undefined, 
 }
 
 export function isCredentialWideFailure(attempt: Readonly<Record<string, unknown>>): boolean {
-  if (attempt.dispatched !== true) return false;
-  return (
-    attempt.status === 401 ||
-    attempt.status === 504 ||
-    attempt.kind === KIND.RATE_LIMIT ||
-    attempt.kind === KIND.RATE_LIMIT_GLOBAL ||
-    attempt.kind === KIND.HEADERS_TIMEOUT ||
-    attempt.kind === KIND.FIRST_EVENT_TIMEOUT
-  );
+  return classifyRequestFailureDomains(attempt).retryCredentialWide;
+}
+
+export function classifyRequestFailureDomains(attempt: Readonly<Record<string, unknown>>): RequestFailureDomains {
+  if (attempt.dispatched !== true) {
+    return { retryCredentialWide: false, modelFallbackCredentialWide: false, providerWide: false };
+  }
+
+  const kind = typeof attempt.kind === 'string' ? attempt.kind : '';
+  const status = typeof attempt.status === 'number' && Number.isFinite(attempt.status) ? attempt.status : 0;
+  const retryCredentialWide =
+    status === 401 ||
+    status === 504 ||
+    kind === KIND.RATE_LIMIT ||
+    kind === KIND.RATE_LIMIT_GLOBAL ||
+    kind === KIND.HEADERS_TIMEOUT ||
+    kind === KIND.FIRST_EVENT_TIMEOUT;
+  const modelFallbackCredentialWide = retryCredentialWide || MODEL_FALLBACK_KEY_FAILURE_KINDS.has(kind);
+  const providerWide =
+    kind === KIND.HEADERS_TIMEOUT ||
+    kind === KIND.FIRST_EVENT_TIMEOUT ||
+    kind === KIND.NETWORK ||
+    kind === KIND.STREAM_INTERRUPTED ||
+    (kind === KIND.SERVER && status >= 500 && status < 600);
+
+  return { retryCredentialWide, modelFallbackCredentialWide, providerWide };
 }
 
 export type RetryAttemptHistory = {
@@ -125,8 +157,9 @@ export function syncRetryAttemptHistory(
     if (!node) continue;
     const credentialId = credentialSlotId(node);
     history.dispatchedCredentialIds.add(credentialId);
-    if (isCredentialWideFailure(attempt)) history.credentialWideFailureCredentialIds.add(credentialId);
-    if (isUpstreamProviderFailure(attempt)) history.failedProviderIds.add(providerId(node));
+    const failureDomains = classifyRequestFailureDomains(attempt);
+    if (failureDomains.retryCredentialWide) history.credentialWideFailureCredentialIds.add(credentialId);
+    if (failureDomains.providerWide) history.failedProviderIds.add(providerId(node));
   }
 }
 
@@ -179,17 +212,6 @@ export function preferUntriedProviderIds(
     }
   }
   return hasUnfailedCandidate ? preferredAttempted : null;
-}
-
-function isUpstreamProviderFailure(attempt: Readonly<Record<string, unknown>>): boolean {
-  if (attempt.dispatched !== true || typeof attempt.node_id !== 'string') return false;
-  const kind = attempt.kind;
-  return (
-    kind === KIND.HEADERS_TIMEOUT ||
-    kind === KIND.FIRST_EVENT_TIMEOUT ||
-    kind === KIND.NETWORK ||
-    (kind === KIND.SERVER && (attempt.status === 502 || attempt.status === 504))
-  );
 }
 
 function providerId(node: RuntimeNode): string {

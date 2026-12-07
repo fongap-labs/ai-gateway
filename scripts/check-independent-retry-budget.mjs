@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   __resetRetryBudgetForTests,
+  classifyRequestFailureDomains,
   createRetryAttemptHistory,
   isCredentialWideFailure,
   isIndependentKeyRecovery,
@@ -31,8 +32,28 @@ assert.equal(isCredentialWideFailure({ dispatched: true, status: 422, kind: 'cli
 assert.equal(isCredentialWideFailure({ dispatched: true, status: 504, kind: 'headers_timeout' }), true);
 assert.equal(isCredentialWideFailure({ dispatched: true, status: 0, kind: 'first_event_timeout' }), true);
 assert.equal(isCredentialWideFailure({ dispatched: true, status: 504, kind: 'server' }), true);
+assert.equal(isCredentialWideFailure({ dispatched: true, status: 503, kind: 'server' }), false);
+assert.equal(isCredentialWideFailure({ dispatched: true, status: 0, kind: 'network' }), false);
+assert.equal(isCredentialWideFailure({ dispatched: true, status: 200, kind: 'stream_interrupted' }), false);
+assert.equal(isCredentialWideFailure({ dispatched: true, status: 200, kind: 'upstream_200_non_json_body' }), false);
+assert.equal(isCredentialWideFailure({ dispatched: false, status: 503, kind: 'server' }), false);
 assert.equal(isCredentialWideFailure({ dispatched: true, status: 429, kind: 'rate_limit', rate_limit_scope: 'model' }), true);
 assert.equal(isCredentialWideFailure({ dispatched: true, status: 429, kind: 'rate_limit', rate_limit_scope: 'account' }), true);
+assert.deepEqual(classifyRequestFailureDomains({ dispatched: true, status: 503, kind: 'server' }), {
+  retryCredentialWide: false,
+  modelFallbackCredentialWide: true,
+  providerWide: true,
+});
+assert.deepEqual(classifyRequestFailureDomains({ dispatched: true, status: 403, kind: 'auth' }), {
+  retryCredentialWide: false,
+  modelFallbackCredentialWide: true,
+  providerWide: false,
+});
+assert.deepEqual(classifyRequestFailureDomains({ dispatched: false, status: 503, kind: 'server' }), {
+  retryCredentialWide: false,
+  modelFallbackCredentialWide: false,
+  providerWide: false,
+});
 
 const sameProvider = {
   id: 'slot-a',
@@ -99,6 +120,34 @@ assert.equal(
   null,
   'do not exclude the Provider when no unfailed alternative remains',
 );
+
+const serverFailureHistory = createRetryAttemptHistory();
+syncRetryAttemptHistory(serverFailureHistory, [{ node_id: sameProvider.id, dispatched: true, status: 503, kind: 'server' }], retryNodeById);
+assert.deepEqual([...serverFailureHistory.credentialWideFailureCredentialIds], [], 'ordinary 5xx failures do not hard-exclude a credential');
+assert.deepEqual([...serverFailureHistory.failedProviderIds], ['tier-1:provider-a']);
+const alternativeProvider = { ...otherKeyPeer, id: 'tier-1-other-provider', provider: 'provider-b' };
+const providerPreference = preferUntriedProviderIds([sameKeyPeer, alternativeProvider], serverFailureHistory.failedProviderIds, new Set());
+assert.ok(providerPreference);
+assert.equal(providerPreference.has(sameKeyPeer.id), true, 'a viable independent Provider is preferred after a 5xx');
+assert.equal(providerPreference.has(alternativeProvider.id), false);
+assert.equal(
+  preferUntriedProviderIds([sameKeyPeer], serverFailureHistory.failedProviderIds, new Set()),
+  null,
+  'retain same-Provider recovery when no independent Provider is available',
+);
+const crossTierProviderPreference = preferUntriedProviderIds(
+  [
+    { ...sameProvider, id: 'tier-1-same-name', tier: 'tier-1' },
+    { ...sameProvider, id: 'tier-2-same-name', tier: 'tier-2' },
+    { ...sameProvider, id: 'tier-1-other-provider', tier: 'tier-1', provider: 'provider-b' },
+  ],
+  serverFailureHistory.failedProviderIds,
+  new Set(),
+);
+assert.ok(crossTierProviderPreference);
+assert.equal(crossTierProviderPreference.has('tier-1-same-name'), true);
+assert.equal(crossTierProviderPreference.has('tier-2-same-name'), false, 'provider fault scope includes tier identity');
+assert.equal(crossTierProviderPreference.has('tier-1-other-provider'), false);
 
 let providerIdReads = 0;
 const providerCandidates = Array.from({ length: 64 }, (_, index) => ({
