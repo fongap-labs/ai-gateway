@@ -734,6 +734,31 @@ for (const [model, samples, expected] of [
 __resetTier1StateForTests();
 
 __resetTier1CapacityForTests();
+const explorationModel = 'offline-cold-start-exploration';
+const unexploredNode = { id: 'exploration-cold', tier: 'tier-1', provider: 'simulation', models: { [explorationModel]: explorationModel } };
+const lowTrafficNode = { ...unexploredNode, id: 'exploration-low-traffic' };
+const explorationCandidates = [unexploredNode, lowTrafficNode];
+const coldStartScore = calculateTier1Score(unexploredNode, explorationModel, explorationCandidates);
+recordTier1Ttft(lowTrafficNode.id, explorationModel, 300, 10);
+const lowTrafficScore = calculateTier1Score(lowTrafficNode, explorationModel, explorationCandidates);
+assert.equal(coldStartScore, 900, 'cold start receives the existing bounded 0.9 exploration factor');
+assert.ok(lowTrafficScore > coldStartScore, 'one low-traffic observation removes only the bounded cold-start exploration factor');
+
+const anomalyModel = 'offline-anomaly-smoothing';
+const anomalyNode = { id: 'anomaly-node', tier: 'tier-1', provider: 'simulation', models: { [anomalyModel]: anomalyModel } };
+recordTier1Ttft(anomalyNode.id, anomalyModel, 100, 20);
+recordTier1Ttft(anomalyNode.id, anomalyModel, 1_000, 21);
+assert.equal(getTier1ModelPerf(anomalyNode.id, anomalyModel)?.ttftEwma, 175, 'the first isolated latency anomaly is clamped');
+assert.equal(getTier1ModelPerf(anomalyNode.id, anomalyModel)?.consecutiveOutliers, 1);
+recordTier1Ttft(anomalyNode.id, anomalyModel, 1_000, 22);
+assert.equal(getTier1ModelPerf(anomalyNode.id, anomalyModel)?.consecutiveOutliers, 2);
+assert.equal(
+  getTier1ModelPerf(anomalyNode.id, anomalyModel)?.ttftEwma,
+  381.25,
+  'repeated extreme samples can move the estimate after anomaly confirmation',
+);
+__resetTier1StateForTests();
+
 const capacityConfidenceModel = 'capacity-confidence-model';
 const capacityConfidenceNode = {
   id: 'capacity-confidence-node',
@@ -804,7 +829,6 @@ for (const node of simulationNodes) {
 }
 const simulatedOutputTokens = 25;
 const simulatedBudgetMs = 700;
-const simulatedTier2LatencyMs = 50 + (simulatedOutputTokens * 1000) / 50;
 const simulationCapacity = new Map(
   simulationNodes.map((node) => [
     node.id,
@@ -846,9 +870,50 @@ function percentile(values, fraction) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
 }
-function simulateP2c(adaptive, seed) {
+function simulationCapacityForScenario(nodes, scenario) {
+  const groups = scenario.quotaDomainGroups ?? nodes.map((node) => node.id);
+  const fractions = scenario.capacityFractions ?? nodes.map(() => 0.8);
+  const grouped = new Map();
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    const domainId = groups[index] ?? node.id;
+    const group = grouped.get(domainId) ?? { success: 0, tokens: 0, count: 0, fraction: 1 };
+    group.success += node.successRate;
+    group.tokens += node.tokenRate;
+    group.count++;
+    group.fraction = Math.min(group.fraction, Math.min(1, Math.max(0, fractions[index] ?? 0.8)));
+    grouped.set(domainId, group);
+  }
+  return new Map(
+    nodes.map((node, index) => {
+      const domainId = groups[index] ?? node.id;
+      const group = grouped.get(domainId);
+      const base = simulationCapacity.get(node.id);
+      return [
+        node.id,
+        {
+          ...base,
+          quotaDomainId: domainId,
+          observedSuccessRate: group.success / group.count,
+          observedTokenThroughput: group.tokens / group.count,
+          estimatedAvailableCapacityFraction: group.fraction,
+          confidence: 0.5,
+        },
+      ];
+    }),
+  );
+}
+function simulateP2c(adaptive, seed, scenario = {}) {
   const rng = fixedSeed(seed);
-  const requests = 1000;
+  const nodes = scenario.nodes ?? simulationNodes;
+  const requests = scenario.requests ?? 1000;
+  const outputTokens = scenario.outputTokens ?? simulatedOutputTokens;
+  const budgetMs = scenario.budgetMs ?? simulatedBudgetMs;
+  const bodyChars = scenario.bodyChars ?? 36_000;
+  const tier2LatencyMs = scenario.tier2LatencyMs ?? 50 + (outputTokens * 1000) / 50;
+  const capacityByNode = scenario.capacityByNode ?? simulationCapacity;
+  const throughputBaseline = tier1TokenThroughputBaseline(nodes, capacityByNode);
+  const ttftBaseline = tier1TtftBaseline(simulationModel, nodes);
   let deliveredTokens = 0;
   let successfulRequests = 0;
   let tier1Dispatches = 0;
@@ -857,29 +922,29 @@ function simulateP2c(adaptive, seed) {
   let scoreEvaluations = 0;
   let totalElapsedMs = 0;
   const requestLatenciesMs = [];
-  const tier1DispatchesByNode = new Map(simulationNodes.map((node) => [node.id, 0]));
+  const tier1DispatchesByNode = new Map(nodes.map((node) => [node.id, 0]));
   for (let request = 0; request < requests; request++) {
     const attemptedIds = new Set();
     let elapsedMs = 0;
     let delivered = false;
-    while (attemptedIds.size < simulationNodes.length && elapsedMs < simulatedBudgetMs) {
-      const eligible = simulationNodes.filter((node) => !attemptedIds.has(node.id));
+    while (attemptedIds.size < nodes.length && elapsedMs < budgetMs) {
+      const eligible = nodes.filter((node) => !attemptedIds.has(node.id));
       const scoreFor = (node) => {
         scoreEvaluations++;
         return calculateTier1Score(
           node,
           simulationModel,
-          simulationNodes,
+          nodes,
           1,
           1_000_000,
-          simulationTtftBaseline,
+          ttftBaseline,
           1,
-          simulationCapacity.get(node.id),
+          capacityByNode.get(node.id),
           adaptive
             ? {
-                requestBodyChars: 36_000,
-                remainingBudgetMs: simulatedBudgetMs - elapsedMs,
-                tokenThroughputBaseline: simulationThroughputBaseline,
+                requestBodyChars: bodyChars,
+                remainingBudgetMs: budgetMs - elapsedMs,
+                tokenThroughputBaseline: throughputBaseline,
               }
             : undefined,
         );
@@ -908,23 +973,23 @@ function simulateP2c(adaptive, seed) {
         elapsedMs += 60;
         continue;
       }
-      const completionMs = winner.ttft + (simulatedOutputTokens * 1000) / winner.tokenRate;
-      if (completionMs > simulatedBudgetMs - elapsedMs) {
-        elapsedMs = simulatedBudgetMs;
+      const completionMs = winner.ttft + (outputTokens * 1000) / winner.tokenRate;
+      if (completionMs > budgetMs - elapsedMs) {
+        elapsedMs = budgetMs;
         break;
       }
       elapsedMs += completionMs;
       successfulRequests++;
-      deliveredTokens += simulatedOutputTokens;
+      deliveredTokens += outputTokens;
       delivered = true;
       break;
     }
-    if (!delivered && simulatedBudgetMs - elapsedMs >= simulatedTier2LatencyMs) {
+    if (!delivered && budgetMs - elapsedMs >= tier2LatencyMs) {
       tier2FallbackRequests++;
-      elapsedMs += simulatedTier2LatencyMs;
+      elapsedMs += tier2LatencyMs;
       if (rng() < 0.96) {
         successfulRequests++;
-        deliveredTokens += simulatedOutputTokens;
+        deliveredTokens += outputTokens;
         delivered = true;
       }
     }
@@ -943,8 +1008,9 @@ function simulateP2c(adaptive, seed) {
     dispatchAmplification: dispatches / requests,
     tier2UsageRate: tier2FallbackRequests / requests,
     rateLimitRate: rateLimits / dispatches,
-    idleNodeRate: [...tier1DispatchesByNode.values()].filter((count) => count === 0).length / simulationNodes.length,
+    idleNodeRate: [...tier1DispatchesByNode.values()].filter((count) => count === 0).length / nodes.length,
     scoreEvaluationsPerRequest: scoreEvaluations / requests,
+    totalElapsedMs,
   };
 }
 const baselineSimulation = simulateP2c(false, 0x71e1);
@@ -993,6 +1059,176 @@ assert.equal(
 );
 console.log(
   `Offline fixed-seed Tier 1 simulation (synthetic, not production): success ${baselineSimulation.successfulRequestRate.toFixed(3)} -> ${adaptiveSimulation.successfulRequestRate.toFixed(3)}, delivered tokens ${baselineSimulation.deliveredTokens} -> ${adaptiveSimulation.deliveredTokens}, successful tokens/s ${baselineSimulation.successfulTokenThroughput.toFixed(2)} -> ${adaptiveSimulation.successfulTokenThroughput.toFixed(2)}, P95/P99 ${baselineSimulation.p95LatencyMs}/${baselineSimulation.p99LatencyMs} -> ${adaptiveSimulation.p95LatencyMs}/${adaptiveSimulation.p99LatencyMs} ms, dispatch amplification ${baselineSimulation.dispatchAmplification.toFixed(3)} -> ${adaptiveSimulation.dispatchAmplification.toFixed(3)}, Tier 2 use ${baselineSimulation.tier2UsageRate.toFixed(3)} -> ${adaptiveSimulation.tier2UsageRate.toFixed(3)}, 429 rate ${baselineSimulation.rateLimitRate.toFixed(3)} -> ${adaptiveSimulation.rateLimitRate.toFixed(3)}, idle-node rate ${baselineSimulation.idleNodeRate.toFixed(3)} -> ${adaptiveSimulation.idleNodeRate.toFixed(3)}, score evaluations/request ${baselineSimulation.scoreEvaluationsPerRequest.toFixed(2)} -> ${adaptiveSimulation.scoreEvaluationsPerRequest.toFixed(2)}.`,
+);
+
+const simulationScenarios = [
+  {
+    label: 'small-batch-independent-domains',
+    requests: 250,
+    outputTokens: 16,
+    budgetMs: 700,
+    bodyChars: 8_000,
+    capacityFractions: [1, 1, 1],
+  },
+  {
+    label: 'nominal-shared-quota-domains',
+    requests: 1_000,
+    outputTokens: 25,
+    budgetMs: 700,
+    bodyChars: 36_000,
+    quotaDomainGroups: ['shared-a', 'shared-a', 'shared-b'],
+    capacityFractions: [0.6, 0.6, 0.9],
+  },
+  {
+    label: 'large-prompt-low-capacity',
+    requests: 750,
+    outputTokens: 64,
+    budgetMs: 1_000,
+    bodyChars: 128_000,
+    capacityFractions: [0.8, 0.35, 0.7],
+  },
+  {
+    label: 'deadline-constrained-burst',
+    requests: 1_500,
+    outputTokens: 40,
+    budgetMs: 500,
+    bodyChars: 70_000,
+    quotaDomainGroups: ['burst-a', 'burst-b', 'burst-c'],
+    capacityFractions: [0.95, 0.25, 0.75],
+  },
+];
+const simulationSeeds = [0x71e1, 0x13579bdf, 0xdeadbeef, 0x6d2b79f5, 0x7f4a7c15, 0x9e3779b9, 0xc001d00d];
+const multiSeedTotals = {
+  baseline: { requests: 0, successfulRequests: 0, deliveredTokens: 0, totalElapsedMs: 0, p95: 0, p99: 0, runs: 0 },
+  adaptive: { requests: 0, successfulRequests: 0, deliveredTokens: 0, totalElapsedMs: 0, p95: 0, p99: 0, runs: 0 },
+};
+const scenarioSummaries = [];
+for (const scenario of simulationScenarios) {
+  const capacityByNode = simulationCapacityForScenario(simulationNodes, scenario);
+  const paired = { baseline: [], adaptive: [] };
+  for (const seed of simulationSeeds) {
+    paired.baseline.push(simulateP2c(false, seed, { ...scenario, capacityByNode }));
+    paired.adaptive.push(simulateP2c(true, seed, { ...scenario, capacityByNode }));
+  }
+  for (const [strategy, runs] of Object.entries(paired)) {
+    const totals = multiSeedTotals[strategy];
+    for (const result of runs) {
+      totals.requests += result.requests;
+      totals.successfulRequests += result.successfulRequests;
+      totals.deliveredTokens += result.deliveredTokens;
+      totals.totalElapsedMs += result.totalElapsedMs;
+      totals.p95 += result.p95LatencyMs;
+      totals.p99 += result.p99LatencyMs;
+      totals.runs++;
+    }
+  }
+  const summarize = (runs) => ({
+    successRate: runs.reduce((sum, result) => sum + result.successfulRequestRate, 0) / runs.length,
+    deliveredTokens: runs.reduce((sum, result) => sum + result.deliveredTokens, 0),
+    tokenThroughput: runs.reduce((sum, result) => sum + result.successfulTokenThroughput, 0) / runs.length,
+    meanP95Ms: runs.reduce((sum, result) => sum + result.p95LatencyMs, 0) / runs.length,
+    meanP99Ms: runs.reduce((sum, result) => sum + result.p99LatencyMs, 0) / runs.length,
+  });
+  scenarioSummaries.push({ label: scenario.label, baseline: summarize(paired.baseline), adaptive: summarize(paired.adaptive) });
+}
+const overallBaseline = multiSeedTotals.baseline;
+const overallAdaptive = multiSeedTotals.adaptive;
+assert(
+  overallAdaptive.successfulRequests >= overallBaseline.successfulRequests,
+  'multi-seed offline workload matrix must not reduce aggregate successful request volume',
+);
+assert(
+  overallAdaptive.deliveredTokens > overallBaseline.deliveredTokens,
+  'multi-seed offline workload matrix must show an aggregate delivered-token gain before retaining the adaptive comparison',
+);
+assert(overallAdaptive.totalElapsedMs > 0 && overallBaseline.totalElapsedMs > 0);
+console.log(
+  `Offline multi-seed matrix (${simulationSeeds.length} seeds x ${simulationScenarios.length} synthetic workloads, not production): success ${(
+    overallBaseline.successfulRequests / overallBaseline.requests
+  ).toFixed(
+    3,
+  )} -> ${(overallAdaptive.successfulRequests / overallAdaptive.requests).toFixed(3)}, delivered tokens ${overallBaseline.deliveredTokens} -> ${overallAdaptive.deliveredTokens}, successful tokens/s ${(
+    (overallBaseline.deliveredTokens * 1_000) / overallBaseline.totalElapsedMs
+  ).toFixed(2)} -> ${((overallAdaptive.deliveredTokens * 1_000) / overallAdaptive.totalElapsedMs).toFixed(2)}, mean P95/P99 ${(
+    overallBaseline.p95 / overallBaseline.runs
+  ).toFixed(1)}/${(overallBaseline.p99 / overallBaseline.runs).toFixed(1)} -> ${(overallAdaptive.p95 / overallAdaptive.runs).toFixed(1)}/${(
+    overallAdaptive.p99 / overallAdaptive.runs
+  ).toFixed(1)} ms.`,
+);
+for (const result of scenarioSummaries) {
+  console.log(
+    `Offline workload ${result.label}: success ${result.baseline.successRate.toFixed(3)} -> ${result.adaptive.successRate.toFixed(3)}, delivered tokens ${result.baseline.deliveredTokens} -> ${result.adaptive.deliveredTokens}, successful tokens/s ${result.baseline.tokenThroughput.toFixed(2)} -> ${result.adaptive.tokenThroughput.toFixed(2)}, mean P95/P99 ${result.baseline.meanP95Ms.toFixed(1)}/${result.baseline.meanP99Ms.toFixed(1)} -> ${result.adaptive.meanP95Ms.toFixed(1)}/${result.adaptive.meanP99Ms.toFixed(1)} ms.`,
+  );
+}
+
+function measureScoringCost(adaptive, iterations = 250_000) {
+  const contexts = Array.from({ length: 32 }, (_, index) => ({
+    requestBodyChars: 8_000 + index * 4_000,
+    remainingBudgetMs: 250 + index * 40,
+    tokenThroughputBaseline: simulationThroughputBaseline,
+  }));
+  for (let index = 0; index < 10_000; index++) {
+    const node = simulationNodes[index % simulationNodes.length];
+    calculateTier1Score(
+      node,
+      simulationModel,
+      simulationNodes,
+      1,
+      1_000_000,
+      simulationTtftBaseline,
+      1,
+      simulationCapacity.get(node.id),
+      adaptive ? contexts[index % contexts.length] : undefined,
+    );
+  }
+  if (typeof globalThis.gc === 'function') globalThis.gc();
+  const heapBefore = process.memoryUsage().heapUsed;
+  let peakSampledHeap = heapBefore;
+  const cpuBefore = process.cpuUsage();
+  const wallStart = performance.now();
+  let checksum = 0;
+  for (let index = 0; index < iterations; index++) {
+    const node = simulationNodes[index % simulationNodes.length];
+    checksum += calculateTier1Score(
+      node,
+      simulationModel,
+      simulationNodes,
+      1,
+      1_000_000,
+      simulationTtftBaseline,
+      1,
+      simulationCapacity.get(node.id),
+      adaptive ? contexts[index % contexts.length] : undefined,
+    );
+    if (index % 10_000 === 9_999) peakSampledHeap = Math.max(peakSampledHeap, process.memoryUsage().heapUsed);
+  }
+  const wallMs = performance.now() - wallStart;
+  const cpu = process.cpuUsage(cpuBefore);
+  if (typeof globalThis.gc === 'function') globalThis.gc();
+  const heapAfter = process.memoryUsage().heapUsed;
+  assert.ok(Number.isFinite(checksum));
+  return {
+    wallMs,
+    cpuMs: (cpu.user + cpu.system) / 1_000,
+    retainedHeapDeltaBytes: heapAfter - heapBefore,
+    peakSampledHeapDeltaBytes: peakSampledHeap - heapBefore,
+    forcedGc: typeof globalThis.gc === 'function',
+    scoreEvaluations: iterations,
+  };
+}
+function medianMeasurements(samples) {
+  const fields = ['wallMs', 'cpuMs', 'retainedHeapDeltaBytes', 'peakSampledHeapDeltaBytes'];
+  const result = { scoreEvaluations: samples[0].scoreEvaluations, forcedGc: samples[0].forcedGc };
+  for (const field of fields) {
+    const values = samples.map((sample) => sample[field]).sort((a, b) => a - b);
+    result[field] = values[Math.floor(values.length / 2)];
+  }
+  return result;
+}
+const fixedScoreCost = medianMeasurements(Array.from({ length: 5 }, () => measureScoringCost(false)));
+const adaptiveScoreCost = medianMeasurements(Array.from({ length: 5 }, () => measureScoringCost(true)));
+console.log(
+  `Tier 1 score overhead sample (Node ${process.version}, median of 5 runs x ${fixedScoreCost.scoreEvaluations} evaluations/strategy, forced GC ${fixedScoreCost.forcedGc}): fixed context wall/CPU ${fixedScoreCost.wallMs.toFixed(1)}/${fixedScoreCost.cpuMs.toFixed(1)} ms, peak sampled/retained heap delta ${fixedScoreCost.peakSampledHeapDeltaBytes}/${fixedScoreCost.retainedHeapDeltaBytes} B; adaptive context wall/CPU ${adaptiveScoreCost.wallMs.toFixed(1)}/${adaptiveScoreCost.cpuMs.toFixed(1)} ms, peak sampled/retained heap delta ${adaptiveScoreCost.peakSampledHeapDeltaBytes}/${adaptiveScoreCost.retainedHeapDeltaBytes} B. Heap values are process-level before/after and sampled peaks, not per-call allocation.`,
 );
 
 __resetTier1StateForTests();

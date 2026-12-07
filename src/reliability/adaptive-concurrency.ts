@@ -27,6 +27,10 @@ const domains = new Map<string, DomainState>();
 export type ConcurrencyScope = Tier1ConcurrencyScope;
 export type ConcurrencyOutcome = Tier1ConcurrencyOutcome;
 
+export function providerModelConcurrencyId(provider: string, modelId: string): string {
+  return JSON.stringify([provider, modelId]);
+}
+
 export function concurrencyDomainKey(scope: ConcurrencyScope, id: string): string {
   return JSON.stringify([scope, id]);
 }

@@ -15,8 +15,18 @@ const CAPACITY_EWMA_ALPHA = 0.25;
 type CapacityDomainState = {
   observedSuccessRate: number | null;
   observedRequestThroughput: number | null;
+  observedRequestLatencyMs: number | null;
   observedTokenThroughput: number | null;
+  observedTokenConsumptionRate: number | null;
+  observedTokenRecoveryRate: number | null;
   tokenThroughputSampleCount: number;
+  tokenConsumptionSampleCount: number;
+  quotaReportSampleCount: number;
+  consumedTokensInWindow: number;
+  consumptionWindowStartedAt: number;
+  lastQuotaRemainingTokens: number | null;
+  lastQuotaReportAt: number;
+  lastQuotaResetAt: number;
   sampleCount: number;
   windowStartedAt: number;
   lastObservedAt: number;
@@ -27,14 +37,22 @@ export type Tier1CapacityPrediction = {
   isNearLimit: boolean;
   remainingRequests: number | null;
   remainingTokens: number | null;
+  reportedRemainingRequests: number | null;
+  reportedRemainingTokens: number | null;
   requestRateLimit: number | null;
   tokenRateLimit: number | null;
   resetAtMs: number;
   inFlightRequests: number;
   reservedRequests: number;
   reservedTokens: number | null;
+  estimatedTimeToExhaustMs: number | null;
+  sustainableTokenThroughput: number | null;
+  observedTokenConsumptionRate: number | null;
+  observedTokenRecoveryRate: number | null;
+  trendConfidence: number;
   observedSuccessRate: number | null;
   observedRequestThroughput: number | null;
+  observedRequestLatencyMs: number | null;
   observedTokenThroughput: number | null;
   observationConfidence: number;
   tokenThroughputConfidence: number;
@@ -81,8 +99,18 @@ function stateFor(domainId: string, now: number): CapacityDomainState {
   state = {
     observedSuccessRate: null,
     observedRequestThroughput: null,
+    observedRequestLatencyMs: null,
     observedTokenThroughput: null,
+    observedTokenConsumptionRate: null,
+    observedTokenRecoveryRate: null,
     tokenThroughputSampleCount: 0,
+    tokenConsumptionSampleCount: 0,
+    quotaReportSampleCount: 0,
+    consumedTokensInWindow: 0,
+    consumptionWindowStartedAt: now,
+    lastQuotaRemainingTokens: null,
+    lastQuotaReportAt: 0,
+    lastQuotaResetAt: 0,
     sampleCount: 0,
     windowStartedAt: now,
     lastObservedAt: now,
@@ -118,11 +146,17 @@ function predictDomainCapacity(
 
   let remainingRequests: number | null = null;
   let remainingTokens: number | null = null;
+  let reportedRemainingRequests: number | null = null;
+  let reportedRemainingTokens: number | null = null;
+  let estimatedAvailableRequests: number | null = null;
+  let estimatedAvailableTokens: number | null = null;
   let requestRateLimit: number | null = null;
   let tokenRateLimit: number | null = null;
   let resetAtMs = 0;
   let inFlightRequests = 0;
   let reservedRequests = 0;
+  let reservedTokens: number | null = 0;
+  let isTokenUsageUncertain = false;
   let isNearLimit = false;
   let lastQuotaObservedAt = 0;
   const knownCapacityFractions: number[] = [];
@@ -134,10 +168,21 @@ function predictDomainCapacity(
     if (!sharedQuota || (!sharedQuota.hasReport && sharedQuota.isAccountFallbackAllowed)) reservedRequests += account.quotaReservedInFlight;
     if (sharedQuota && (sharedQuota.hasReport || !sharedQuota.isAccountFallbackAllowed)) continue;
     if (account.quotaRemainingRequests !== null) {
-      remainingRequests = remainingRequests === null ? account.quotaRemainingRequests : Math.min(remainingRequests, account.quotaRemainingRequests);
+      estimatedAvailableRequests =
+        estimatedAvailableRequests === null ? account.quotaRemainingRequests : Math.min(estimatedAvailableRequests, account.quotaRemainingRequests);
     }
     if (account.quotaRemainingTokens !== null) {
-      remainingTokens = remainingTokens === null ? account.quotaRemainingTokens : Math.min(remainingTokens, account.quotaRemainingTokens);
+      estimatedAvailableTokens =
+        estimatedAvailableTokens === null ? account.quotaRemainingTokens : Math.min(estimatedAvailableTokens, account.quotaRemainingTokens);
+    }
+    const accountReportedRequests = account.quotaReportedRemainingRequests ?? account.quotaRemainingRequests;
+    const accountReportedTokens = account.quotaReportedRemainingTokens ?? account.quotaRemainingTokens;
+    if (accountReportedRequests !== null) {
+      reportedRemainingRequests =
+        reportedRemainingRequests === null ? accountReportedRequests : Math.min(reportedRemainingRequests, accountReportedRequests);
+    }
+    if (accountReportedTokens !== null) {
+      reportedRemainingTokens = reportedRemainingTokens === null ? accountReportedTokens : Math.min(reportedRemainingTokens, accountReportedTokens);
     }
     if (account.quotaLimitRequests !== null) {
       requestRateLimit = requestRateLimit === null ? account.quotaLimitRequests : Math.min(requestRateLimit, account.quotaLimitRequests);
@@ -145,56 +190,102 @@ function predictDomainCapacity(
     if (account.quotaLimitTokens !== null) {
       tokenRateLimit = tokenRateLimit === null ? account.quotaLimitTokens : Math.min(tokenRateLimit, account.quotaLimitTokens);
     }
-    const requestFraction = quotaFraction(account.quotaRemainingRequests, account.quotaLimitRequests);
-    const tokenFraction = quotaFraction(account.quotaRemainingTokens, account.quotaLimitTokens);
-    if (requestFraction !== null) knownCapacityFractions.push(requestFraction);
-    if (tokenFraction !== null) knownCapacityFractions.push(tokenFraction);
     if (account.quotaResetAt > now && (resetAtMs === 0 || account.quotaResetAt < resetAtMs)) resetAtMs = account.quotaResetAt;
     lastQuotaObservedAt = Math.max(lastQuotaObservedAt, account.quotaLastObservedAt);
   }
 
   if (sharedQuota && (sharedQuota.hasReport || !sharedQuota.isAccountFallbackAllowed)) {
     isNearLimit = sharedQuota.quotaState === 'near_limit';
-    remainingRequests = sharedQuota.remainingRequests;
-    remainingTokens = sharedQuota.remainingTokens;
+    reportedRemainingRequests = sharedQuota.reportedRemainingRequests ?? sharedQuota.remainingRequests;
+    reportedRemainingTokens = sharedQuota.reportedRemainingTokens ?? sharedQuota.remainingTokens;
+    remainingRequests = reportedRemainingRequests;
+    remainingTokens = reportedRemainingTokens;
+    estimatedAvailableRequests = sharedQuota.remainingRequests;
+    isTokenUsageUncertain = sharedQuota.tokenUsageUncertain;
     requestRateLimit = sharedQuota.limitRequests;
     tokenRateLimit = sharedQuota.limitTokens;
     resetAtMs = sharedQuota.resetAt > now ? sharedQuota.resetAt : 0;
     reservedRequests = sharedQuota.reservedRequests;
+    reservedTokens = sharedQuota.reservedTokens;
+    estimatedAvailableTokens = isTokenUsageUncertain
+      ? null
+      : sharedQuota.remainingTokens === null
+        ? null
+        : sharedQuota.reservedTokens === null
+          ? 0
+          : Math.max(0, sharedQuota.remainingTokens - sharedQuota.reservedTokens);
     lastQuotaObservedAt = sharedQuota.lastObservedAt;
-    const requestFraction = quotaFraction(remainingRequests, requestRateLimit);
-    const tokenFraction = quotaFraction(remainingTokens, tokenRateLimit);
+    const requestFraction = quotaFraction(estimatedAvailableRequests, requestRateLimit);
+    const tokenFraction = quotaFraction(estimatedAvailableTokens, tokenRateLimit);
     if (requestFraction !== null) knownCapacityFractions.push(requestFraction);
     if (tokenFraction !== null) knownCapacityFractions.push(tokenFraction);
   }
 
-  const hasQuotaEvidence = remainingRequests !== null || remainingTokens !== null || requestRateLimit !== null || tokenRateLimit !== null;
+  if (sharedQuota?.isAccountFallbackAllowed && !sharedQuota.hasReport) {
+    reservedTokens = sharedQuota.reservedTokens;
+    isTokenUsageUncertain = sharedQuota.tokenUsageUncertain;
+    if (estimatedAvailableTokens !== null) {
+      estimatedAvailableTokens = isTokenUsageUncertain ? null : reservedTokens === null ? 0 : Math.max(0, estimatedAvailableTokens - reservedTokens);
+    }
+  }
+
+  if (!sharedQuota || (sharedQuota.isAccountFallbackAllowed && !sharedQuota.hasReport)) {
+    remainingRequests = reportedRemainingRequests;
+    remainingTokens = reportedRemainingTokens;
+    const requestFraction = quotaFraction(estimatedAvailableRequests, requestRateLimit);
+    const tokenFraction = quotaFraction(estimatedAvailableTokens, tokenRateLimit);
+    if (requestFraction !== null) knownCapacityFractions.push(requestFraction);
+    if (tokenFraction !== null) knownCapacityFractions.push(tokenFraction);
+  }
+
+  const hasQuotaEvidence =
+    reportedRemainingRequests !== null || reportedRemainingTokens !== null || requestRateLimit !== null || tokenRateLimit !== null;
   const quotaConfidence =
     hasQuotaEvidence && lastQuotaObservedAt > 0 && now - lastQuotaObservedAt <= CAPACITY_WINDOW_MS
       ? 0.5 * clamp01(1 - (now - lastQuotaObservedAt) / CAPACITY_WINDOW_MS)
       : 0;
   const observationConfidence = state ? 0.5 * clamp01(state.sampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0;
   const estimatedAvailableCapacityFraction = knownCapacityFractions.length ? Math.min(...knownCapacityFractions) : null;
+  const observedTokenConsumptionRate = state?.observedTokenConsumptionRate ?? null;
+  const observedTokenRecoveryRate = state?.observedTokenRecoveryRate ?? null;
+  const netTokenConsumptionRate = Math.max(0, (observedTokenConsumptionRate ?? 0) - (observedTokenRecoveryRate ?? 0));
+  const estimatedTimeToExhaustMs =
+    estimatedAvailableTokens !== null && netTokenConsumptionRate > 0 ? (estimatedAvailableTokens / netTokenConsumptionRate) * 1_000 : null;
+  const tokenWindowThroughput = reportedRemainingTokens !== null && resetAtMs > now ? (reportedRemainingTokens * 1_000) / (resetAtMs - now) : null;
+  const sustainableTokenThroughput =
+    tokenWindowThroughput !== null ? tokenWindowThroughput + (observedTokenRecoveryRate ?? 0) : observedTokenRecoveryRate;
+  const trendConfidence = Math.min(
+    state ? clamp01(state.tokenConsumptionSampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0,
+    state ? clamp01(state.quotaReportSampleCount / 2) : 0,
+  );
 
   return {
     quotaDomainId: domainId,
     isNearLimit,
     remainingRequests,
     remainingTokens,
+    reportedRemainingRequests,
+    reportedRemainingTokens,
     requestRateLimit,
     tokenRateLimit,
     resetAtMs,
     inFlightRequests,
     reservedRequests,
-    reservedTokens: null,
+    reservedTokens,
     observedSuccessRate: state?.observedSuccessRate ?? null,
     observedRequestThroughput: state?.observedRequestThroughput ?? null,
+    observedRequestLatencyMs: state?.observedRequestLatencyMs ?? null,
     observedTokenThroughput: state?.observedTokenThroughput ?? null,
     observationConfidence: state ? clamp01(state.sampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0,
     tokenThroughputConfidence: state ? clamp01(state.tokenThroughputSampleCount / CAPACITY_CONFIDENCE_SAMPLES) : 0,
-    estimatedAvailableRequests: remainingRequests,
-    estimatedAvailableTokens: remainingTokens,
+    estimatedAvailableRequests,
+    estimatedAvailableTokens,
     estimatedAvailableCapacityFraction,
+    estimatedTimeToExhaustMs,
+    sustainableTokenThroughput,
+    observedTokenConsumptionRate,
+    observedTokenRecoveryRate,
+    trendConfidence,
     confidence: clamp01(quotaConfidence + observationConfidence),
     lastObservedAt: Math.max(lastQuotaObservedAt, state?.lastObservedAt ?? 0),
   };
@@ -230,7 +321,40 @@ export function tier1CapacityPrediction(node: RuntimeNode, now: number = Date.no
 export function estimatedCapacityFactor(prediction: Tier1CapacityPrediction | null | undefined): number {
   const capacityFraction = prediction?.estimatedAvailableCapacityFraction;
   if (!prediction || prediction.isNearLimit || capacityFraction === null || capacityFraction === undefined || prediction.confidence === 0) return 1;
-  return Math.min(CAPACITY_FACTOR_MAX, 1 + (1 - capacityFraction) * CAPACITY_PRESSURE_WEIGHT * prediction.confidence);
+  const quotaPressure = (1 - capacityFraction) * CAPACITY_PRESSURE_WEIGHT * prediction.confidence;
+  const trendConfidence = clamp01(prediction.trendConfidence);
+  const trendPressure =
+    typeof prediction.estimatedTimeToExhaustMs !== 'number' || trendConfidence < 0.25
+      ? 0
+      : 0.15 * trendConfidence * clamp01(1 - prediction.estimatedTimeToExhaustMs / CAPACITY_WINDOW_MS);
+  return Math.min(CAPACITY_FACTOR_MAX, 1 + quotaPressure + trendPressure);
+}
+
+export function recordTier1QuotaCapacityObservation(domainId: string, remainingTokens: number, resetAtMs: number, now: number): void {
+  if (!Number.isSafeInteger(remainingTokens) || remainingTokens < 0 || !Number.isFinite(now)) return;
+  const state = stateFor(domainId, now);
+  if (state.lastObservedAt > now || state.lastQuotaReportAt > now) return;
+  const hasSameWindow = state.lastQuotaReportAt > 0 && state.lastQuotaResetAt === resetAtMs;
+  if (hasSameWindow && state.lastQuotaRemainingTokens !== null && now > state.lastQuotaReportAt) {
+    const delta = remainingTokens - state.lastQuotaRemainingTokens;
+    const rate = (Math.abs(delta) * 1_000) / (now - state.lastQuotaReportAt);
+    if (delta > 0) {
+      state.observedTokenRecoveryRate = sampleEwma(
+        state.observedTokenRecoveryRate,
+        rate,
+        Math.min(CAPACITY_SAMPLE_LIMIT, state.quotaReportSampleCount + 1),
+      );
+    } else if (delta < 0) {
+      state.observedTokenConsumptionRate = Math.max(state.observedTokenConsumptionRate ?? 0, rate);
+    }
+  } else {
+    state.observedTokenRecoveryRate = null;
+  }
+  state.lastQuotaRemainingTokens = remainingTokens;
+  state.lastQuotaReportAt = now;
+  state.lastQuotaResetAt = resetAtMs;
+  state.quotaReportSampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.quotaReportSampleCount + 1);
+  state.lastObservedAt = now;
 }
 
 export function recordCapacityObservation(
@@ -244,17 +368,32 @@ export function recordCapacityObservation(
   const hasValidTokenCount = typeof consumedTokens === 'number' && Number.isSafeInteger(consumedTokens) && consumedTokens >= 0;
   if (!isValidElapsed && !hasValidTokenCount) return;
 
-  const state = stateFor(quotaDomainId(node, logicalModel), now);
+  const domainId = quotaDomainId(node, logicalModel);
+  const existing = domainStates.get(domainId);
+  if (existing && now < existing.lastObservedAt) return;
+  const state = stateFor(domainId, now);
   const sampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.sampleCount + 1);
   state.observedSuccessRate = sampleEwma(state.observedSuccessRate, outcome === 'success' ? 1 : 0, sampleCount);
   if (isValidElapsed) {
     const requestsPerSecond = outcome === 'success' ? 1000 / Math.max(1, elapsedMs) : 0;
     state.observedRequestThroughput = sampleEwma(state.observedRequestThroughput, requestsPerSecond, sampleCount);
+    if (outcome === 'success') {
+      state.observedRequestLatencyMs = sampleEwma(state.observedRequestLatencyMs, elapsedMs, sampleCount);
+    }
     if (outcome === 'success' && hasValidTokenCount) {
       const tokenThroughputSampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.tokenThroughputSampleCount + 1);
       const tokensPerSecond = (consumedTokens * 1000) / Math.max(1, elapsedMs);
       state.observedTokenThroughput = sampleEwma(state.observedTokenThroughput, tokensPerSecond, tokenThroughputSampleCount);
       state.tokenThroughputSampleCount = tokenThroughputSampleCount;
+    }
+  }
+  if (hasValidTokenCount && consumedTokens > 0) {
+    state.consumedTokensInWindow += consumedTokens;
+    state.tokenConsumptionSampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.tokenConsumptionSampleCount + 1);
+    const consumptionWindowMs = now - state.consumptionWindowStartedAt;
+    if (consumptionWindowMs > 0) {
+      const observedRate = (state.consumedTokensInWindow * 1_000) / consumptionWindowMs;
+      state.observedTokenConsumptionRate = Math.max(state.observedTokenConsumptionRate ?? 0, observedRate);
     }
   }
   state.sampleCount = sampleCount;

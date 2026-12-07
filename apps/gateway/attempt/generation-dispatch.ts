@@ -2,7 +2,7 @@ import { EXECUTION_WIRE_RESULT, parseExecutionResponse } from '../../../packages
 import { attemptBudgetWindowMs } from '../../../src/config/timeouts.ts';
 import { safeReadErrorBody } from '../../../src/protocol/http.ts';
 import { classifyClientAbort, classifyUpstreamStatus, KIND } from '../../../src/reliability/classify.ts';
-import { recordTier1QuotaReport } from '../../../src/reliability/tier1-state.ts';
+import { markTier1QuotaDispatched, recordTier1QuotaReport } from '../../../src/reliability/tier1-state.ts';
 import type { AttemptContext, AttemptOutcome } from '../../../src/types/request.ts';
 import { quotaFromCenter } from '../reliability/center-quota.ts';
 import { gatewayError } from '../response/errors.ts';
@@ -66,6 +66,7 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
     if (error instanceof GenerationCenterUnavailable) {
       return terminate(c, 503, 'gateway_generation_center_unavailable', 'Private image-generation center is unavailable.');
     }
+    markTier1QuotaDispatched(c.tier1ReleaseToken);
     if (request.signal.aborted) {
       recordOutcome(state, node, classifyClientAbort(), c, { latencyMs: Date.now() - startedAt });
       return { response: gatewayError(request, env, route, 499, 'Client closed image generation request.', requestId) };
@@ -77,6 +78,9 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
   c.upstreamStatus = upstream.status;
 
   const result = parseExecutionResponse(upstream).result;
+  if (result === EXECUTION_WIRE_RESULT.DISPATCHED || result === EXECUTION_WIRE_RESULT.ATTEMPTED) {
+    markTier1QuotaDispatched(c.tier1ReleaseToken);
+  }
   if (result === EXECUTION_WIRE_RESULT.ATTEMPTED) {
     detach();
     return terminate(c, 502, 'gateway_generation_outcome_unknown', 'Image-generation outcome is unknown; not retried.', true);

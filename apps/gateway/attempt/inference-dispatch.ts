@@ -25,7 +25,7 @@ import {
   classifyUpstreamStatus,
   KIND,
 } from '../../../src/reliability/classify.ts';
-import { recordTier1QuotaReport } from '../../../src/reliability/tier1-state.ts';
+import { markTier1QuotaDispatched, recordTier1QuotaReport } from '../../../src/reliability/tier1-state.ts';
 import type { AttemptContext, AttemptOutcome } from '../../../src/types/request.ts';
 import { quotaFromCenter } from '../reliability/center-quota.ts';
 import { buildClientErrorResponse, gatewayError } from '../response/errors.ts';
@@ -195,6 +195,9 @@ export async function dispatchInferenceAttempt(
     clearTimeout(timer);
     detach();
     c.headersMs = Math.max(0, Date.now() - dispatchStartMs);
+    if (!(error instanceof InferenceCenterUnavailable) && !(error instanceof PerceptionCenterUnavailable)) {
+      markTier1QuotaDispatched(c.tier1ReleaseToken);
+    }
     if (c.hedgeAbort?.signal.aborted) return hedgeLoserOutcome(c, node, 'center_headers');
     if (request.signal.aborted) {
       recordOutcome(state, node, classifyClientAbort(), c, { latencyMs: Date.now() - dispatchStartMs });
@@ -228,6 +231,9 @@ export async function dispatchInferenceAttempt(
   c.upstreamStatus = upstream.status;
 
   const execution = parseExecutionResponse(upstream);
+  if (execution.result === EXECUTION_WIRE_RESULT.DISPATCHED || execution.result === EXECUTION_WIRE_RESULT.ATTEMPTED) {
+    markTier1QuotaDispatched(c.tier1ReleaseToken);
+  }
   if (c.hedgeAbort?.signal.aborted) {
     detach();
     const outcome = hedgeLoserOutcome(c, node, 'center_headers');

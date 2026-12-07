@@ -403,9 +403,48 @@ function node(id, fields = {}) {
 }
 const base = {
   AIG_ACCESS_KEY_AIR: 'local-contract-access-key',
+  AIG_ACCESS_MODELS_AIR: '*',
   AIG_TIER1_NODES_01: JSON.stringify([node('free-a')]),
   AIG_TIER2_NODES_01: JSON.stringify([node('token-a')]),
 };
+for (const { path, body, expectedMaxOutputTokens } of [
+  {
+    path: '/v1/responses',
+    body: { model: CUTOVER_MODEL, input: 'hello', max_output_tokens: 128 },
+    expectedMaxOutputTokens: 128,
+  },
+  {
+    path: '/v1/messages',
+    body: { model: CUTOVER_MODEL, max_tokens: 96, messages: [{ role: 'user', content: 'hello' }] },
+    expectedMaxOutputTokens: 96,
+  },
+  {
+    path: '/v1/chat/completions',
+    body: { model: CUTOVER_MODEL, max_completion_tokens: 64, max_tokens: 96, messages: [{ role: 'user', content: 'hello' }] },
+    expectedMaxOutputTokens: 64,
+  },
+  {
+    path: '/v1/chat/completions',
+    body: { model: CUTOVER_MODEL, max_tokens: 80, messages: [{ role: 'user', content: 'hello' }] },
+    expectedMaxOutputTokens: 80,
+  },
+]) {
+  const prepared = await preflight(
+    new Request(`https://gateway.example.invalid${path}`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    base,
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  assert.equal(
+    prepared.ok,
+    true,
+    `${path} request must pass preflight before capacity reservation${prepared.ok ? '' : ` (HTTP ${prepared.response.status})`}`,
+  );
+  assert.equal(prepared.requestDescriptor.maxOutputTokens, expectedMaxOutputTokens, `${path} must expose its trusted output cap to Tier 1`);
+}
 const tier1Only = loadGatewayConfig({ AIG_ACCESS_KEY_AIR: base.AIG_ACCESS_KEY_AIR, AIG_TIER1_NODES_01: base.AIG_TIER1_NODES_01 });
 assert.equal(tier1Only.ready, true, 'Tier 1-only config must stay ready without a paid fallback');
 assert.equal(tier1Only.tiers[1].length, 1);
