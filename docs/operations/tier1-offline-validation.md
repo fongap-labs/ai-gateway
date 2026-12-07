@@ -49,6 +49,7 @@ node scripts/check-two-tier-runtime.mjs
 | T03 并发闭环 | 同上 | 容量 2 与 8 的合成阶梯、启动突发、过载收缩、冷却期和渐进恢复；跨凭据共享额度域共用并发租约；重复释放不会减少在途计数。 |
 | T03 生命周期 | 同上、`node scripts/check-hedge-cancel.mjs`、`node scripts/check-two-tier-runtime.mjs` | 流完成、断流、客户端取消、hedge 败方取消和重试切换均验证租约释放；所有并发 scope 最终回到零。 |
 | T04 动态重试预算 | `node scripts/check-independent-retry-budget.mjs` | 同样的硬上限下比较正常/独立域、低成功概率、低置信样本、低剩余容量、短截止时间、放大派发、协议故障和高实时负载；隔离域按 quota domain 去重，预算拒绝后 slot 释放。 |
+| T04 故障域 | `node scripts/check-independent-retry-budget.mjs`、`node scripts/check-effective-model-reliability.mjs` 及中央 AI Gateway 测试包 | 共享分类器分别计算 Tier 重试凭据域、模型家族回退凭据域和 Provider 域；覆盖普通 5xx 的 Provider 优先、Tier 边界、无替代 Provider 时回退以及额度域隔离。 |
 
 重试预算的离线观测输出为：有利独立域 39、低成功概率 33、低置信成功样本 36、低容量 34、截止时间紧 36、派发已放大 36、协议故障 37、高实时重试负载 0。数值是固定活动请求计数下可获得的预算槽位，不是线上重试成功率。独立域上限、每请求槽位幂等和不透明/已提交流式输出不重试仍由回归脚本约束。
 
