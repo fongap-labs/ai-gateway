@@ -10,7 +10,19 @@ export const MANAGED_SECRET_PATTERN = /^AIG_TIER[12]_CREDENTIALS_(0[1-9]|10)$/;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const VALID_TIER_PATTERN = /^[12]$/;
 const FORBIDDEN_NODE_FIELDS = ['token', 'credential', 'api_key', 'apikey', 'authorization', 'password', 'secret'];
-const ALLOWED_NODE_FIELDS = new Set(['id', 'provider', 'base_url', 'priority', 'models', 'surfaces', 'auth']);
+const ALLOWED_NODE_FIELDS = new Set([
+  'id',
+  'provider',
+  'base_url',
+  'priority',
+  'models',
+  'surfaces',
+  'key_group',
+  'quota_group',
+  'physical_model_quota_groups',
+  'reasoning',
+  'auth',
+]);
 
 function byteLength(value) {
   return Buffer.byteLength(value, 'utf8');

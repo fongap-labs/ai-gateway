@@ -61,7 +61,7 @@ export function pickTier1Candidate(
     eligible.push(node);
   }
   if (eligible.length === 0) return null;
-  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now);
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
 
   const affinityIndex = affinityAccountId ? eligible.findIndex((n) => n.id === affinityAccountId) : -1;
   const affinityNode = affinityIndex >= 0 ? (eligible[affinityIndex] ?? null) : null;

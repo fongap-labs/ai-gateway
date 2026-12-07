@@ -13,6 +13,8 @@ export type NodeReasoning = {
 export type RuntimeNode = {
   id: string;
   keyGroup?: string;
+  quotaGroup?: string;
+  physicalModelQuotaGroups?: Readonly<Record<string, string>>;
   credentialIdentity?: string;
   credentialShared?: boolean;
   tier: NodeTier;

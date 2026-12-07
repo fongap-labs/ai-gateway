@@ -42,6 +42,7 @@ import {
   isTier1Eligible,
   makeTier1ReleaseToken,
   recordTier1QuotaReport,
+  recordTier1QuotaRetryAfter,
   recordTier1QuotaSignal,
   recordTier1Ttft,
   releaseTier1Slot,
@@ -301,11 +302,16 @@ assert.equal(
   false,
   'out-of-order quota reports must be rejected',
 );
-const sharedQuotaAccount = getTier1Account(sharedQuotaNodes[0].id);
-sharedQuotaAccount.quotaReservedInFlight = 2;
-const reservedPrediction = tier1CapacityPrediction(sharedQuotaNodes[0], now);
-assert.equal(reservedPrediction?.reservedRequests, 2);
+const reservedCapacityNode = { ...sharedQuotaNodes[0], id: 'capacity-reserved', keyGroup: undefined };
+const reservedCapacityAccount = getTier1Account(reservedCapacityNode.id);
+reservedCapacityAccount.quotaRemainingRequests = 3;
+assert.equal(claimTier1Slot(reservedCapacityNode, now, model), true);
+const reservedCapacityToken = makeTier1ReleaseToken(reservedCapacityNode, model);
+const reservedPrediction = tier1CapacityPrediction(reservedCapacityNode, now, model);
+assert.equal(reservedPrediction?.remainingRequests, 2);
+assert.equal(reservedPrediction?.reservedRequests, 1);
 assert.equal(reservedPrediction?.reservedTokens, null, 'unknown token reservations remain explicitly unknown');
+releaseTier1Slot(reservedCapacityNode.id, reservedCapacityToken);
 const unknownCapacityNode = { ...sharedQuotaNodes[0], id: 'capacity-unknown', keyGroup: undefined };
 const unknownPrediction = tier1CapacityPrediction(unknownCapacityNode, now);
 assert.equal(unknownPrediction?.remainingRequests, null);
@@ -331,6 +337,103 @@ assert.equal(claimTier1Slot(tokenExhaustedNode, now, model), false, 'an explicit
 const recoveredCapacity = tier1CapacityPrediction(tokenExhaustedNode, now + 60_001);
 assert.equal(recoveredCapacity?.remainingTokens, null);
 assert.equal(recoveredCapacity?.confidence, 0, 'quota recovery returns capacity to unknown until a fresh report arrives');
+
+__resetTier1StateForTests();
+__resetTier1CapacityForTests();
+const quotaGroupNodes = [
+  {
+    id: 'quota-group-key-a',
+    tier: 'tier-1',
+    provider: 'quota-group-provider',
+    baseUrl: 'https://quota-group.example/v1',
+    quotaGroup: 'shared-account-rpm',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    models: { [model]: 'physical-shared-model' },
+  },
+  {
+    id: 'quota-group-key-b',
+    tier: 'tier-1',
+    provider: 'quota-group-provider',
+    baseUrl: 'https://quota-group.example/v1',
+    quotaGroup: 'shared-account-rpm',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    models: { [model]: 'physical-shared-model' },
+  },
+];
+const quotaGroupSeed = makeTier1ReleaseToken(quotaGroupNodes[0], model);
+assert.equal(
+  recordTier1QuotaReport(quotaGroupNodes[0].id, { remainingRequests: 1, limitRequests: 10, resetAtMs: now + 60_000 }, now, quotaGroupSeed),
+  true,
+);
+const quotaGroupPrediction = tier1CapacityPredictions(quotaGroupNodes, now, model);
+assert.equal(quotaGroupPrediction.get(quotaGroupNodes[0].id), quotaGroupPrediction.get(quotaGroupNodes[1].id));
+assert.equal(quotaGroupPrediction.get(quotaGroupNodes[0].id)?.remainingRequests, 1);
+assert.equal(claimTier1Slot(quotaGroupNodes[0], now, model), true);
+const quotaGroupReservation = makeTier1ReleaseToken(quotaGroupNodes[0], model);
+const reservedQuotaGroupPrediction = tier1CapacityPrediction(quotaGroupNodes[1], now, model);
+assert.equal(reservedQuotaGroupPrediction?.remainingRequests, 0, 'a shared domain reservation is deducted once for every member');
+assert.equal(reservedQuotaGroupPrediction?.reservedRequests, 1);
+assert.equal(claimTier1Slot(quotaGroupNodes[1], now, model), false, 'another key cannot pass an exhausted shared request quota');
+releaseTier1Slot(quotaGroupNodes[0].id, quotaGroupReservation);
+assert.equal(isTier1CandidateEligible(quotaGroupNodes[1], { model, protocol: 'openai', surface: 'chat_completions' }, now), true);
+assert.equal(claimTier1Slot(quotaGroupNodes[1], now, model), true);
+const reportedQuotaGroupReservation = makeTier1ReleaseToken(quotaGroupNodes[1], model);
+assert.equal(
+  recordTier1QuotaReport(
+    quotaGroupNodes[1].id,
+    { remainingRequests: 0, limitRequests: 10, resetAtMs: now + 60_000 },
+    now,
+    reportedQuotaGroupReservation,
+  ),
+  true,
+);
+releaseTier1Slot(quotaGroupNodes[1].id, reportedQuotaGroupReservation);
+assert.equal(
+  isTier1CandidateEligible(quotaGroupNodes[0], { model, protocol: 'openai', surface: 'chat_completions' }, now),
+  false,
+  'a request reported by the provider is not refunded when its lease releases',
+);
+
+const modelScopedQuotaNode = {
+  ...quotaGroupNodes[0],
+  id: 'quota-group-model-scopes',
+  quotaGroup: 'shared-account-rpm',
+  models: { 'logical-a': 'physical-a', 'logical-b': 'physical-b' },
+  physicalModelQuotaGroups: { 'physical-a': 'model-a-rpm', 'physical-b': 'model-b-rpm' },
+};
+const modelQuotaSeed = makeTier1ReleaseToken(modelScopedQuotaNode, 'logical-a');
+assert.equal(
+  recordTier1QuotaReport(modelScopedQuotaNode.id, { remainingRequests: 0, limitRequests: 10, resetAtMs: now + 60_000 }, now, modelQuotaSeed),
+  true,
+);
+assert.notEqual(
+  tier1CapacityPrediction(modelScopedQuotaNode, now, 'logical-a')?.quotaDomainId,
+  tier1CapacityPrediction(modelScopedQuotaNode, now, 'logical-b')?.quotaDomainId,
+  'physical model quota groups must create independent capacity domains',
+);
+assert.equal(isTier1CandidateEligible(modelScopedQuotaNode, { model: 'logical-a', protocol: 'openai', surface: 'chat_completions' }, now), false);
+assert.equal(
+  isTier1CandidateEligible(modelScopedQuotaNode, { model: 'logical-b', protocol: 'openai', surface: 'chat_completions' }, now),
+  true,
+  'a quota exhausted for one physical model does not block another configured quota domain',
+);
+
+__resetTier1StateForTests();
+const retryAfterQuotaNodes = quotaGroupNodes.map((node) => ({ ...node, id: `${node.id}-retry` }));
+assert.equal(recordTier1QuotaRetryAfter(retryAfterQuotaNodes[0], model, 5_000, now), true);
+assert.equal(
+  isTier1CandidateEligible(retryAfterQuotaNodes[1], { model, protocol: 'openai', surface: 'chat_completions' }, now),
+  false,
+  'a trusted quota Retry-After applies across the explicitly shared quota domain',
+);
+assert.equal(
+  isTier1CandidateEligible(retryAfterQuotaNodes[1], { model, protocol: 'openai', surface: 'chat_completions' }, now + 5_001),
+  true,
+  'the shared quota domain reopens after the trusted Retry-After expires',
+);
+
 recordCapacityObservation(sharedQuotaNodes[0], { outcome: 'success', consumedTokens: 100, elapsedMs: 1_000 }, now);
 const observedPrediction = tier1CapacityPrediction(sharedQuotaNodes[0], now);
 assert.equal(observedPrediction?.observedSuccessRate, 1);
@@ -390,7 +493,12 @@ assert.equal(neutralReservationAccount.quotaReservedInFlight, 1, 'a released lea
 assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 9);
 assert.equal(neutralReservationAccount.quotaUnreportedInFlight, 1);
-recordTier1QuotaReport(neutralReservationNode.id, { remainingRequests: 10, limitRequests: 10, resetAtMs: now + 60_000 }, now);
+recordTier1QuotaReport(
+  neutralReservationNode.id,
+  { remainingRequests: 10, limitRequests: 10, resetAtMs: now + 60_000 },
+  now,
+  neutralCurrentReservation,
+);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 9, 'neutral release removes its reservation before a fresh report');
 releaseTier1Slot(neutralReservationNode.id, neutralPeerReservation);
 assert.equal(neutralReservationAccount.quotaRemainingRequests, 10);
@@ -407,29 +515,53 @@ assert.equal(settledReservationAccount.quotaUnreportedInFlight, 0);
 assert.equal(settledReservationAccount.quotaRemainingRequests, 9);
 releaseTier1Slot(settledReservationNode.id, settledReservation);
 assert.equal(settledReservationAccount.quotaRemainingRequests, 9, 'settled reservations are not refunded');
+
+__resetTier1StateForTests();
+const legacyTokenNode = { ...reservationNode, id: 'quota-reservation-legacy-token' };
+const legacyTokenAccount = getTier1Account(legacyTokenNode.id);
+legacyTokenAccount.quotaRemainingRequests = 2;
+legacyTokenAccount.quotaRemainingTokens = 20;
+assert.equal(claimTier1Slot(legacyTokenNode, now, model), true);
+const abortedLegacyToken = makeTier1ReleaseToken(legacyTokenNode.id, model);
+assert.equal(releaseTier1Slot(legacyTokenNode.id, abortedLegacyToken), true);
+assert.equal(legacyTokenAccount.quotaRemainingRequests, 2, 'legacy account-id tokens restore the matching quota reservation');
+assert.equal(claimTier1Slot(legacyTokenNode, now, model), true);
+const settledLegacyToken = makeTier1ReleaseToken(legacyTokenNode.id, model);
+settleTier1Quota(legacyTokenNode.id, settledLegacyToken, 5);
+releaseTier1Slot(legacyTokenNode.id, settledLegacyToken);
+assert.equal(legacyTokenAccount.quotaRemainingRequests, 1, 'legacy account-id tokens keep a settled request consumed');
+assert.equal(legacyTokenAccount.quotaRemainingTokens, 15, 'legacy account-id tokens settle the observed token usage');
+assert.equal(legacyTokenAccount.quotaReservedInFlight, 0);
+assert.equal(legacyTokenAccount.quotaUnreportedInFlight, 0);
+assert.equal(claimTier1Slot(legacyTokenNode, now, model), true, 'a legacy-token settlement leaves the next request reservation consistent');
+const legacyCleanupToken = makeTier1ReleaseToken(legacyTokenNode, model);
+releaseTier1Slot(legacyTokenNode.id, legacyCleanupToken);
+assert.equal(legacyTokenAccount.quotaRemainingRequests, 1);
+
 const inferenceDispatchSource = readFileSync(new URL('../apps/gateway/attempt/inference-dispatch.ts', import.meta.url), 'utf8');
 const generationDispatchSource = readFileSync(new URL('../apps/gateway/attempt/generation-dispatch.ts', import.meta.url), 'utf8');
 const currentReservationReport = /recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\), Date\.now\(\), c\.tier1ReleaseToken\)/;
 assert.match(inferenceDispatchSource, currentReservationReport, 'streaming inference success must exclude its current in-flight reservation');
 assert.match(generationDispatchSource, currentReservationReport, 'generation success must exclude its current in-flight reservation');
+const anyQuotaReport = /recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)(?:, Date\.now\(\), c\.tier1ReleaseToken)?\)/;
 assert.match(
   inferenceDispatchSource,
-  /recordOutcome\(state, node, classified,[\s\S]{0,400}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  new RegExp(`recordOutcome\\(state, node, classified,[\\s\\S]{0,400}?${anyQuotaReport.source}`),
   'inference failures must reconcile after settle or release',
 );
 assert.match(
   generationDispatchSource,
-  /recordOutcome\(state, node, classification,[\s\S]{0,400}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  new RegExp(`recordOutcome\\(state, node, classification,[\\s\\S]{0,400}?${anyQuotaReport.source}`),
   'generation failures must reconcile after settle or release',
 );
 assert.match(
   inferenceDispatchSource,
-  /hedgeLoserOutcome\(c, node, 'center_headers'\)[\s\S]{0,240}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  new RegExp(`hedgeLoserOutcome\\(c, node, 'center_headers'\\)[\\s\\S]{0,240}?${anyQuotaReport.source}`),
   'hedge loser responses must reconcile after their reservation is released',
 );
 assert.match(
   inferenceDispatchSource,
-  /classifyClientAbort\(\), c,[\s\S]{0,320}?recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\)\)/,
+  new RegExp(`classifyClientAbort\\(\\), c,[\\s\\S]{0,320}?${anyQuotaReport.source}`),
   'client abort after upstream dispatch must reconcile the provider report',
 );
 for (let i = 0; i < TIER1_TTFT_CONFIDENCE_SAMPLES; i++) {

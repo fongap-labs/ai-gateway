@@ -302,17 +302,26 @@ const nodeInput = {
   base_url: 'https://example.invalid/v1',
   models: { Code: 'physical-code' },
   key_group: 'same-key',
+  quota_group: 'shared-account',
+  physical_model_quota_groups: { 'physical-code': 'code-rpm' },
 };
 const config = loadExecutionConfig({
   AIG_TIER1_NODES_01: JSON.stringify([nodeInput]),
   AIG_TIER1_CREDENTIALS_01: JSON.stringify({ 'test-node': 'test-only-credential' }),
 });
 assert.equal(config.nodes[0]?.keyGroup, 'same-key', 'config must retain declared non-secret Key group');
+assert.equal(config.nodes[0]?.quotaGroup, 'shared-account', 'config must retain the explicit shared quota domain');
+assert.equal(config.nodes[0]?.physicalModelQuotaGroups?.['physical-code'], 'code-rpm');
 const invalidGroup = loadExecutionConfig({
   AIG_TIER1_NODES_01: JSON.stringify([{ ...nodeInput, key_group: 'INVALID GROUP' }]),
   AIG_TIER1_CREDENTIALS_01: JSON.stringify({ 'test-node': 'test-only-credential' }),
 });
 assert.equal(invalidGroup.nodes.length, 0, 'invalid shared Key group is rejected, not silently normalized');
+const invalidPhysicalQuotaGroup = loadExecutionConfig({
+  AIG_TIER1_NODES_01: JSON.stringify([{ ...nodeInput, physical_model_quota_groups: { 'unknown-model': 'code-rpm' } }]),
+  AIG_TIER1_CREDENTIALS_01: JSON.stringify({ 'test-node': 'test-only-credential' }),
+});
+assert.equal(invalidPhysicalQuotaGroup.nodes.length, 0, 'unmapped physical quota domains are rejected');
 
 const sharedPrimary = { ...node, baseUrl: 'https://provider.invalid/v1' };
 const sharedPhysical = { ...node, id: 'same-provider-other-key', baseUrl: 'https://provider.invalid/v1' };

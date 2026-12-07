@@ -44,6 +44,19 @@ export function credentialSlotId(node: RuntimeNode): string {
   return slotId;
 }
 
+export function quotaDomainId(node: RuntimeNode, logicalModel?: string | null): string {
+  const physicalModel = logicalModel ? node.models[logicalModel] || logicalModel : undefined;
+  const modelGroup = physicalModel ? node.physicalModelQuotaGroups?.[physicalModel] : undefined;
+  const configuredGroup = modelGroup ?? node.quotaGroup;
+  if (!configuredGroup) return credentialSlotId(node);
+  return JSON.stringify(['quota-group', node.tier, node.provider, node.baseUrl, configuredGroup]);
+}
+
+export function hasConfiguredQuotaGroup(node: RuntimeNode, logicalModel?: string | null): boolean {
+  const physicalModel = logicalModel ? node.models[logicalModel] || logicalModel : undefined;
+  return Boolean((physicalModel ? node.physicalModelQuotaGroups?.[physicalModel] : undefined) ?? node.quotaGroup);
+}
+
 export function hasSharedCredential(node: RuntimeNode): boolean {
   return node.credentialIdentity ? node.credentialShared === true : !!node.keyGroup;
 }

@@ -1,7 +1,7 @@
 import type { RuntimeNode } from '../types/node.ts';
-import { credentialSlotId } from './shared-credential-group.ts';
+import { quotaDomainId } from './shared-credential-group.ts';
 import type { Tier1AccountRuntime } from './tier1-definitions.ts';
-import { normalizeQuotaWindow } from './tier1-quota.ts';
+import { normalizeQuotaWindow, tier1QuotaDomainSnapshot } from './tier1-quota.ts';
 import { tier1Accounts } from './tier1-store.ts';
 
 const CAPACITY_WINDOW_MS = 5 * 60_000;
@@ -104,6 +104,7 @@ function predictDomainCapacity(
   now: number,
   state: CapacityDomainState | null,
 ): Tier1CapacityPrediction {
+  const sharedQuota = tier1QuotaDomainSnapshot(domainId, now);
   const memberAccounts = new Map<string, Tier1AccountRuntime>();
   for (const member of members) {
     if (memberAccounts.has(member.id)) continue;
@@ -126,7 +127,8 @@ function predictDomainCapacity(
     normalizeQuotaWindow(account, now);
     if (account.quotaState === 'near_limit') isNearLimit = true;
     inFlightRequests += account.inFlight;
-    reservedRequests += account.quotaReservedInFlight;
+    if (!sharedQuota || (!sharedQuota.hasReport && sharedQuota.isAccountFallbackAllowed)) reservedRequests += account.quotaReservedInFlight;
+    if (sharedQuota && (sharedQuota.hasReport || !sharedQuota.isAccountFallbackAllowed)) continue;
     if (account.quotaRemainingRequests !== null) {
       remainingRequests = remainingRequests === null ? account.quotaRemainingRequests : Math.min(remainingRequests, account.quotaRemainingRequests);
     }
@@ -145,6 +147,21 @@ function predictDomainCapacity(
     if (tokenFraction !== null) knownCapacityFractions.push(tokenFraction);
     if (account.quotaResetAt > now && (resetAtMs === 0 || account.quotaResetAt < resetAtMs)) resetAtMs = account.quotaResetAt;
     lastQuotaObservedAt = Math.max(lastQuotaObservedAt, account.quotaLastObservedAt);
+  }
+
+  if (sharedQuota && (sharedQuota.hasReport || !sharedQuota.isAccountFallbackAllowed)) {
+    isNearLimit = sharedQuota.quotaState === 'near_limit';
+    remainingRequests = sharedQuota.remainingRequests;
+    remainingTokens = sharedQuota.remainingTokens;
+    requestRateLimit = sharedQuota.limitRequests;
+    tokenRateLimit = sharedQuota.limitTokens;
+    resetAtMs = sharedQuota.resetAt > now ? sharedQuota.resetAt : 0;
+    reservedRequests = sharedQuota.reservedRequests;
+    lastQuotaObservedAt = sharedQuota.lastObservedAt;
+    const requestFraction = quotaFraction(remainingRequests, requestRateLimit);
+    const tokenFraction = quotaFraction(remainingTokens, tokenRateLimit);
+    if (requestFraction !== null) knownCapacityFractions.push(requestFraction);
+    if (tokenFraction !== null) knownCapacityFractions.push(tokenFraction);
   }
 
   const hasQuotaEvidence = remainingRequests !== null || remainingTokens !== null || requestRateLimit !== null || tokenRateLimit !== null;
@@ -177,10 +194,14 @@ function predictDomainCapacity(
   };
 }
 
-export function tier1CapacityPredictions(nodes: readonly RuntimeNode[], now: number = Date.now()): Map<string, Tier1CapacityPrediction> {
+export function tier1CapacityPredictions(
+  nodes: readonly RuntimeNode[],
+  now: number = Date.now(),
+  logicalModel?: string | null,
+): Map<string, Tier1CapacityPrediction> {
   const membersByDomain = new Map<string, RuntimeNode[]>();
   for (const node of nodes) {
-    const domainId = credentialSlotId(node);
+    const domainId = quotaDomainId(node, logicalModel);
     const members = membersByDomain.get(domainId);
     if (members) members.push(node);
     else membersByDomain.set(domainId, [node]);
@@ -194,9 +215,9 @@ export function tier1CapacityPredictions(nodes: readonly RuntimeNode[], now: num
   return predictions;
 }
 
-export function tier1CapacityPrediction(node: RuntimeNode, now: number = Date.now()): Tier1CapacityPrediction | null {
+export function tier1CapacityPrediction(node: RuntimeNode, now: number = Date.now(), logicalModel?: string | null): Tier1CapacityPrediction | null {
   if (node.tier !== 'tier-1') return null;
-  const domainId = credentialSlotId(node);
+  const domainId = quotaDomainId(node, logicalModel);
   return predictDomainCapacity([node], domainId, now, getFreshState(domainId, now));
 }
 
@@ -210,13 +231,14 @@ export function recordCapacityObservation(
   node: RuntimeNode,
   { outcome, consumedTokens = null, elapsedMs = null }: { outcome: 'success' | 'failure'; consumedTokens?: number | null; elapsedMs?: number | null },
   now: number = Date.now(),
+  logicalModel?: string | null,
 ): void {
   if (node.tier !== 'tier-1') return;
   const isValidElapsed = typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs > 0;
   const hasValidTokenCount = typeof consumedTokens === 'number' && Number.isSafeInteger(consumedTokens) && consumedTokens >= 0;
   if (!isValidElapsed && !hasValidTokenCount) return;
 
-  const state = stateFor(credentialSlotId(node), now);
+  const state = stateFor(quotaDomainId(node, logicalModel), now);
   const sampleCount = Math.min(CAPACITY_SAMPLE_LIMIT, state.sampleCount + 1);
   state.observedSuccessRate = sampleEwma(state.observedSuccessRate, outcome === 'success' ? 1 : 0, sampleCount);
   if (isValidElapsed) {

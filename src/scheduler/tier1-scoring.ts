@@ -92,7 +92,7 @@ export function calculateTier1Score(
   capacityPredictionOverride?: Tier1CapacityPrediction,
 ): number {
   const metric = getTier1ModelPerf(node.id, modelId);
-  const capacityPrediction = capacityPredictionOverride ?? tier1CapacityPrediction(node, now);
+  const capacityPrediction = capacityPredictionOverride ?? tier1CapacityPrediction(node, now, modelId);
   return Math.max(
     1,
     TIER1_SCORE_BASE *

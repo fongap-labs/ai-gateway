@@ -15,7 +15,18 @@ export const SECRET_SHARD_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
 const MAX_SHARD_INDEX = 10;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FORBIDDEN_NODE_FIELDS = ['token', 'credential', 'api_key', 'apikey', 'authorization', 'password', 'secret'];
-const ALLOWED_NODE_FIELDS = new Set(['id', 'provider', 'base_url', 'priority', 'models', 'surfaces', 'key_group', 'reasoning']);
+const ALLOWED_NODE_FIELDS = new Set([
+  'id',
+  'provider',
+  'base_url',
+  'priority',
+  'models',
+  'surfaces',
+  'key_group',
+  'quota_group',
+  'physical_model_quota_groups',
+  'reasoning',
+]);
 
 export type ConfigStatus = 'unconfigured' | 'invalid' | 'degraded' | 'ready';
 
@@ -358,7 +369,9 @@ function buildRuntimeNode(
   }
   for (const key of Object.keys(rec)) {
     if (!ALLOWED_NODE_FIELDS.has(key)) {
-      diagnostics.push(`node "${id}": unknown field "${key}" (allowed: id, provider, base_url, priority, models, surfaces, key_group, reasoning)`);
+      diagnostics.push(
+        `node "${id}": unknown field "${key}" (allowed: id, provider, base_url, priority, models, surfaces, key_group, quota_group, physical_model_quota_groups, reasoning)`,
+      );
       return null;
     }
   }
@@ -366,6 +379,12 @@ function buildRuntimeNode(
   const keyGroup = rec.key_group === undefined ? undefined : typeof rec.key_group === 'string' ? rec.key_group.trim() : null;
   if (keyGroup === null || (keyGroup !== undefined && !ID_PATTERN.test(keyGroup))) {
     diagnostics.push(`node "${id}": key_group must be a lowercase non-secret identifier (1-64 characters)`);
+    return null;
+  }
+
+  const quotaGroup = rec.quota_group === undefined ? undefined : typeof rec.quota_group === 'string' ? rec.quota_group.trim() : null;
+  if (quotaGroup === null || (quotaGroup !== undefined && !ID_PATTERN.test(quotaGroup))) {
+    diagnostics.push(`node "${id}": quota_group must be a lowercase non-secret identifier (1-64 characters)`);
     return null;
   }
 
@@ -405,6 +424,8 @@ function buildRuntimeNode(
 
   const models = normalizeModels(rec.models, id, diagnostics);
   if (models === null) return null;
+  const physicalModelQuotaGroups = parsePhysicalModelQuotaGroups(rec.physical_model_quota_groups, models, id, diagnostics);
+  if (physicalModelQuotaGroups === null) return null;
   const priority = parsePriority(rec.priority, id, diagnostics);
   if (priority === null) return null;
   const { protocol, surfaces: defaultSurfaces } = profile.wire;
@@ -417,6 +438,8 @@ function buildRuntimeNode(
   return {
     id,
     ...(keyGroup ? { keyGroup } : {}),
+    ...(quotaGroup ? { quotaGroup } : {}),
+    ...(physicalModelQuotaGroups ? { physicalModelQuotaGroups } : {}),
     tier,
     provider,
     protocol,
@@ -427,6 +450,35 @@ function buildRuntimeNode(
     models,
     ...(reasoning ? { reasoning } : {}),
   };
+}
+
+function parsePhysicalModelQuotaGroups(
+  value: unknown,
+  models: Readonly<Record<string, string>>,
+  nodeId: string,
+  diagnostics: string[],
+): Readonly<Record<string, string>> | undefined | null {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    diagnostics.push(`node "${nodeId}": physical_model_quota_groups must map configured physical model IDs to quota group identifiers`);
+    return null;
+  }
+  const groups: Record<string, string> = {};
+  for (const [logicalModel, rawGroup] of Object.entries(value as Record<string, unknown>)) {
+    const group = typeof rawGroup === 'string' ? rawGroup.trim() : '';
+    if (!Object.values(models).includes(logicalModel)) {
+      diagnostics.push(`node "${nodeId}": physical_model_quota_groups references unmapped physical model "${logicalModel}"`);
+      return null;
+    }
+    if (!ID_PATTERN.test(group)) {
+      diagnostics.push(
+        `node "${nodeId}": physical_model_quota_groups["${logicalModel}"] must be a lowercase non-secret identifier (1-64 characters)`,
+      );
+      return null;
+    }
+    groups[logicalModel] = group;
+  }
+  return Object.keys(groups).length ? groups : undefined;
 }
 
 function parseNodeReasoning(

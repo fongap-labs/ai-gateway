@@ -96,6 +96,12 @@ export type Tier1ReleaseToken = {
   settled: boolean;
   quotaReserved: number;
   quotaReported: boolean;
+  accountQuotaReserved?: number;
+  domainQuotaReserved?: number;
+  accountQuotaReported?: boolean;
+  domainQuotaReported?: boolean;
+  quotaDomainId?: string;
+  quotaAccountState?: boolean;
   concurrencyScopes?: Tier1ConcurrencyLease[];
 };
 
