@@ -119,7 +119,13 @@ try {
 
   Object.defineProperty(globalThis, 'caches', {
     configurable: true,
-    value: { default: { async put(_key, response) { await response.text(); } } },
+    value: {
+      default: {
+        async put(_key, response) {
+          await response.text();
+        },
+      },
+    },
   });
   const cacheableResponse = new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
   await storeEdgeCacheResponse(
