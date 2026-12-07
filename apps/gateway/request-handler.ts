@@ -544,6 +544,25 @@ async function deliver(response: Response, loopCtx: LoopContext): Promise<Respon
   }
   const plan = loopCtx.edgeCachePlan;
   if (!plan || response.status !== 200) return response;
-  await storeEdgeCacheResponse(loopCtx.ctx, plan.keyRequest, response, plan.ttlSec, plan.stream, plan.route, loopCtx.request.signal);
-  return injectMissHeader(response, loopCtx.request, loopCtx.env);
+  // storeEdgeCacheResponse tees `response` synchronously (its `response.clone()` call) before
+  // doing any async work, so trigger it BEFORE building the client-facing response below.
+  // injectMissHeader constructs a new Response from `response.body`, which disturbs the
+  // original stream; cloning after that point throws "Body has already been consumed".
+  // Also never await the cache task to completion here: storeEdgeCacheResponse reads from
+  // the cloned branch, and nothing drains the client-facing branch until this function
+  // returns, so awaiting it before returning would starve that branch of a reader and
+  // deadlock on any response large enough or long-lived enough to hit backpressure (e.g. a
+  // real SSE stream).
+  const cacheTask = storeEdgeCacheResponse(loopCtx.ctx, plan.keyRequest, response, plan.ttlSec, plan.stream, plan.route, loopCtx.request.signal);
+  const result = injectMissHeader(response, loopCtx.request, loopCtx.env);
+  if (loopCtx.ctx && typeof loopCtx.ctx.waitUntil === 'function') {
+    try {
+      loopCtx.ctx.waitUntil(cacheTask);
+    } catch {
+      cacheTask.catch(() => {});
+    }
+  } else {
+    cacheTask.catch(() => {});
+  }
+  return result;
 }
