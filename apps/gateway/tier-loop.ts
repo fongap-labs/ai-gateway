@@ -1,5 +1,6 @@
 import { isModelCooling, peekAvailability } from '../../src/reliability/node-state.ts';
-import { credentialSlotId } from '../../src/reliability/shared-credential-group.ts';
+import { credentialSlotId, quotaDomainId } from '../../src/reliability/shared-credential-group.ts';
+import { tier1CapacityPrediction } from '../../src/reliability/tier1-capacity.ts';
 import { isTier1CandidateEligible, releaseTier1Slot } from '../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../src/types/node.ts';
 import type { ConversionContext, LoopContext, LoopState } from '../../src/types/request.ts';
@@ -27,6 +28,7 @@ function mayDispatchNextAttempt(
   request: RoutableRequest,
   knownModels: ReadonlySet<string>,
   maxInFlight: number | null,
+  remainingBudgetMs: number,
 ): RetryDispatchDecision {
   if (state.retryShed) return { allowed: false };
   const last = state.attempts.at(-1);
@@ -34,7 +36,7 @@ function mayDispatchNextAttempt(
   const lastNodeId = typeof last.node_id === 'string' ? last.node_id : null;
   const lastNode = lastNodeId === null ? undefined : (state.nodeById?.get(lastNodeId) ?? state.nodes?.find((node) => node.id === lastNodeId));
   const independentKey = isIndependentKeyRecovery(lastNode, candidate);
-  const candidateDomains = new Set<string>();
+  const independentQuotaDomains = new Set<string>();
   const failedCredentialId = lastNode ? credentialSlotId(lastNode) : null;
   const now = Date.now();
   for (const node of state.nodes ?? []) {
@@ -46,12 +48,27 @@ function mayDispatchNextAttempt(
     if (!isDispatchable) continue;
     const credentialId = credentialSlotId(node);
     if (failedCredentialId !== null && credentialId === failedCredentialId) continue;
-    candidateDomains.add(credentialId);
+    independentQuotaDomains.add(quotaDomainId(node, request.model));
   }
   const candidateCredentialId = credentialSlotId(candidate);
-  if (failedCredentialId === null || candidateCredentialId !== failedCredentialId) candidateDomains.add(candidateCredentialId);
-  const independentDomainCount = candidateDomains.size;
-  if (!state.retrySlot || state.retrySlot.tryAcquireWithDomains(independentKey, independentDomainCount)) return { allowed: true };
+  if (failedCredentialId === null || candidateCredentialId !== failedCredentialId) {
+    independentQuotaDomains.add(quotaDomainId(candidate, request.model));
+  }
+  const capacity = candidate.tier === 'tier-1' ? tier1CapacityPrediction(candidate, now, request.model) : null;
+  const hasCapacityConfidence = (capacity?.confidence ?? 0) > 0;
+  const hasSuccessConfidence = (capacity?.observationConfidence ?? 0) > 0;
+  const signals = {
+    failureKind: last.kind,
+    remainingFreeCapacityFraction: hasCapacityConfidence ? capacity?.estimatedAvailableCapacityFraction : null,
+    retrySuccessProbability: hasSuccessConfidence ? capacity?.observedSuccessRate : null,
+    retrySuccessConfidence: hasSuccessConfidence ? capacity?.observationConfidence : null,
+    remainingDeadlineMs: remainingBudgetMs,
+    ...(capacity?.observedRequestLatencyMs && capacity.observedRequestLatencyMs > 0 ? { expectedAttemptMs: capacity.observedRequestLatencyMs } : {}),
+    dispatchAmplification: Math.max(1, state.dispatches),
+  };
+  if (!state.retrySlot || state.retrySlot.tryAcquireWithDomains(independentKey, independentQuotaDomains.size, signals)) {
+    return { allowed: true };
+  }
   return { allowed: false, budgetDenied: { kind: String(last.kind), independentKey } };
 }
 
@@ -147,7 +164,7 @@ export async function runTierLoop(
         continue;
       }
       const node = pick.node as RuntimeNode;
-      const retryDecision = mayDispatchNextAttempt(state, node, reqDescriptor, knownModels, policy.maxInFlight ?? null);
+      const retryDecision = mayDispatchNextAttempt(state, node, reqDescriptor, knownModels, policy.maxInFlight ?? null, remainingBudgetMs);
       if (!retryDecision.allowed) {
         if (tierNumber === 1) releaseTier1Slot(node.id, pick.tier1ReleaseToken ?? null);
         if (retryDecision.budgetDenied) {

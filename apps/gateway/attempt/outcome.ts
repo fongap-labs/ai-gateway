@@ -178,7 +178,8 @@ export function recordOutcome(
       releaseTier1Slot(node.id, c.tier1ReleaseToken);
       bumpNodeCounters(node.id, { requests: 1 });
     } else {
-      settleTier1Quota(node.id, c.tier1ReleaseToken, 0);
+      const consumed = c.attemptSettlement?.normalizedUsageReport?.usage.total ?? null;
+      settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
       releaseTier1Slot(node.id, c.tier1ReleaseToken, 'failure');
     }
     if (classification.action !== 'neutral') {
@@ -196,7 +197,7 @@ export function recordOutcome(
         const observedScope = hasSharedCredential(node) ? noteKeyGroup429(node, upstreamModel) : decideTier1RateLimitScope(node.id, effectiveModel);
         tier1RateLimitScope = classification.rateLimitWindow === 'quota' ? 'account' : observedScope;
         const now = Date.now();
-        recordTier1ConcurrencyCongestion(node, effectiveModel, tier1RateLimitScope === 'account' ? 'credential-domain' : 'model', now);
+        recordTier1ConcurrencyCongestion(node, effectiveModel, tier1RateLimitScope === 'account' ? 'quota-domain' : 'model', now);
 
         const ladderModel = tier1RateLimitScope === 'model' ? effectiveModel : '';
         const isWindowLadder = classification.rateLimitWindow === 'window';

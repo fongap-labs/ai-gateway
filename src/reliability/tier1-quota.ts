@@ -13,12 +13,18 @@ type Tier1QuotaDomainRuntime = {
   resetAt: number;
   remainingRequests: number | null;
   remainingTokens: number | null;
+  reportedRemainingRequests: number | null;
+  reportedRemainingTokens: number | null;
   limitRequests: number | null;
   limitTokens: number | null;
   lastObservedAt: number;
   source: string | null;
   reservedRequests: number;
   unreportedRequests: number;
+  reservedTokens: number;
+  unboundedTokenReservations: number;
+  tokenUsageUncertain: boolean;
+  lastReportReservationSequence: number;
 };
 
 export type Tier1QuotaDomainSnapshot = {
@@ -29,11 +35,15 @@ export type Tier1QuotaDomainSnapshot = {
   resetAt: number;
   remainingRequests: number | null;
   remainingTokens: number | null;
+  reportedRemainingRequests: number | null;
+  reportedRemainingTokens: number | null;
   limitRequests: number | null;
   limitTokens: number | null;
   lastObservedAt: number;
   source: string | null;
   reservedRequests: number;
+  reservedTokens: number | null;
+  tokenUsageUncertain: boolean;
 };
 
 export type Tier1QuotaReservation = {
@@ -41,10 +51,14 @@ export type Tier1QuotaReservation = {
   accountReserved: boolean;
   domainReserved: boolean;
   quotaAccountState: boolean;
+  reservationSequence: number;
+  tokenReserved: number | null;
+  isTokenReservationTracked: boolean;
 };
 
 const quotaDomains = new Map<string, Tier1QuotaDomainRuntime>();
-let pendingQuotaReservations = new WeakMap<Tier1AccountRuntime, Tier1QuotaReservation>();
+let pendingQuotaReservations = new WeakMap<Tier1AccountRuntime, Tier1QuotaReservation[]>();
+let nextQuotaReservationSequence = 1;
 
 function newDomain(account?: Tier1AccountRuntime, isAccountFallbackAllowed = true): Tier1QuotaDomainRuntime {
   return {
@@ -54,12 +68,18 @@ function newDomain(account?: Tier1AccountRuntime, isAccountFallbackAllowed = tru
     resetAt: account?.quotaResetAt ?? 0,
     remainingRequests: account?.quotaRemainingRequests ?? null,
     remainingTokens: account?.quotaRemainingTokens ?? null,
+    reportedRemainingRequests: account?.quotaReportedRemainingRequests ?? account?.quotaRemainingRequests ?? null,
+    reportedRemainingTokens: account?.quotaReportedRemainingTokens ?? account?.quotaRemainingTokens ?? null,
     limitRequests: account?.quotaLimitRequests ?? null,
     limitTokens: account?.quotaLimitTokens ?? null,
     lastObservedAt: account?.quotaLastObservedAt ?? 0,
     source: account?.quotaSource ?? null,
     reservedRequests: 0,
     unreportedRequests: 0,
+    reservedTokens: 0,
+    unboundedTokenReservations: 0,
+    tokenUsageUncertain: false,
+    lastReportReservationSequence: 0,
   };
 }
 
@@ -74,7 +94,13 @@ function allocateDomain(
     let oldestAt = Infinity;
     for (const [key, domain] of quotaDomains) {
       normalizeDomainWindow(domain, now);
-      if (domain.reservedRequests === 0 && domain.lastObservedAt === 0 && domain.lastObservedAt < oldestAt) {
+      if (
+        domain.reservedRequests === 0 &&
+        domain.reservedTokens === 0 &&
+        domain.unboundedTokenReservations === 0 &&
+        domain.lastObservedAt === 0 &&
+        domain.lastObservedAt < oldestAt
+      ) {
         oldestAt = domain.lastObservedAt;
         oldestKey = key;
       }
@@ -95,16 +121,29 @@ function normalizeDomainWindow(domain: Tier1QuotaDomainRuntime, now: number): vo
     domain.quotaState = 'normal';
     domain.remainingRequests = null;
     domain.remainingTokens = null;
+    domain.reportedRemainingRequests = null;
+    domain.reportedRemainingTokens = null;
+    domain.tokenUsageUncertain = false;
     domain.limitRequests = null;
     domain.limitTokens = null;
     domain.lastObservedAt = 0;
     domain.source = null;
     return;
   }
-  if (domain.lastObservedAt > 0 && now - domain.lastObservedAt > QUOTA_DOMAIN_STALE_MS && domain.resetAt <= now && domain.reservedRequests === 0) {
+  if (
+    domain.lastObservedAt > 0 &&
+    now - domain.lastObservedAt > QUOTA_DOMAIN_STALE_MS &&
+    domain.resetAt <= now &&
+    domain.reservedRequests === 0 &&
+    domain.reservedTokens === 0 &&
+    domain.unboundedTokenReservations === 0
+  ) {
     domain.quotaState = 'normal';
     domain.remainingRequests = null;
     domain.remainingTokens = null;
+    domain.reportedRemainingRequests = null;
+    domain.reportedRemainingTokens = null;
+    domain.tokenUsageUncertain = false;
     domain.limitRequests = null;
     domain.limitTokens = null;
     domain.lastObservedAt = 0;
@@ -130,6 +169,8 @@ function domainForNode(
     !configured &&
     state.isAccountFallbackAllowed &&
     state.reservedRequests === 0 &&
+    state.reservedTokens === 0 &&
+    state.unboundedTokenReservations === 0 &&
     account &&
     account.quotaLastObservedAt >= state.lastObservedAt &&
     account.quotaLastObservedAt > 0
@@ -138,6 +179,8 @@ function domainForNode(
     state.resetAt = account.quotaResetAt;
     state.remainingRequests = account.quotaRemainingRequests;
     state.remainingTokens = account.quotaRemainingTokens;
+    state.reportedRemainingRequests = account.quotaReportedRemainingRequests ?? account.quotaRemainingRequests;
+    state.reportedRemainingTokens = account.quotaReportedRemainingTokens ?? account.quotaRemainingTokens;
     state.limitRequests = account.quotaLimitRequests;
     state.limitTokens = account.quotaLimitTokens;
     state.lastObservedAt = account.quotaLastObservedAt;
@@ -163,23 +206,26 @@ export function tier1QuotaDomainSnapshot(domainId: string, now: number = Date.no
     resetAt: domain.resetAt,
     remainingRequests: domain.remainingRequests,
     remainingTokens: domain.remainingTokens,
+    reportedRemainingRequests: domain.reportedRemainingRequests,
+    reportedRemainingTokens: domain.reportedRemainingTokens,
     limitRequests: domain.limitRequests,
     limitTokens: domain.limitTokens,
     lastObservedAt: domain.lastObservedAt,
     source: domain.source,
     reservedRequests: domain.reservedRequests,
+    reservedTokens: domain.remainingTokens === null || domain.unboundedTokenReservations > 0 ? null : domain.reservedTokens,
+    tokenUsageUncertain: domain.tokenUsageUncertain,
   };
 }
 
 export function isTier1QuotaDomainEligible(node: RuntimeNode, logicalModel: string, account: Tier1AccountRuntime | undefined, now: number): boolean {
   if (account) normalizeQuotaWindow(account, now);
-  const { state, configured } = domainForNode(node, logicalModel, now, account);
-  if (!state) {
-    if (configured || !account) return true;
-    return account.quotaRemainingRequests !== 0 && account.quotaRemainingTokens !== 0;
-  }
+  const { state } = domainForNode(node, logicalModel, now, account);
+  if (!state) return false;
   if (state.quotaState === 'exhausted_until' && state.resetAt > now) return false;
-  return state.remainingRequests !== 0 && state.remainingTokens !== 0;
+  if (state.tokenUsageUncertain || state.unboundedTokenReservations > 0) return false;
+  const estimatedTokens = state.remainingTokens === null ? null : Math.max(0, state.remainingTokens - state.reservedTokens);
+  return state.remainingRequests !== 0 && estimatedTokens !== 0;
 }
 
 export function reserveTier1Quota(
@@ -187,6 +233,7 @@ export function reserveTier1Quota(
   logicalModel: string | null,
   account: Tier1AccountRuntime,
   now: number,
+  maxOutputTokens?: number,
 ): Tier1QuotaReservation | null {
   normalizeQuotaWindow(account, now);
   const { id, state, configured } = domainForNode(node, logicalModel, now, account);
@@ -194,9 +241,13 @@ export function reserveTier1Quota(
     if ((state.quotaState === 'exhausted_until' && state.resetAt > now) || state.remainingRequests === 0 || state.remainingTokens === 0) {
       return null;
     }
-  } else if (!configured && (account.quotaRemainingRequests === 0 || account.quotaRemainingTokens === 0)) {
+  } else {
     return null;
   }
+
+  if (state && (state.tokenUsageUncertain || state.unboundedTokenReservations > 0)) return null;
+  const tokenReserved = isPositiveSafeInteger(maxOutputTokens) ? maxOutputTokens : null;
+  if (state && tokenReserved !== null && state.remainingTokens !== null && tokenReserved > state.remainingTokens - state.reservedTokens) return null;
 
   const accountRemainingRequests = account.quotaRemainingRequests;
   const accountReserved = !configured && accountRemainingRequests !== null;
@@ -212,8 +263,23 @@ export function reserveTier1Quota(
     state.reservedRequests++;
     state.unreportedRequests++;
   }
-  const reservation = { quotaDomainId: id, accountReserved, domainReserved, quotaAccountState: !configured };
-  pendingQuotaReservations.set(account, reservation);
+  const isTokenReservationTracked = state?.remainingTokens !== null && state?.remainingTokens !== undefined;
+  if (state && isTokenReservationTracked) {
+    if (tokenReserved === null) state.unboundedTokenReservations++;
+    else state.reservedTokens += tokenReserved;
+  }
+  const reservation: Tier1QuotaReservation = {
+    quotaDomainId: id,
+    accountReserved,
+    domainReserved,
+    quotaAccountState: !configured,
+    reservationSequence: nextQuotaReservationSequence++,
+    tokenReserved,
+    isTokenReservationTracked,
+  };
+  const pending = pendingQuotaReservations.get(account) ?? [];
+  pending.push(reservation);
+  pendingQuotaReservations.set(account, pending);
   return reservation;
 }
 
@@ -244,16 +310,27 @@ export function tier1QuotaReservationForToken(
   const pending = account ? pendingQuotaReservations.get(account) : undefined;
   if (pending && account) {
     const expectedDomainId = node ? quotaDomainId(node, logicalModel) : null;
-    if (!expectedDomainId || pending.quotaDomainId === expectedDomainId) {
-      pendingQuotaReservations.delete(account);
-      return pending;
+    const pendingIndex = pending.findIndex((reservation) => !expectedDomainId || reservation.quotaDomainId === expectedDomainId);
+    if (pendingIndex >= 0) {
+      const [reservation] = pending.splice(pendingIndex, 1);
+      if (pending.length === 0) pendingQuotaReservations.delete(account);
+      else pendingQuotaReservations.set(account, pending);
+      if (reservation) return reservation;
     }
   }
   if (!node) return null;
   const { id, state, configured } = domainForNode(node, logicalModel, now, account);
   const accountReserved = !configured && account?.quotaRemainingRequests !== null && account?.quotaRemainingRequests !== undefined;
   const domainReserved = state?.remainingRequests !== null && state?.remainingRequests !== undefined;
-  return { quotaDomainId: id, accountReserved, domainReserved, quotaAccountState: !configured };
+  return {
+    quotaDomainId: id,
+    accountReserved,
+    domainReserved,
+    quotaAccountState: !configured,
+    reservationSequence: 0,
+    tokenReserved: null,
+    isTokenReservationTracked: false,
+  };
 }
 
 export function releaseTier1QuotaReservation(account: Tier1AccountRuntime | undefined, token: Tier1ReleaseToken): void {
@@ -264,7 +341,7 @@ export function releaseTier1QuotaReservation(account: Tier1AccountRuntime | unde
     account.quotaReservedInFlight--;
     if (!accountReported) {
       account.quotaUnreportedInFlight = Math.max(0, account.quotaUnreportedInFlight - 1);
-      if (account.quotaRemainingRequests !== null) account.quotaRemainingRequests++;
+      if (token.dispatched !== true && account.quotaRemainingRequests !== null) account.quotaRemainingRequests++;
     }
   }
   const domain = token.quotaDomainId ? quotaDomains.get(token.quotaDomainId) : undefined;
@@ -272,14 +349,19 @@ export function releaseTier1QuotaReservation(account: Tier1AccountRuntime | unde
     domain.reservedRequests--;
     if (!token.domainQuotaReported) {
       domain.unreportedRequests = Math.max(0, domain.unreportedRequests - 1);
-      if (domain.remainingRequests !== null) domain.remainingRequests++;
+      if (token.dispatched !== true && domain.remainingRequests !== null) domain.remainingRequests++;
     }
   }
+  if (domain && token.dispatched === true && !token.domainQuotaReported) {
+    domain.lastReportReservationSequence = Math.max(domain.lastReportReservationSequence, token.quotaReservationSequence ?? 0);
+  }
+  releaseTokenReservation(domain, token, token.dispatched === true && !token.domainQuotaTokensReported);
 }
 
 export function __resetTier1QuotaDomainsForTests(): void {
   quotaDomains.clear();
-  pendingQuotaReservations = new WeakMap<Tier1AccountRuntime, Tier1QuotaReservation>();
+  pendingQuotaReservations = new WeakMap<Tier1AccountRuntime, Tier1QuotaReservation[]>();
+  nextQuotaReservationSequence = 1;
 }
 
 export function tier1QuotaState(accountId: string, now: number = Date.now()): Tier1QuotaState {
@@ -295,6 +377,8 @@ export function normalizeQuotaWindow(account: Tier1AccountRuntime, now: number):
     account.quotaState = 'normal';
     account.quotaRemainingRequests = null;
     account.quotaRemainingTokens = null;
+    account.quotaReportedRemainingRequests = null;
+    account.quotaReportedRemainingTokens = null;
     account.quotaLimitRequests = null;
     account.quotaLimitTokens = null;
     account.quotaLastObservedAt = 0;
@@ -311,6 +395,8 @@ export function normalizeQuotaWindow(account: Tier1AccountRuntime, now: number):
     account.quotaResetAt = 0;
     account.quotaRemainingRequests = null;
     account.quotaRemainingTokens = null;
+    account.quotaReportedRemainingRequests = null;
+    account.quotaReportedRemainingTokens = null;
     account.quotaLimitRequests = null;
     account.quotaLimitTokens = null;
     account.quotaLastObservedAt = 0;
@@ -318,7 +404,7 @@ export function normalizeQuotaWindow(account: Tier1AccountRuntime, now: number):
   }
 }
 
-export function settleTier1Quota(accountId: string, token: Tier1ReleaseToken | null | undefined, consumedTokens: number = 0): void {
+export function settleTier1Quota(accountId: string, token: Tier1ReleaseToken | null | undefined, consumedTokens: number | null = null): void {
   if (!token || token.accountId !== accountId || token.settled || token.released) return;
   token.settled = true;
   const account = accounts.get(accountId);
@@ -333,18 +419,35 @@ export function settleTier1Quota(accountId: string, token: Tier1ReleaseToken | n
     domain.reservedRequests--;
     if (!token.domainQuotaReported) domain.unreportedRequests = Math.max(0, domain.unreportedRequests - 1);
   }
+  if (domain && token.dispatched === true && !token.domainQuotaReported) {
+    domain.lastReportReservationSequence = Math.max(domain.lastReportReservationSequence, token.quotaReservationSequence ?? 0);
+  }
+  const hasKnownConsumption = typeof consumedTokens === 'number' && Number.isSafeInteger(consumedTokens) && consumedTokens >= 0;
+  releaseTokenReservation(domain, token, !hasKnownConsumption && !token.domainQuotaTokensReported);
   if (
     account &&
     token.quotaAccountState !== false &&
+    !token.accountQuotaTokensReported &&
     account.quotaRemainingTokens !== null &&
+    hasKnownConsumption &&
     Number.isFinite(consumedTokens) &&
     consumedTokens > 0
   ) {
     account.quotaRemainingTokens = Math.max(0, account.quotaRemainingTokens - Math.trunc(consumedTokens));
   }
-  if (domain && domain.remainingTokens !== null && Number.isFinite(consumedTokens) && consumedTokens > 0) {
+  if (domain && !token.domainQuotaTokensReported && domain.remainingTokens !== null && hasKnownConsumption && consumedTokens > 0) {
     domain.remainingTokens = Math.max(0, domain.remainingTokens - Math.trunc(consumedTokens));
   }
+}
+
+function releaseTokenReservation(domain: Tier1QuotaDomainRuntime | undefined, token: Tier1ReleaseToken, isUsageUncertain: boolean): void {
+  if (!domain || !token.quotaTokenReservationTracked) return;
+  if (token.quotaTokenReserved === null || token.quotaTokenReserved === undefined) {
+    domain.unboundedTokenReservations = Math.max(0, domain.unboundedTokenReservations - 1);
+  } else {
+    domain.reservedTokens = Math.max(0, domain.reservedTokens - token.quotaTokenReserved);
+  }
+  if (isUsageUncertain && domain.remainingTokens !== null) domain.tokenUsageUncertain = true;
 }
 
 export function recordTier1QuotaSignal(
@@ -405,6 +508,11 @@ export function recordTier1QuotaReport(
   const knownRequestLimit = limitRequests ?? account.quotaLimitRequests;
   const knownTokenLimit = limitTokens ?? account.quotaLimitTokens;
   if (!hasRemainingRequests && !hasRemainingTokens && !hasLimitRequests && !hasLimitTokens && !hasResetAt) return isDomainAccepted;
+  const reservationSequence =
+    currentReservation?.accountId === accountId && currentReservation.quotaAccountState !== false
+      ? (currentReservation.quotaReservationSequence ?? 0)
+      : 0;
+  if (reservationSequence > 0 && reservationSequence < account.quotaLastReportReservationSequence) return isDomainAccepted;
   if (now < account.quotaLastObservedAt) return isDomainAccepted;
   if (
     (remainingRequests !== undefined && knownRequestLimit !== null && knownRequestLimit !== undefined && remainingRequests > knownRequestLimit) ||
@@ -414,6 +522,7 @@ export function recordTier1QuotaReport(
   ) {
     return isDomainAccepted;
   }
+  account.quotaLastReportReservationSequence = Math.max(account.quotaLastReportReservationSequence, reservationSequence);
   if (limitRequests !== undefined) account.quotaLimitRequests = limitRequests;
   if (limitTokens !== undefined) account.quotaLimitTokens = limitTokens;
   account.quotaLastObservedAt = now;
@@ -431,8 +540,13 @@ export function recordTier1QuotaReport(
       account.quotaUnreportedInFlight--;
     }
     account.quotaRemainingRequests = Math.max(0, remainingRequests - account.quotaUnreportedInFlight);
+    account.quotaReportedRemainingRequests = remainingRequests;
   }
-  if (remainingTokens !== undefined) account.quotaRemainingTokens = remainingTokens;
+  if (remainingTokens !== undefined) {
+    account.quotaRemainingTokens = remainingTokens;
+    account.quotaReportedRemainingTokens = remainingTokens;
+    if (currentReservation?.accountId === accountId) currentReservation.accountQuotaTokensReported = true;
+  }
   if (hasResetAt) account.quotaResetAt = signal.resetAtMs as number;
   else if (account.quotaResetAt <= now && (signal.remainingRequests === 0 || signal.remainingTokens === 0)) account.quotaResetAt = 0;
   if (typeof signal.source === 'string' && signal.source) account.quotaSource = signal.source;
@@ -460,6 +574,8 @@ function applyDomainQuotaReport(
   const knownRequestLimit = limitRequests ?? domain.limitRequests;
   const knownTokenLimit = limitTokens ?? domain.limitTokens;
   if (!hasRemainingRequests && !hasRemainingTokens && !hasLimitRequests && !hasLimitTokens && !hasResetAt) return false;
+  const reservationSequence = currentReservation.quotaReservationSequence ?? 0;
+  if (reservationSequence > 0 && reservationSequence < domain.lastReportReservationSequence) return false;
   if (now < domain.lastObservedAt) return false;
   if (
     (remainingRequests !== undefined && knownRequestLimit !== null && knownRequestLimit !== undefined && remainingRequests > knownRequestLimit) ||
@@ -470,6 +586,7 @@ function applyDomainQuotaReport(
     return false;
   if (limitRequests !== undefined) domain.limitRequests = limitRequests;
   if (limitTokens !== undefined) domain.limitTokens = limitTokens;
+  domain.lastReportReservationSequence = Math.max(domain.lastReportReservationSequence, reservationSequence);
   domain.lastObservedAt = now;
   domain.hasReport = true;
   if (remainingRequests !== undefined) {
@@ -486,8 +603,14 @@ function applyDomainQuotaReport(
       domain.unreportedRequests--;
     }
     domain.remainingRequests = Math.max(0, remainingRequests - domain.unreportedRequests);
+    domain.reportedRemainingRequests = remainingRequests;
   }
-  if (remainingTokens !== undefined) domain.remainingTokens = remainingTokens;
+  if (remainingTokens !== undefined) {
+    domain.remainingTokens = remainingTokens;
+    domain.reportedRemainingTokens = remainingTokens;
+    domain.tokenUsageUncertain = false;
+    if (currentReservation.quotaDomainId === domainId) currentReservation.domainQuotaTokensReported = true;
+  }
   if (hasResetAt) domain.resetAt = signal.resetAtMs as number;
   else if (domain.resetAt <= now && (signal.remainingRequests === 0 || signal.remainingTokens === 0)) domain.resetAt = 0;
   if (typeof signal.source === 'string' && signal.source) domain.source = signal.source;
@@ -512,10 +635,6 @@ function applyAccountQuotaState(
   if (exhausted && account.quotaResetAt > now) account.quotaState = 'exhausted_until';
   else if (exhausted || worstTail <= 0.1) {
     account.quotaState = 'near_limit';
-    if (account.quotaResetAt <= now) {
-      if (remainingRequests === 0) account.quotaRemainingRequests = null;
-      if (remainingTokens === 0) account.quotaRemainingTokens = null;
-    }
   } else {
     account.quotaState = 'normal';
     if (account.quotaResetAt <= now) account.quotaResetAt = 0;
@@ -539,10 +658,6 @@ function applyDomainQuotaState(
   if (exhausted && domain.resetAt > now) domain.quotaState = 'exhausted_until';
   else if (exhausted || worstTail <= 0.1) {
     domain.quotaState = 'near_limit';
-    if (domain.resetAt <= now) {
-      if (remainingRequests === 0) domain.remainingRequests = null;
-      if (remainingTokens === 0) domain.remainingTokens = null;
-    }
   } else {
     domain.quotaState = 'normal';
     if (domain.resetAt <= now) domain.resetAt = 0;

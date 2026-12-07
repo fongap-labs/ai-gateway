@@ -5,13 +5,14 @@ import type { RoutableRequest } from '../types/scheduler.ts';
 import { cryptoRng } from '../utils/crypto-rng.ts';
 import {
   __resetAdaptiveConcurrencyForTests,
+  providerModelConcurrencyId,
   recordConcurrencyCongestion,
-  recordConcurrencyDenial,
   releaseConcurrencySlot,
   tryAcquireConcurrencySlot,
 } from './adaptive-concurrency.ts';
 import { jitterCooldownMs } from './cooldown-jitter.ts';
-import { credentialSlotId, hasConfiguredQuotaGroup } from './shared-credential-group.ts';
+import { hasConfiguredQuotaGroup, quotaDomainId } from './shared-credential-group.ts';
+import { recordTier1QuotaCapacityObservation } from './tier1-capacity.ts';
 import {
   FAILURE_STATE,
   TIER1_5XX_BASE_MS,
@@ -46,6 +47,7 @@ import {
 } from './tier1-definitions.ts';
 import {
   __resetTier1QuotaDomainsForTests,
+  recordTier1QuotaReport as applyTier1QuotaReport,
   isTier1QuotaDomainEligible,
   normalizeQuotaWindow,
   releaseTier1QuotaReservation,
@@ -94,7 +96,6 @@ export {
 } from './tier1-definitions.ts';
 export { snapshotTier1AccountRuntime, snapshotTier1Runtime, tier1LongCooldowns } from './tier1-diagnostics.ts';
 export {
-  recordTier1QuotaReport,
   recordTier1QuotaRetryAfter,
   recordTier1QuotaSignal,
   settleTier1Quota,
@@ -102,18 +103,43 @@ export {
 } from './tier1-quota.ts';
 export { getTier1Account, getTier1Model, getTier1ModelPerf, tier1AccountInFlight } from './tier1-store.ts';
 
+export function recordTier1QuotaReport(
+  accountId: string,
+  signal: Parameters<typeof applyTier1QuotaReport>[1],
+  now: number = Date.now(),
+  currentReservation?: Tier1ReleaseToken | null,
+): boolean {
+  const isAccepted = applyTier1QuotaReport(accountId, signal, now, currentReservation);
+  if (
+    isAccepted &&
+    currentReservation?.quotaDomainId &&
+    signal &&
+    typeof signal.remainingTokens === 'number' &&
+    Number.isSafeInteger(signal.remainingTokens) &&
+    signal.remainingTokens >= 0
+  ) {
+    const resetAtMs = typeof signal.resetAtMs === 'number' && Number.isFinite(signal.resetAtMs) ? signal.resetAtMs : 0;
+    recordTier1QuotaCapacityObservation(currentReservation.quotaDomainId, signal.remainingTokens, resetAtMs, now);
+  }
+  return isAccepted;
+}
+
 const PROBE_TIMEOUT_TUNABLE = RUNTIME_TUNABLES.find((entry) => entry.name === 'AIG_TIER1_PROBE_TIMEOUT_MS') ?? null;
 
 type RateLimitProbeScope = { rateLimitRecoveryUntil: number };
 
 export function tier1ConcurrencyLeases(node: RuntimeNode, modelId: string | null): Tier1ConcurrencyLease[] {
-  const credentialDomainId = credentialSlotId(node);
-  const physicalModel = modelId ? resolvePhysicalModel(node, modelId) : '';
-  const modelLease: Tier1ConcurrencyLease[] = modelId ? [{ scope: 'model', id: JSON.stringify([credentialDomainId, physicalModel]) }] : [];
+  const physicalModel = modelId ? resolvePhysicalModel(node, modelId) || modelId : '';
+  const quotaId = quotaDomainId(node, modelId);
+  const providerModelLease: Tier1ConcurrencyLease[] = modelId
+    ? [{ scope: 'provider-model', id: providerModelConcurrencyId(node.provider, physicalModel) }]
+    : [];
+  const modelLease: Tier1ConcurrencyLease[] = modelId ? [{ scope: 'model', id: JSON.stringify([quotaId, physicalModel]) }] : [];
   const leases: Tier1ConcurrencyLease[] = [
     { scope: 'isolate', id: 'tier-1' },
     { scope: 'provider', id: JSON.stringify([node.tier, node.provider]) },
-    { scope: 'credential-domain', id: credentialDomainId },
+    ...providerModelLease,
+    { scope: 'quota-domain', id: quotaId },
     { scope: 'node', id: node.id },
     ...modelLease,
   ];
@@ -170,6 +196,7 @@ export function claimTier1Slot(
   now: number = Date.now(),
   modelId: string | null = null,
   maxInFlight: number | null = null,
+  maxOutputTokens?: number,
 ): boolean {
   const account = getTier1Account(node.id);
   account.provider = node.provider;
@@ -184,7 +211,6 @@ export function claimTier1Slot(
   const acquiredConcurrencyLeases: Tier1ConcurrencyLease[] = [];
   for (const lease of tier1ConcurrencyLeases(node, modelId)) {
     if (!tryAcquireConcurrencySlot(lease.scope, lease.id, now, lease.scope === 'node' ? maxInFlight : null)) {
-      recordConcurrencyDenial(lease.scope, lease.id, now);
       for (const acquiredLease of acquiredConcurrencyLeases) {
         releaseConcurrencySlot(acquiredLease.scope, acquiredLease.id, 'neutral', now);
       }
@@ -192,7 +218,8 @@ export function claimTier1Slot(
     }
     acquiredConcurrencyLeases.push(lease);
   }
-  if (!reserveTier1Quota(node, modelId, account, now)) {
+  const quotaReservation = reserveTier1Quota(node, modelId, account, now, maxOutputTokens);
+  if (!quotaReservation) {
     for (const acquiredLease of acquiredConcurrencyLeases) {
       releaseConcurrencySlot(acquiredLease.scope, acquiredLease.id, 'neutral', now);
     }
@@ -232,8 +259,14 @@ export function makeTier1ReleaseToken(nodeOrId: RuntimeNode | string, modelId: s
     domainQuotaReported: false,
     ...(reservation?.quotaDomainId ? { quotaDomainId: reservation.quotaDomainId } : {}),
     quotaAccountState: reservation?.quotaAccountState ?? (node ? !hasConfiguredQuotaGroup(node, modelId) : true),
+    ...(reservation ? { quotaReservationSequence: reservation.reservationSequence } : {}),
+    ...(reservation ? { quotaTokenReserved: reservation.tokenReserved, quotaTokenReservationTracked: reservation.isTokenReservationTracked } : {}),
     concurrencyScopes: node ? tier1ConcurrencyLeases(node, modelId) : [],
   };
+}
+
+export function markTier1QuotaDispatched(token: Tier1ReleaseToken | null | undefined): void {
+  if (token && !token.released && !token.settled) token.dispatched = true;
 }
 
 export function releaseTier1Slot(

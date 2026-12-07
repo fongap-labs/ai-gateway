@@ -37,6 +37,10 @@ import { jsonResponse } from './response/response-helpers.ts';
 
 const authFingerprintEncoder = new TextEncoder();
 
+function asPositiveSafeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
 const ROUTE_PROTOCOL_SURFACE = Object.freeze({
   openai_chat: { protocol: 'openai', surface: 'chat_completions' },
   openai_responses: { protocol: 'openai', surface: 'responses' },
@@ -419,6 +423,14 @@ export async function preflight(
     model: requestedModel,
     ...ROUTE_PROTOCOL_SURFACE[route as keyof typeof ROUTE_PROTOCOL_SURFACE],
     bodyChars,
+    maxOutputTokens:
+      route === 'openai_responses'
+        ? asPositiveSafeInteger(bodyJson.max_output_tokens)
+        : route === 'anthropic_messages'
+          ? asPositiveSafeInteger(bodyJson.max_tokens)
+          : route === 'openai_chat'
+            ? (asPositiveSafeInteger(bodyJson.max_completion_tokens) ?? asPositiveSafeInteger(bodyJson.max_tokens))
+            : undefined,
   };
 
   const feasibility = evaluateRouteFeasibility({

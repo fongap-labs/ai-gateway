@@ -162,9 +162,9 @@ function remainingDeadlineFactor(
   const remainingBudgetMs = context.remainingBudgetMs;
   if (remainingBudgetMs === undefined || !Number.isFinite(remainingBudgetMs) || remainingBudgetMs <= 0) return 1;
   let expectedCompletionMs = metric?.ttftEwma != null && Number.isFinite(metric.ttftEwma) ? metric.ttftEwma : null;
-  const successfulRequestsPerSecond = prediction?.observedRequestThroughput;
-  if (successfulRequestsPerSecond !== null && successfulRequestsPerSecond !== undefined && successfulRequestsPerSecond > 0) {
-    const observedCompletionMs = 1000 / successfulRequestsPerSecond;
+  const observedRequestLatencyMs = prediction?.observedRequestLatencyMs;
+  if (observedRequestLatencyMs !== null && observedRequestLatencyMs !== undefined && observedRequestLatencyMs > 0) {
+    const observedCompletionMs = observedRequestLatencyMs;
     expectedCompletionMs = Math.max(expectedCompletionMs ?? 0, observedCompletionMs);
   }
   if (expectedCompletionMs === null) return 1;

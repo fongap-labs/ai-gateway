@@ -8,6 +8,77 @@ export const RETRY_BUDGET_MIN = 3;
 export const RETRY_DOMAIN_EXPANSION_PER_KEY = 1;
 export const RETRY_DOMAIN_EXPANSION_MAX = 8;
 
+export type RetryBudgetSignals = {
+  failureKind?: unknown;
+  remainingFreeCapacityFraction?: number | null;
+  retrySuccessProbability?: number | null;
+  retrySuccessConfidence?: number | null;
+  remainingDeadlineMs?: number;
+  expectedAttemptMs?: number;
+  dispatchAmplification?: number;
+};
+
+const FAILURE_PRESSURE: Readonly<Partial<Record<FailureKind, number>>> = Object.freeze({
+  [KIND.SERVER]: 0.2,
+  [KIND.NETWORK]: 0.35,
+  [KIND.HEADERS_TIMEOUT]: 0.4,
+  [KIND.FIRST_EVENT_TIMEOUT]: 0.4,
+  [KIND.STREAM_INTERRUPTED]: 0.5,
+  [KIND.NON_JSON_BODY]: 0.65,
+  [KIND.EMPTY_200]: 0.65,
+});
+
+function clamp01(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function retryBudgetMultiplier(signals: RetryBudgetSignals | undefined, active: number, retrying: number): number {
+  if (!signals) return 1;
+  const weighted: Array<[number, number]> = [];
+  if (typeof signals.failureKind === 'string' && isSpeculativeRetryAfter(signals.failureKind)) {
+    weighted.push([0.2, FAILURE_PRESSURE[signals.failureKind as FailureKind] ?? 0.5]);
+  }
+  if (
+    typeof signals.retrySuccessProbability === 'number' &&
+    Number.isFinite(signals.retrySuccessProbability) &&
+    signals.retrySuccessProbability >= 0 &&
+    signals.retrySuccessProbability <= 1
+  ) {
+    const confidence =
+      typeof signals.retrySuccessConfidence === 'number' &&
+      Number.isFinite(signals.retrySuccessConfidence) &&
+      signals.retrySuccessConfidence >= 0 &&
+      signals.retrySuccessConfidence <= 1
+        ? signals.retrySuccessConfidence
+        : 1;
+    const effectiveProbability = 0.5 + (signals.retrySuccessProbability - 0.5) * confidence;
+    weighted.push([0.25, 1 - effectiveProbability]);
+  }
+  if (
+    typeof signals.remainingFreeCapacityFraction === 'number' &&
+    Number.isFinite(signals.remainingFreeCapacityFraction) &&
+    signals.remainingFreeCapacityFraction >= 0 &&
+    signals.remainingFreeCapacityFraction <= 1
+  ) {
+    weighted.push([0.2, 1 - signals.remainingFreeCapacityFraction]);
+  }
+  if (active > 0) weighted.push([0.15, clamp01(retrying / active)]);
+  if (typeof signals.remainingDeadlineMs === 'number' && Number.isFinite(signals.remainingDeadlineMs) && signals.remainingDeadlineMs >= 0) {
+    const expectedAttemptMs =
+      typeof signals.expectedAttemptMs === 'number' && Number.isFinite(signals.expectedAttemptMs) && signals.expectedAttemptMs > 0
+        ? signals.expectedAttemptMs
+        : 500;
+    weighted.push([0.15, clamp01(1 - signals.remainingDeadlineMs / expectedAttemptMs)]);
+  }
+  if (typeof signals.dispatchAmplification === 'number' && Number.isFinite(signals.dispatchAmplification)) {
+    weighted.push([0.1, clamp01(signals.dispatchAmplification - 1)]);
+  }
+  const weightTotal = weighted.reduce((sum, [weight]) => sum + weight, 0);
+  if (weightTotal === 0) return 1;
+  const pressure = weighted.reduce((sum, [weight, value]) => sum + weight * value, 0) / weightTotal;
+  return Math.max(0.35, 1 - 0.65 * pressure);
+}
+
 export function isIndependentKeyRecovery(previousNode: RuntimeNode | undefined, candidate: RuntimeNode): boolean {
   return previousNode !== undefined && credentialSlotId(previousNode) !== credentialSlotId(candidate);
 }
@@ -159,15 +230,18 @@ export class RetrySlot {
     return this.tryAcquireWithDomains(independentKey, 0);
   }
 
-  tryAcquireWithDomains(independentKey: boolean, independentDomainCount: number): boolean {
+  tryAcquireWithDomains(independentKey: boolean, independentDomainCount: number, signals?: RetryBudgetSignals): boolean {
     if (this.isEnded) return false;
     if (this.isHeld) return true;
     const baseRatio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
-    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));
+    const hardLaneLimit = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));
+    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(hardLaneLimit * retryBudgetMultiplier(signals, activeRequests, retryingRequests)));
     const validDomainCount = Number.isFinite(independentDomainCount)
       ? Math.max(0, Math.min(RETRY_DOMAIN_EXPANSION_MAX, Math.trunc(independentDomainCount)))
       : 0;
-    const domainExpansion = independentKey ? Math.min(validDomainCount * RETRY_DOMAIN_EXPANSION_PER_KEY, activeRequests - maxRetrying) : 0;
+    const domainExpansion = independentKey
+      ? Math.min(validDomainCount * RETRY_DOMAIN_EXPANSION_PER_KEY, activeRequests - hardLaneLimit, activeRequests - maxRetrying)
+      : 0;
     if (retryingRequests >= maxRetrying + Math.max(0, domainExpansion)) {
       deniedTotal++;
       return false;

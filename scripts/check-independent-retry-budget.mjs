@@ -10,6 +10,7 @@ import {
   preferUntriedCredentialSlots,
   preferUntriedCredentials,
   preferUntriedProviderIds,
+  RETRY_BUDGET_MIN,
   RETRY_BUDGET_RATIO,
   RETRY_INDEPENDENT_KEY_RATIO,
   RetrySlot,
@@ -160,9 +161,51 @@ assert.equal(snapshotRetryBudget().retrying, 7);
 for (const slot of domainBudgetSlots) slot.end();
 assert.equal(snapshotRetryBudget().retrying, 0, 'expanded retry slots release with the request lifecycle');
 
+function admittedDynamicRetries(signals, { activeCount = 200, preheld = 0 } = {}) {
+  __resetRetryBudgetForTests();
+  const slots = Array.from({ length: activeCount }, () => new RetrySlot());
+  for (let index = 0; index < preheld; index++) assert.equal(slots[index].tryAcquireWithDomains(true, 8), true);
+  const preheldRetrying = snapshotRetryBudget().retrying;
+  for (let index = preheld; index < slots.length; index++) slots[index].tryAcquireWithDomains(false, 0, signals);
+  const admitted = snapshotRetryBudget().retrying - preheldRetrying;
+  for (const slot of slots) slot.end();
+  return admitted;
+}
+
+const favorableRetrySignals = {
+  failureKind: 'server',
+  remainingFreeCapacityFraction: 1,
+  retrySuccessProbability: 1,
+  retrySuccessConfidence: 1,
+  remainingDeadlineMs: 2_000,
+  expectedAttemptMs: 500,
+  dispatchAmplification: 1,
+};
+const favorableBudget = admittedDynamicRetries(favorableRetrySignals);
+const lowSuccessBudget = admittedDynamicRetries({ ...favorableRetrySignals, retrySuccessProbability: 0.1 });
+const uncertainSuccessBudget = admittedDynamicRetries({ ...favorableRetrySignals, retrySuccessProbability: 0.1, retrySuccessConfidence: 0.05 });
+const lowCapacityBudget = admittedDynamicRetries({ ...favorableRetrySignals, remainingFreeCapacityFraction: 0.1 });
+const shortDeadlineBudget = admittedDynamicRetries({ ...favorableRetrySignals, remainingDeadlineMs: 50 });
+const amplifiedDispatchBudget = admittedDynamicRetries({ ...favorableRetrySignals, dispatchAmplification: 3 });
+const protocolFailureBudget = admittedDynamicRetries({ ...favorableRetrySignals, failureKind: 'upstream_200_non_json_body' });
+assert.ok(lowSuccessBudget < favorableBudget, 'low estimated retry success probability reduces retry admission');
+assert.ok(uncertainSuccessBudget > lowSuccessBudget, 'low-confidence success estimates are regressed toward neutral');
+assert.ok(lowCapacityBudget < favorableBudget, 'low remaining free capacity reduces retry admission');
+assert.ok(shortDeadlineBudget < favorableBudget, 'a short remaining deadline reduces retry admission');
+assert.ok(amplifiedDispatchBudget < favorableBudget, 'existing dispatch amplification reduces retry admission');
+assert.ok(protocolFailureBudget < favorableBudget, 'less recoverable failure classes receive a smaller retry budget');
+const loadedBudget = admittedDynamicRetries(favorableRetrySignals, { preheld: 60 });
+assert.ok(loadedBudget < favorableBudget, 'live retry load reduces additional retry admission');
+assert.ok(favorableBudget <= Math.ceil(200 * RETRY_BUDGET_RATIO), 'dynamic policy keeps the normal lane hard ceiling');
+assert.ok(protocolFailureBudget >= RETRY_BUDGET_MIN, 'the existing minimum remains a hard floor for small isolates');
+
 const tierLoop = readFileSync(new URL('../apps/gateway/tier-loop.ts', import.meta.url), 'utf8');
+const hedge = readFileSync(new URL('../apps/gateway/attempt/hedge.ts', import.meta.url), 'utf8');
 const requestHandler = readFileSync(new URL('../apps/gateway/request-handler.ts', import.meta.url), 'utf8');
-assert.match(tierLoop, /const retryDecision = mayDispatchNextAttempt\(state, node, reqDescriptor, knownModels, policy\.maxInFlight \?\? null\)/);
+assert.match(
+  tierLoop,
+  /const retryDecision = mayDispatchNextAttempt\(state, node, reqDescriptor, knownModels, policy\.maxInFlight \?\? null, remainingBudgetMs\)/,
+);
 const retryHelper = tierLoop.slice(tierLoop.indexOf('function mayDispatchNextAttempt'), tierLoop.indexOf('export async function runTierLoop'));
 assert.match(retryHelper, /isTier1CandidateEligible\(node, request, now, knownModels, maxInFlight\)/);
 assert.match(retryHelper, /supportsRequest\(node, request, knownModels\)/);
@@ -172,10 +215,15 @@ assert.match(tierLoop, /if \(retryDecision\.budgetDenied\) \{[\s\S]*?break;/, 'a
 assert.match(tierLoop, /if \(retryBudgetDenial\) \{[\s\S]*?state\.retryShed = true;/, 'only shed after all tiers have been checked');
 assert.match(tierLoop, /retryBudgetDenial = null;/, 'a later tier admitted through the independent channel clears an earlier denial');
 assert.match(tierLoop, /preferUntriedCredentialSlots\(/);
-assert.match(retryHelper, /candidateDomains\.add\(credentialId\)/);
+assert.match(retryHelper, /independentQuotaDomains\.add\(quotaDomainId\(node, request\.model\)\)/);
+assert.match(retryHelper, /retrySuccessProbability/);
+assert.match(retryHelper, /retrySuccessConfidence/);
+assert.match(retryHelper, /remainingDeadlineMs/);
+assert.match(retryHelper, /dispatchAmplification/);
 assert.match(tierLoop, /syncRetryAttemptHistory\(retryHistory, state\.attempts, knownNodeById\)/, 'index only appended retry records');
 assert.doesNotMatch(tierLoop, /state\.attempts\.filter\(/, 'avoid rescanning and reallocating the complete attempt history');
 assert.match(tierLoop, /retryHistory\.credentialWideFailureCredentialIds/, 'hard-exclude only proven credential-wide failures');
+assert.match(hedge, /tryAcquireWithDomains\(false, 0, retryBudgetSignals\)/, 'hedges share dynamic retry admission and the isolate hard cap');
 assert.match(tierLoop, /state\.nodeById \?\? new Map/, 'reuse the request-scoped node index across fallback passes');
 assert.match(requestHandler, /nodeById: nodesById/, 'reuse the index already built for failure-domain tracking');
 assert.match(tierLoop, /const pick =\s*\(preferredAttempted \? pickForTier/, 'prefer independent Key first');
@@ -186,4 +234,6 @@ assert.match(
 );
 assert.match(tierLoop, /releaseTier1Slot\(node\.id, pick\.tier1ReleaseToken/);
 assert.doesNotMatch(tierLoop, /if \(!mayDispatchNextAttempt\(state\)\) return null;/);
-console.log('Independent-Key retry budget passed: strict normal lane, bounded recovery lane, shared-credential exclusion, slot cleanup.');
+console.log(
+  `Dynamic retry budget passed: favorable ${favorableBudget}, low-success ${lowSuccessBudget}, low-confidence-success ${uncertainSuccessBudget}, low-capacity ${lowCapacityBudget}, deadline-bound ${shortDeadlineBudget}, amplified ${amplifiedDispatchBudget}, protocol-failure ${protocolFailureBudget}, loaded ${loadedBudget}; independent-domain hard ceiling and slot cleanup retained.`,
+);

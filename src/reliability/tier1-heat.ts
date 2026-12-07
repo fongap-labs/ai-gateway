@@ -1,4 +1,5 @@
 import type { RuntimeNode } from '../types/node.ts';
+import { providerModelConcurrencyId, recordConcurrencyCongestion } from './adaptive-concurrency.ts';
 import { tier1AccountInFlight } from './tier1-state.ts';
 
 const TIER1_HEDGE_MAX_CONCURRENCY_PRESSURE = 0.75;
@@ -52,12 +53,20 @@ function pruneProviderModelRateLimits(provider: string, upstreamModel: string, n
   return runtime;
 }
 
-export function recordTier1ProviderModelRateLimit(provider: string, upstreamModel: string, accountId: string, now: number = Date.now()): void {
-  if (!provider || !upstreamModel || !accountId) return;
+export function recordTier1ProviderModelRateLimit(provider: string, upstreamModel: string, accountId: string, now: number = Date.now()): boolean {
+  if (!provider || !upstreamModel || !accountId) return false;
   const key = providerModelKey(provider, upstreamModel);
   const runtime = pruneProviderModelRateLimits(provider, upstreamModel, now) ?? { accounts: new Map<string, number>() };
+  const wasKnownAccount = runtime.accounts.has(accountId);
+  const wasBelowConcurrencyThreshold = runtime.accounts.size < TIER1_PROVIDER_MODEL_429_MILD_ACCOUNTS;
   runtime.accounts.set(accountId, now);
   providerModelRateLimits.set(key, runtime);
+  const crossedConcurrencyThreshold =
+    !wasKnownAccount && wasBelowConcurrencyThreshold && runtime.accounts.size >= TIER1_PROVIDER_MODEL_429_MILD_ACCOUNTS;
+  if (crossedConcurrencyThreshold) {
+    recordConcurrencyCongestion('provider-model', providerModelConcurrencyId(provider, upstreamModel), now);
+  }
+  return crossedConcurrencyThreshold;
 }
 
 export function recordTier1ProviderModelSuccess(provider: string, upstreamModel: string, accountId: string, now: number = Date.now()): void {

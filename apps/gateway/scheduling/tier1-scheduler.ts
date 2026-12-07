@@ -120,7 +120,7 @@ export function pickTier1Candidate(
 
   if (affinityAccountId && !affinityNode) updateAffinity = true;
 
-  if (!claimTier1Slot(chosen, now, req.model, maxInFlight)) {
+  if (!claimTier1Slot(chosen, now, req.model, maxInFlight, req.maxOutputTokens)) {
     return { raceLost: true, raceLostNodeId: chosen.id };
   }
   return {

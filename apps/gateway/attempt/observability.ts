@@ -123,8 +123,8 @@ export function recordNodeBudgetStop(c: AttemptContext, node: RuntimeNode, reaso
   recordUndeliveredUpstreamAttempt(c, node);
   if (node.tier === 'tier-1') {
     const settlement = settlementOf(c);
-    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? 0;
-    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed ?? undefined);
+    const consumed = settlement.normalizedUsageReport?.usage.total ?? normalizeTokenUsage(settlement.observedUsage)?.total ?? null;
+    settleTier1Quota(node.id, c.tier1ReleaseToken, consumed);
     releaseTier1Slot(node.id, c.tier1ReleaseToken);
   } else {
     recordNeutralEnd(node.id);

@@ -1,5 +1,6 @@
 import { adaptiveHedgeDelayMs } from '../../../src/config/timeouts.ts';
 import { classifyHedgeUnknown } from '../../../src/reliability/classify.ts';
+import { tier1CapacityPrediction } from '../../../src/reliability/tier1-capacity.ts';
 import { getTier1ModelPerf } from '../../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { AttemptContext, AttemptOutcome } from '../../../src/types/request.ts';
@@ -49,7 +50,15 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
   if (deadlineRemainingMs <= 0) return primary;
   const retrySlot = args.state.retrySlot;
   const hasRetrySlot = retrySlot?.hasSlot;
-  if (retrySlot && !retrySlot.tryAcquire()) return primary;
+  const primaryCapacity = args.tierNumber === 1 ? tier1CapacityPrediction(args.node, Date.now(), args.reqDescriptor.model) : null;
+  const retryBudgetSignals = {
+    remainingDeadlineMs: deadlineRemainingMs,
+    ...(primaryCapacity?.observedRequestLatencyMs && primaryCapacity.observedRequestLatencyMs > 0
+      ? { expectedAttemptMs: primaryCapacity.observedRequestLatencyMs }
+      : {}),
+    dispatchAmplification: Math.max(1, args.state.dispatches),
+  };
+  if (retrySlot && !retrySlot.tryAcquireWithDomains(false, 0, retryBudgetSignals)) return primary;
   const legacyTwin = args.tierNumber === 1 ? null : pickCandidate(tierNodes, args.reqDescriptor, args.state.attempted, Date.now(), args.node.id);
   const twinPick: PickedCandidate | null =
     args.tierNumber === 1

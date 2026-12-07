@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { makeNodeStreamTrack } from '../apps/gateway/attempt/observability.ts';
 import { hasAtLeastTwoSupportedNodes } from '../apps/gateway/scheduling/scheduler.ts';
 import { countRemainingDispatchableAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
-import { __resetTier1AffinityForTests, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
+import { __resetTier1AffinityForTests, affinityShouldEscape, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import {
   __resetAdaptiveConcurrencyForTests,
+  providerModelConcurrencyId,
   recordConcurrencyCongestion,
   recordConcurrencyDenial,
   releaseConcurrencySlot,
@@ -41,6 +43,7 @@ import {
   isTier1CandidateEligible,
   isTier1Eligible,
   makeTier1ReleaseToken,
+  markTier1QuotaDispatched,
   recordTier1QuotaReport,
   recordTier1QuotaRetryAfter,
   recordTier1QuotaSignal,
@@ -48,6 +51,7 @@ import {
   releaseTier1Slot,
   settleTier1Quota,
   TIER1_FAILURE_STATES,
+  tier1ConcurrencyLeases,
   tier1CountDispatchableNodes,
   tier1HasDispatchableNode,
   tier1QuotaState,
@@ -373,7 +377,8 @@ assert.equal(quotaGroupPrediction.get(quotaGroupNodes[0].id)?.remainingRequests,
 assert.equal(claimTier1Slot(quotaGroupNodes[0], now, model), true);
 const quotaGroupReservation = makeTier1ReleaseToken(quotaGroupNodes[0], model);
 const reservedQuotaGroupPrediction = tier1CapacityPrediction(quotaGroupNodes[1], now, model);
-assert.equal(reservedQuotaGroupPrediction?.remainingRequests, 0, 'a shared domain reservation is deducted once for every member');
+assert.equal(reservedQuotaGroupPrediction?.remainingRequests, 1, 'provider-reported remaining requests stay distinct from local reservations');
+assert.equal(reservedQuotaGroupPrediction?.estimatedAvailableRequests, 0, 'a shared domain reservation is deducted once for every member');
 assert.equal(reservedQuotaGroupPrediction?.reservedRequests, 1);
 assert.equal(claimTier1Slot(quotaGroupNodes[1], now, model), false, 'another key cannot pass an exhausted shared request quota');
 releaseTier1Slot(quotaGroupNodes[0].id, quotaGroupReservation);
@@ -538,6 +543,223 @@ const legacyCleanupToken = makeTier1ReleaseToken(legacyTokenNode, model);
 releaseTier1Slot(legacyTokenNode.id, legacyCleanupToken);
 assert.equal(legacyTokenAccount.quotaRemainingRequests, 1);
 
+__resetTier1StateForTests();
+__resetTier1CapacityForTests();
+const tokenReservationNode = {
+  id: 'quota-token-reservation',
+  tier: 'tier-1',
+  provider: 'quota-token-provider',
+  baseUrl: 'https://quota-token.example/v1',
+  quotaGroup: 'token-reservation-domain',
+  protocol: 'openai',
+  surfaces: ['chat_completions'],
+  models: { [model]: 'token-physical-model' },
+};
+function primeQuotaDomain(node, signal, timestamp) {
+  assert.equal(claimTier1Slot(node, timestamp, model), true, 'an unknown quota domain can accept its first request');
+  const reportReservation = makeTier1ReleaseToken(node, model);
+  markTier1QuotaDispatched(reportReservation);
+  assert.equal(recordTier1QuotaReport(node.id, signal, timestamp, reportReservation), true);
+  releaseTier1Slot(node.id, reportReservation);
+}
+assert.equal(claimTier1Slot(tokenReservationNode, now, model), true);
+const initialTokenQuotaReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+markTier1QuotaDispatched(initialTokenQuotaReservation);
+assert.equal(
+  recordTier1QuotaReport(
+    tokenReservationNode.id,
+    {
+      remainingRequests: 10,
+      limitRequests: 10,
+      remainingTokens: 1_000,
+      limitTokens: 1_000,
+      resetAtMs: now + 60_000,
+    },
+    now,
+    initialTokenQuotaReservation,
+  ),
+  true,
+);
+releaseTier1Slot(tokenReservationNode.id, initialTokenQuotaReservation);
+assert.equal(claimTier1Slot(tokenReservationNode, now, model, null, 100), true);
+const firstConcurrentQuotaReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+assert.equal(claimTier1Slot(tokenReservationNode, now, model, null, 100), true);
+const secondConcurrentQuotaReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+settleTier1Quota(tokenReservationNode.id, firstConcurrentQuotaReservation, 0);
+releaseTier1Slot(tokenReservationNode.id, firstConcurrentQuotaReservation);
+let concurrentQuotaPrediction = tier1CapacityPrediction(tokenReservationNode, now, model);
+assert.equal(concurrentQuotaPrediction?.reservedRequests, 1, 'settlement and release finalize a request reservation only once');
+assert.equal(concurrentQuotaPrediction?.reservedTokens, 100, 'settlement and release finalize a token reservation only once');
+releaseTier1Slot(tokenReservationNode.id, secondConcurrentQuotaReservation);
+concurrentQuotaPrediction = tier1CapacityPrediction(tokenReservationNode, now, model);
+assert.equal(concurrentQuotaPrediction?.reservedTokens, 0, 'a second pre-dispatch release only releases its own reservation');
+assert.equal(claimTier1Slot(tokenReservationNode, now, model, null, 300), true);
+const tokenReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+let tokenPrediction = tier1CapacityPrediction(tokenReservationNode, now, model);
+assert.equal(tokenPrediction?.remainingTokens, 1_000, 'provider-reported tokens remain distinct from local estimates');
+assert.equal(tokenPrediction?.estimatedAvailableTokens, 700, 'known max output tokens are reserved from available capacity');
+assert.equal(tokenPrediction?.reservedTokens, 300);
+markTier1QuotaDispatched(tokenReservation);
+assert.equal(
+  recordTier1QuotaReport(
+    tokenReservationNode.id,
+    {
+      remainingRequests: 9,
+      limitRequests: 10,
+      remainingTokens: 800,
+      limitTokens: 1_000,
+      resetAtMs: now + 60_000,
+    },
+    now + 1,
+    tokenReservation,
+  ),
+  true,
+);
+settleTier1Quota(tokenReservationNode.id, tokenReservation, 200);
+releaseTier1Slot(tokenReservationNode.id, tokenReservation);
+tokenPrediction = tier1CapacityPrediction(tokenReservationNode, now + 1, model);
+assert.equal(tokenPrediction?.remainingTokens, 800, 'a quota report is authoritative over later usage settlement');
+assert.equal(tokenPrediction?.estimatedAvailableTokens, 800, 'the same token consumption is not deducted twice');
+assert.equal(tokenPrediction?.reservedTokens, 0);
+
+assert.equal(claimTier1Slot(tokenReservationNode, now + 2, model, null, 300), true);
+const preDispatchTokenReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+assert.equal(tier1CapacityPrediction(tokenReservationNode, now + 2, model)?.estimatedAvailableTokens, 500);
+releaseTier1Slot(tokenReservationNode.id, preDispatchTokenReservation);
+assert.equal(
+  tier1CapacityPrediction(tokenReservationNode, now + 2, model)?.estimatedAvailableTokens,
+  800,
+  'a pre-dispatch release returns its token reservation exactly once',
+);
+
+assert.equal(claimTier1Slot(tokenReservationNode, now + 3, model), true);
+const uncertainTokenReservation = makeTier1ReleaseToken(tokenReservationNode, model);
+markTier1QuotaDispatched(uncertainTokenReservation);
+settleTier1Quota(tokenReservationNode.id, uncertainTokenReservation, null);
+releaseTier1Slot(tokenReservationNode.id, uncertainTokenReservation);
+assert.equal(
+  isTier1CandidateEligible(tokenReservationNode, { model, protocol: 'openai', surface: 'chat_completions' }, now + 4),
+  false,
+  'an unsettled dispatched request cannot leave known token capacity looking available',
+);
+assert.equal(
+  recordTier1QuotaReport(
+    tokenReservationNode.id,
+    { remainingTokens: 700, limitTokens: 1_000, resetAtMs: now + 60_000 },
+    now + 4,
+    uncertainTokenReservation,
+  ),
+  true,
+);
+assert.equal(
+  isTier1CandidateEligible(tokenReservationNode, { model, protocol: 'openai', surface: 'chat_completions' }, now + 5),
+  true,
+  'a newer provider report resolves uncertainty after an incomplete dispatch',
+);
+
+__resetTier1StateForTests();
+__resetTier1CapacityForTests();
+const orderedQuotaNode = { ...tokenReservationNode, id: 'quota-report-order', quotaGroup: 'ordered-quota-domain' };
+primeQuotaDomain(
+  orderedQuotaNode,
+  {
+    remainingRequests: 10,
+    limitRequests: 10,
+    remainingTokens: 1_000,
+    limitTokens: 1_000,
+    resetAtMs: now + 60_000,
+  },
+  now,
+);
+assert.equal(claimTier1Slot(orderedQuotaNode, now, model, null, 100), true);
+const earlierQuotaFeedback = makeTier1ReleaseToken(orderedQuotaNode, model);
+markTier1QuotaDispatched(earlierQuotaFeedback);
+assert.equal(claimTier1Slot(orderedQuotaNode, now, model, null, 100), true);
+const laterQuotaFeedback = makeTier1ReleaseToken(orderedQuotaNode, model);
+markTier1QuotaDispatched(laterQuotaFeedback);
+assert.equal(
+  recordTier1QuotaReport(
+    orderedQuotaNode.id,
+    { remainingRequests: 8, limitRequests: 10, remainingTokens: 800, limitTokens: 1_000 },
+    now + 2,
+    laterQuotaFeedback,
+  ),
+  true,
+);
+assert.equal(
+  recordTier1QuotaReport(
+    orderedQuotaNode.id,
+    { remainingRequests: 9, limitRequests: 10, remainingTokens: 900, limitTokens: 1_000 },
+    now + 3,
+    earlierQuotaFeedback,
+  ),
+  false,
+  'an older reservation cannot overwrite a later quota report',
+);
+assert.equal(tier1CapacityPrediction(orderedQuotaNode, now + 3, model)?.reportedRemainingTokens, 800);
+releaseTier1Slot(orderedQuotaNode.id, earlierQuotaFeedback);
+releaseTier1Slot(orderedQuotaNode.id, laterQuotaFeedback);
+
+__resetTier1StateForTests();
+const orderedAccountNode = { ...tokenReservationNode, id: 'quota-account-report-order', quotaGroup: undefined };
+const orderedAccountId = orderedAccountNode.id;
+const laterAccountFeedback = {
+  accountId: orderedAccountId,
+  modelId: model,
+  released: false,
+  settled: false,
+  quotaReserved: 0,
+  quotaReported: false,
+  quotaAccountState: true,
+  quotaReservationSequence: 12,
+};
+const earlierAccountFeedback = { ...laterAccountFeedback, quotaReservationSequence: 11 };
+assert.equal(recordTier1QuotaReport(orderedAccountId, { remainingRequests: 8, remainingTokens: 800 }, now + 4, laterAccountFeedback), true);
+assert.equal(
+  recordTier1QuotaReport(orderedAccountId, { remainingRequests: 9, remainingTokens: 900 }, now + 5, earlierAccountFeedback),
+  false,
+  'an older reservation cannot overwrite the account quota projection',
+);
+assert.equal(getTier1Account(orderedAccountId).quotaReportedRemainingRequests, 8);
+assert.equal(getTier1Account(orderedAccountId).quotaReportedRemainingTokens, 800);
+
+__resetTier1StateForTests();
+__resetTier1CapacityForTests();
+const quotaTrendNode = { ...tokenReservationNode, id: 'quota-capacity-trend', quotaGroup: undefined };
+const quotaTrendFeedback = {
+  accountId: quotaTrendNode.id,
+  modelId: model,
+  released: false,
+  settled: false,
+  quotaReserved: 0,
+  quotaReported: false,
+  quotaDomainId: quotaTrendNode.id,
+  quotaAccountState: true,
+};
+assert.equal(
+  recordTier1QuotaReport(quotaTrendNode.id, { remainingTokens: 1_000, limitTokens: 2_000, resetAtMs: now + 60_000 }, now, quotaTrendFeedback),
+  true,
+);
+recordCapacityObservation(quotaTrendNode, { outcome: 'success', consumedTokens: 100, elapsedMs: 1_000 }, now + 5_000, model);
+assert.equal(
+  recordTier1QuotaReport(
+    quotaTrendNode.id,
+    { remainingTokens: 1_050, limitTokens: 2_000, resetAtMs: now + 60_000 },
+    now + 10_000,
+    quotaTrendFeedback,
+  ),
+  true,
+);
+recordCapacityObservation(quotaTrendNode, { outcome: 'success', consumedTokens: 100, elapsedMs: 1_000 }, now + 10_000, model);
+const quotaTrendPrediction = tier1CapacityPrediction(quotaTrendNode, now + 10_000, model);
+assert.equal(quotaTrendPrediction?.reportedRemainingTokens, 1_050);
+assert.equal(quotaTrendPrediction?.observedRequestLatencyMs, 1_000, 'request latency remains a direct per-request observation');
+assert.equal(quotaTrendPrediction?.observedTokenRecoveryRate, 5);
+assert.ok((quotaTrendPrediction?.observedTokenConsumptionRate ?? 0) > (quotaTrendPrediction?.observedTokenRecoveryRate ?? 0));
+assert.ok((quotaTrendPrediction?.estimatedTimeToExhaustMs ?? 0) > 0);
+assert.ok((quotaTrendPrediction?.sustainableTokenThroughput ?? 0) > 0);
+assert.ok(estimatedCapacityFactor(quotaTrendPrediction) > 1, 'quota trend modifies the existing capacity score factor');
+
 const inferenceDispatchSource = readFileSync(new URL('../apps/gateway/attempt/inference-dispatch.ts', import.meta.url), 'utf8');
 const generationDispatchSource = readFileSync(new URL('../apps/gateway/attempt/generation-dispatch.ts', import.meta.url), 'utf8');
 const currentReservationReport = /recordTier1QuotaReport\(node\.id, quotaFromCenter\(upstream\.headers\), Date\.now\(\), c\.tier1ReleaseToken\)/;
@@ -649,6 +871,8 @@ for (const [rngValue, expected] of [
   assert.equal(pick?.node?.id, expected, 'P2C must choose the deterministic eligible peer');
   assert.equal(pick?.escapedFromAffinity, true);
 }
+assert.equal(affinityShouldEscape(120, 100), false, 'affinity remains stable at the exact escape threshold');
+assert.equal(affinityShouldEscape(120.01, 100), true, 'affinity escapes after the quality gap exceeds the stability threshold');
 const unmappedNode = { ...routingNodes[0], id: 'tier1-no-physical-map', models: {} };
 const mappedNode = { ...routingNodes[1], id: 'tier1-explicit-map' };
 const identityNode = { ...routingNodes[2], id: 'tier1-identity-map', models: { [routingModel]: routingModel } };
@@ -711,11 +935,17 @@ for (const node of routingNodes) {
     calculateTier1Score(node, routingModel, routingNodes, 1, eligibilityAt),
   );
 }
+__resetAdaptiveConcurrencyForTests();
 __resetTier1HeatForTests();
 const heatCandidates = routingNodes.map((node, index) => ({ ...node, id: `heat-peer-${index}` }));
 for (const accountId of ['heat-limited-a', 'heat-limited-b', 'heat-limited-c']) {
   recordTier1ProviderModelRateLimit('test-provider', 'upstream-free-p2c', accountId, eligibilityAt);
 }
+assert.equal(
+  snapshotConcurrencyDomain('provider-model', providerModelConcurrencyId('test-provider', 'upstream-free-p2c'))?.softLimit,
+  1,
+  'a provider-model rate limit observed across independent credentials must constrain shared concurrency',
+);
 const sharedProviderHeatFactor = tier1ProviderModelHeatFactor('test-provider', 'upstream-free-p2c', eligibilityAt);
 assert.equal(sharedProviderHeatFactor, 1.15, 'same provider/model candidates share one heat factor');
 const heatBaseline = tier1TtftBaseline(routingModel, heatCandidates);
@@ -735,6 +965,7 @@ const heatedPick = pickTier1Candidate(heatCandidates, routeRequest, new Set(), {
 assert.equal(heatedPick?.node?.id, heatCandidates[0].id, 'provider heat must preserve deterministic P2C selection');
 if (heatedPick?.node) releaseTier1Slot(heatedPick.node.id, heatedPick.releaseToken);
 __resetTier1HeatForTests();
+__resetAdaptiveConcurrencyForTests();
 const halfOpenNode = { ...mappedNode, id: 'tier1-availability-half-open' };
 const halfOpenState = getTier1Model(halfOpenNode.id, routingModel);
 halfOpenState.failureState = TIER1_FAILURE_STATES.COOLDOWN;
@@ -832,7 +1063,7 @@ __resetKeyRpmForTests();
 
 __resetAdaptiveConcurrencyForTests();
 const concurrencyTestNow = 1_000_000;
-const concurrencyTestScope = 'credential-domain';
+const concurrencyTestScope = 'quota-domain';
 const concurrencyTestId = 'credential-a';
 
 for (let index = 0; index < 520; index++) {
@@ -914,6 +1145,188 @@ for (let index = 0; index < trackedConcurrencyDomains; index++) {
 }
 assert.equal(tryAcquireConcurrencySlot('node', 'after-release', concurrencyTestNow + 2), true, 'inactive domains remain evictable');
 assert.equal(releaseConcurrencySlot('node', 'after-release', 'neutral', concurrencyTestNow + 3), true);
+__resetAdaptiveConcurrencyForTests();
+
+function simulateConcurrencyCapacity(id, capacity) {
+  const scope = 'node';
+  let now = concurrencyTestNow + 200_000;
+  const initialBurst = capacity + 1;
+  for (let index = 0; index < initialBurst; index++) {
+    assert.equal(tryAcquireConcurrencySlot(scope, id, now), true, 'cold-start requests remain unconstrained without evidence');
+  }
+  releaseConcurrencySlot(scope, id, 'failure', now + 1);
+  recordConcurrencyCongestion(scope, id, now + 1);
+  for (let index = 0; index < capacity; index++) {
+    assert.equal(releaseConcurrencySlot(scope, id, 'success', now + 2, 100), true);
+  }
+
+  let learnedLimit = snapshotConcurrencyDomain(scope, id)?.softLimit;
+  assert.equal(learnedLimit, Math.max(1, Math.floor((capacity + 1) / 2)), 'overload contracts the learned limit by half');
+  const firstRecoveryUntil = snapshotConcurrencyDomain(scope, id)?.recoveryUntilMs ?? 0;
+  for (let index = 0; index < 8; index++) {
+    assert.equal(tryAcquireConcurrencySlot(scope, id, now + 3), true);
+    assert.equal(releaseConcurrencySlot(scope, id, 'success', firstRecoveryUntil - 1, 100), true);
+  }
+  assert.equal(snapshotConcurrencyDomain(scope, id)?.softLimit, learnedLimit, 'successes inside the recovery window do not increase the limit');
+
+  now = firstRecoveryUntil + 1;
+  let loadSteps = 0;
+  let rampSuccesses = 0;
+  while ((snapshotConcurrencyDomain(scope, id)?.softLimit ?? 0) <= capacity) {
+    learnedLimit = snapshotConcurrencyDomain(scope, id)?.softLimit ?? 0;
+    for (let index = 0; index < learnedLimit; index++) {
+      assert.equal(tryAcquireConcurrencySlot(scope, id, now), true);
+    }
+    for (let index = 0; index < learnedLimit; index++) {
+      assert.equal(releaseConcurrencySlot(scope, id, 'success', now, 100), true);
+    }
+    rampSuccesses += learnedLimit;
+    now++;
+    loadSteps++;
+    assert.ok(loadSteps < 1_000, 'additive recovery must converge within a bounded synthetic load step');
+  }
+
+  const rampedLimit = snapshotConcurrencyDomain(scope, id)?.softLimit;
+  assert.equal(rampedLimit, capacity + 1, 'stable samples ramp the controller to the synthetic service capacity boundary');
+  for (let index = 0; index < rampedLimit; index++) {
+    assert.equal(tryAcquireConcurrencySlot(scope, id, now), true);
+  }
+  releaseConcurrencySlot(scope, id, 'failure', now + 1);
+  recordConcurrencyCongestion(scope, id, now + 1);
+  for (let index = 1; index < rampedLimit; index++) {
+    assert.equal(releaseConcurrencySlot(scope, id, 'success', now + 2, 100), true);
+  }
+  const contractedLimit = snapshotConcurrencyDomain(scope, id)?.softLimit;
+  assert.equal(contractedLimit, Math.max(1, Math.floor((capacity + 1) / 2)), 'fault injection quickly contracts the limit');
+
+  now = (snapshotConcurrencyDomain(scope, id)?.recoveryUntilMs ?? now) + 1;
+  let recoverySuccesses = 0;
+  let recoverySteps = 0;
+  while ((snapshotConcurrencyDomain(scope, id)?.softLimit ?? 0) < capacity) {
+    const target = snapshotConcurrencyDomain(scope, id)?.softLimit ?? 0;
+    for (let index = 0; index < target; index++) assert.equal(tryAcquireConcurrencySlot(scope, id, now), true);
+    for (let index = 0; index < target; index++) {
+      assert.equal(releaseConcurrencySlot(scope, id, 'success', now, 100), true);
+    }
+    recoverySuccesses += target;
+    now++;
+    recoverySteps++;
+    assert.ok(recoverySteps < 1_000, 'recovery after a fault must be gradual and bounded');
+  }
+  assert.equal(snapshotConcurrencyDomain(scope, id)?.softLimit, capacity, 'successful recovery restores capacity incrementally');
+  return { capacity, rampSuccesses, recoverySuccesses, congestionCount: snapshotConcurrencyDomain(scope, id)?.congestionCount };
+}
+
+__resetAdaptiveConcurrencyForTests();
+const lowCapacitySimulation = simulateConcurrencyCapacity('synthetic-low-capacity', 2);
+const highCapacitySimulation = simulateConcurrencyCapacity('synthetic-high-capacity', 8);
+assert.equal(lowCapacitySimulation.congestionCount, 2, 'the low-capacity scenario has only the injected overload signals');
+assert.equal(highCapacitySimulation.congestionCount, 2, 'the high-capacity scenario has only the injected overload signals');
+__resetAdaptiveConcurrencyForTests();
+
+__resetTier1StateForTests();
+const quotaConcurrencyNow = concurrencyTestNow + 1_000_000;
+const quotaConcurrencyNodeA = {
+  id: 'adaptive-quota-node-a',
+  tier: 'tier-1',
+  provider: 'adaptive-quota-provider',
+  baseUrl: 'https://adaptive-quota.example/v1',
+  protocol: 'openai',
+  surfaces: ['chat'],
+  models: { 'adaptive-logical-model': 'adaptive-physical-model' },
+  quotaGroup: 'shared-adaptive-quota',
+  credentialIdentity: 'credential-a',
+};
+const quotaConcurrencyNodeB = {
+  ...quotaConcurrencyNodeA,
+  id: 'adaptive-quota-node-b',
+  credentialIdentity: 'credential-b',
+};
+const quotaLeaseA = tier1ConcurrencyLeases(quotaConcurrencyNodeA, 'adaptive-logical-model').find((lease) => lease.scope === 'quota-domain');
+const quotaLeaseB = tier1ConcurrencyLeases(quotaConcurrencyNodeB, 'adaptive-logical-model').find((lease) => lease.scope === 'quota-domain');
+assert.ok(quotaLeaseA && quotaLeaseB);
+assert.equal(quotaLeaseA.id, quotaLeaseB.id, 'explicit quota groups share one adaptive concurrency domain across credentials');
+recordConcurrencyCongestion('quota-domain', quotaLeaseA.id, quotaConcurrencyNow);
+assert.equal(claimTier1Slot(quotaConcurrencyNodeA, quotaConcurrencyNow, 'adaptive-logical-model'), true);
+const quotaConcurrencyToken = makeTier1ReleaseToken(quotaConcurrencyNodeA, 'adaptive-logical-model');
+assert.equal(claimTier1Slot(quotaConcurrencyNodeB, quotaConcurrencyNow, 'adaptive-logical-model'), false);
+assert.equal(
+  snapshotConcurrencyDomain('quota-domain', quotaLeaseA.id)?.denied,
+  1,
+  'a denied integrated claim is recorded once even though earlier scope leases roll back',
+);
+for (const lease of tier1ConcurrencyLeases(quotaConcurrencyNodeA, 'adaptive-logical-model')) {
+  assert.equal(snapshotConcurrencyDomain(lease.scope, lease.id)?.active, 1, `${lease.scope} has one active lease after peer rollback`);
+}
+assert.equal(releaseTier1Slot(quotaConcurrencyNodeA.id, quotaConcurrencyToken), true);
+assert.equal(releaseTier1Slot(quotaConcurrencyNodeA.id, quotaConcurrencyToken), false, 'integrated release tokens are idempotent');
+for (const lease of tier1ConcurrencyLeases(quotaConcurrencyNodeA, 'adaptive-logical-model')) {
+  assert.equal(snapshotConcurrencyDomain(lease.scope, lease.id)?.active, 0, `${lease.scope} releases exactly once`);
+}
+
+__resetTier1StateForTests();
+__resetAdaptiveConcurrencyForTests();
+const lifecycleNow = concurrencyTestNow + 2_000_000;
+const lifecycleModel = 'tier1-lifecycle-model';
+const lifecycleNode = {
+  id: 'tier1-lifecycle-node',
+  tier: 'tier-1',
+  provider: 'lifecycle-provider',
+  baseUrl: 'https://lifecycle.example/v1',
+  protocol: 'openai',
+  surfaces: ['chat_completions'],
+  models: { [lifecycleModel]: 'lifecycle-physical-model' },
+};
+function lifecycleContext(token) {
+  const logger = { info() {}, debug() {}, error() {} };
+  return {
+    node: lifecycleNode,
+    requestId: 'tier1-lifecycle-request',
+    requestedModel: lifecycleModel,
+    reqDescriptor: { route: 'openai_chat', model: lifecycleModel, protocol: 'openai', surface: 'chat_completions', bodyChars: 12 },
+    state: { requestedModel: lifecycleModel, logger },
+    logger,
+    env: {},
+    ctx: {
+      waitUntil(promise) {
+        promise.catch(() => {});
+      },
+    },
+    attemptStartMs: lifecycleNow,
+    attemptSettlement: { observedUsage: null, normalizedUsageReport: null, settled: false },
+    tier1ReleaseToken: token,
+    tier1UpdateAffinity: false,
+    tier1Session: null,
+    surface: 'chat_completions',
+  };
+}
+for (const lifecycle of ['stream-complete', 'stream-interrupted', 'client-cancel']) {
+  assert.equal(claimTier1Slot(lifecycleNode, lifecycleNow, lifecycleModel), true);
+  const lifecycleToken = makeTier1ReleaseToken(lifecycleNode, lifecycleModel);
+  markTier1QuotaDispatched(lifecycleToken);
+  const lifecycleTrack = makeNodeStreamTrack(lifecycleContext(lifecycleToken), lifecycleNode, 25);
+  if (lifecycle === 'stream-complete') {
+    lifecycleTrack.onSuccess();
+    lifecycleTrack.onStreamEnd('completed', { reason: null, durationMs: 25, chunkCount: 2, receivedBytes: 12, completionMarkerSeen: true });
+  } else if (lifecycle === 'stream-interrupted') {
+    lifecycleTrack.onAttemptUsage({ output_tokens: 2 }, 'failure');
+    lifecycleTrack.onFailure();
+    lifecycleTrack.onStreamEnd('interrupted', {
+      reason: 'unexpected_eof',
+      durationMs: 25,
+      chunkCount: 1,
+      receivedBytes: 6,
+      completionMarkerSeen: false,
+    });
+  } else {
+    lifecycleTrack.onNeutral();
+  }
+  assert.equal(tier1Accounts.get(lifecycleNode.id)?.inFlight, 0, `${lifecycle} releases the Tier 1 account lease`);
+  for (const lease of tier1ConcurrencyLeases(lifecycleNode, lifecycleModel)) {
+    assert.equal(snapshotConcurrencyDomain(lease.scope, lease.id)?.active, 0, `${lifecycle} releases ${lease.scope} exactly once`);
+  }
+}
+__resetTier1StateForTests();
 __resetAdaptiveConcurrencyForTests();
 
 console.log('Free Tier 1 capacity, adaptive concurrency, 429 recovery, TTFT-confidence and auth-expiry contracts passed offline.');

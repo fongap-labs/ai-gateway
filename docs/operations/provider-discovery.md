@@ -105,6 +105,18 @@ node scripts/provider-discovery.mjs live --previous <previous-models.json> --out
 
 需要时也可以手动运行上述 CLI。
 
+## 从发现到受控回滚
+
+Discovery 证据必须经过配置验证、人工决策和 staging 效果验证，才可进入发布。每一步都使用同一份脱敏快照和完整源码 SHA；Discovery 本身只读，配置变更仍通过正常 PR 完成。
+
+1. **发现与校验。** 在获准的运营环境运行 `node scripts/provider-discovery.mjs live --previous <previous-models.json> --out-dir <new-directory>`。检查 `current-models.json`、`changes.md` 和 `capabilities.json`；再用 `node scripts/provider-discovery.mjs check-snapshot <catalog.json>` 验证目录结构。认证探测只发送无效空请求，不提交提示词或生成负载。
+2. **运行时对照与决策。** 运行 `node scripts/provider-discovery.mjs runtime-check <catalog.json> <runtime-view.json>` 和 `node scripts/provider-discovery.mjs diff <before.json> <after.json>`。P0/P1 告警须先由独立证据确认；`null` 仍表示未知，base URL 差异也不单独证明配置错误。评审者记录采纳、拒绝或继续观察的理由，不按目录自动切换路由。
+3. **显式调优。** 仅在人工决定后，通过配置仓库中的节点计划修改 Provider、协议、surface 或模型映射。对本地受控配置文件运行 `npm run config:check -- --tier1 <tier1.json> [--tier2 <tier2.json>] --secrets <secrets.json> [--models <models.json>] [--policies <policies.json>`，再运行 `npm run config:diff -- --old-tier1 <before-tier1.json> --new-tier1 <after-tier1.json> [--old-tier2 <before-tier2.json> --new-tier2 <after-tier2.json>] [--old-secrets <before-secrets.json> --new-secrets <after-secrets.json>]` 和 `npm run check:provider-profiles`，随后提交 PR。CLI 只打印脱敏的节点与 credential shard 差异，不打印 Secret 值；禁止把 Discovery 产物直接同步为运行时配置。
+4. **staging 效果验证。** 部署到隔离 staging 后，以其真实构建 SHA 运行 `node scripts/benchmark-gateway.mjs --confirm-staging --url <staging-origin> --expected-sha <full-sha> --chat-model <model> --requests 100 --concurrency 4 --rounds 3 --report-file <new-report.json>`。压测访问 Key 只从操作员环境读取，不写入参数、报告或仓库。对照相同负载的请求成功率、429/5xx、TTFT、成功 Token/s、物理派发放大、usage 覆盖及节点规模；不能从压测报告得到的 Cloudflare CPU、内存或服务端账单指标保持未知。
+5. **放量与回滚。** 只有 CI、协议/API 回归和 staging 对照均通过，才由既有受控发布入口放量。生产部署脚本会在变更前保存版本身份、验证发布 SHA 与健康状态，并且只在当前部署身份仍匹配时执行有目标的 Cloudflare 回滚。效果变差、身份漂移或健康检查失败时停止放量；不以重跑或手工改写 deployment 隐藏失败。
+
+样例可在无凭据环境复现目录校验、差异和运行时对照；`live` 与 staging 压测属于授权运营操作，不是合并 CI 或离线测试的前置条件。报告应随发布证据保存，但不得包含凭据、请求正文或访问 Key。
+
 若将来改为仓库内的定时观测工作流，它必须满足：
 
 - 与必需的合并 CI 解耦，使第三方服务的可用性不会阻塞正常的 Pull Request；

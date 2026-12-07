@@ -16,6 +16,7 @@ export type RequestDescriptor = {
   protocol: Protocol;
   surface: Surface;
   bodyChars?: number;
+  maxOutputTokens?: number;
 };
 
 export type RawBody = { text: string };

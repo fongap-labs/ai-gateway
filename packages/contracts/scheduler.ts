@@ -10,6 +10,7 @@ export type RoutableRequest = {
   protocol: Protocol;
   surface: Surface;
   bodyChars?: number;
+  maxOutputTokens?: number;
 };
 
 export type PickedCandidate = {
@@ -29,8 +30,14 @@ export type PickedCandidate = {
     domainQuotaReported?: boolean;
     quotaDomainId?: string;
     quotaAccountState?: boolean;
+    quotaReservationSequence?: number;
+    quotaTokenReserved?: number | null;
+    quotaTokenReservationTracked?: boolean;
+    accountQuotaTokensReported?: boolean;
+    domainQuotaTokensReported?: boolean;
+    dispatched?: boolean;
     concurrencyScopes?: Array<{
-      scope: 'isolate' | 'provider' | 'credential-domain' | 'node' | 'model';
+      scope: 'isolate' | 'provider' | 'provider-model' | 'quota-domain' | 'node' | 'model';
       id: string;
     }>;
   } | null;
