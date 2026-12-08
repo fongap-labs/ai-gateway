@@ -63,6 +63,21 @@ export function pickTier1Candidate(
     eligible.push(node);
   }
   if (eligible.length === 0) return null;
+  if (eligible.length === 1) {
+    const chosen = eligible[0];
+    if (!chosen) return null;
+    if (!claimTier1Slot(chosen, now, req.model, maxInFlight, req.maxOutputTokens)) {
+      return { raceLost: true, raceLostNodeId: chosen.id };
+    }
+    return {
+      node: chosen,
+      releaseToken: makeTier1ReleaseToken(chosen, req.model),
+      escapedFromAffinity: false,
+      updateAffinity: !affinityAccountId || chosen.id !== affinityAccountId,
+      affinityHit: Boolean(affinityAccountId && chosen.id === affinityAccountId),
+    };
+  }
+
   const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
   const tokenThroughputBaseline = tier1TokenThroughputBaseline(eligible, capacityPredictionByNode);
 
@@ -91,31 +106,25 @@ export function pickTier1Candidate(
     );
   };
 
-  if (eligible.length === 1) {
-    const only = eligible[0];
-    if (!only) return null;
-    chosen = only;
-  } else {
-    const { a, b } = sampleTwo(eligible, rng, affinityNode, affinityIndex);
-    const scoreA = scoreFor(a);
-    const scoreB = scoreFor(b);
-    const p2cWinner = scoreA <= scoreB ? a : b;
+  const { a, b } = sampleTwo(eligible, rng, affinityNode, affinityIndex);
+  const scoreA = scoreFor(a);
+  const scoreB = scoreFor(b);
+  const p2cWinner = scoreA <= scoreB ? a : b;
 
-    if (affinityNode && affinityNode.id !== p2cWinner.id) {
-      const affinityQualityScore = scoreFor(affinityNode, false);
-      const winnerQualityScore = scoreFor(p2cWinner, false);
-      if (evaluateAffinity && affinityShouldEscape(affinityQualityScore, winnerQualityScore)) {
-        chosen = p2cWinner;
-        hasEscapedFromAffinity = true;
-        updateAffinity = true;
-      } else if (evaluateAffinity) {
-        chosen = affinityNode;
-      } else {
-        chosen = p2cWinner;
-      }
+  if (affinityNode && affinityNode.id !== p2cWinner.id) {
+    const affinityQualityScore = scoreFor(affinityNode, false);
+    const winnerQualityScore = scoreFor(p2cWinner, false);
+    if (evaluateAffinity && affinityShouldEscape(affinityQualityScore, winnerQualityScore)) {
+      chosen = p2cWinner;
+      hasEscapedFromAffinity = true;
+      updateAffinity = true;
+    } else if (evaluateAffinity) {
+      chosen = affinityNode;
     } else {
       chosen = p2cWinner;
     }
+  } else {
+    chosen = p2cWinner;
   }
 
   if (affinityAccountId && !affinityNode) updateAffinity = true;
