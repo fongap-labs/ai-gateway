@@ -45,14 +45,14 @@ node scripts/check-two-tier-runtime.mjs
 
 | 版本 | 单次选择墙钟中位数 | 20,000 次墙钟中位数 | 20,000 次 CPU 中位数 | 三轮单次选择中位数范围 |
 | --- | ---: | ---: | ---: | ---: |
-| `main` 基线 | 26.25 µs | 524.92 ms | 548 ms | 26.00–28.13 µs |
-| 候选改动 | 4.17 µs | 83.35 ms | 93 ms | 4.14–4.21 µs |
+| `main` 基线 | 26.89 µs | 537.74 ms | 609 ms | 26.42–32.99 µs |
+| 候选改动 | 4.12 µs | 82.42 ms | 78 ms | 4.09–4.23 µs |
 
-本机合成结果的墙钟中位数下降约 84.1%，本地进程 CPU 采样中位数下降约 83.0%。三轮所有样本的墙钟范围分别为基线 501.69–1,725.04 ms、候选 80.29–89.76 ms；基线样本有明显离群值，因此同时列出跨轮中位数范围。CPU 为 Node 进程采样值。该 Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。这个工作负载不访问 Provider、Cloudflare、KV 或 D1，不能证明 Worker CPU、端到端延迟或生产吞吐收益。复现时先运行固定 `main` 提交，再运行工作树候选：
+本机合成结果的墙钟中位数下降约 84.7%，本地进程 CPU 采样中位数下降约 87.2%。三轮所有样本的墙钟范围分别为基线 508.21–1,603.79 ms、候选 80.05–95.76 ms；基线样本有明显离群值，因此同时列出跨轮中位数范围。CPU 为 Node 进程采样值。该 Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。这个工作负载不访问 Provider、Cloudflare、KV 或 D1，不能证明 Worker CPU、端到端延迟或生产吞吐收益。两种版本均从固定提交 SHA 加载，复现命令：
 
 ```powershell
 node scripts/benchmark-tier1-selection.mjs --scheduler-ref=62ae4d0a0bafe7f8c2f727a58d1e64d086d277a1 --node-counts=256 --iterations=20000 --samples=9
-node scripts/benchmark-tier1-selection.mjs --node-counts=256 --iterations=20000 --samples=9
+node scripts/benchmark-tier1-selection.mjs --scheduler-ref=96c8b19bd0cffef02470de5e625461ae04e4e2b0 --node-counts=256 --iterations=20000 --samples=9
 ```
 
 ## T01、T03 与 T04 额度、并发和重试闭环
