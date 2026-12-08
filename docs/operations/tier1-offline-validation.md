@@ -41,17 +41,18 @@ node scripts/check-two-tier-runtime.mjs
 
 选择器先过滤协议、Surface、冷却及额度不符合的节点。仅剩一个候选时不会运行 P2C 或计算候选评分，但原实现仍为所有配置节点生成容量预测。现在单候选路径直接认领槽位并返回，保留该节点的资格判定、额度预留、租约和亲和更新。
 
-在 Node.js `v26.13.0` 下，使用同一脚本、相同 20,000 次迭代和 9 个样本，模拟 256 个配置节点（其中只有一个可处理 OpenAI Chat，其余 255 个节点属于不同协议和额度域）：
+在 Node.js `v26.13.0` 下，使用同一脚本交替运行 `main` 基线 `62ae4d0a0bafe7f8c2f727a58d1e64d086d277a1` 与候选 `96c8b19bd0cffef02470de5e625461ae04e4e2b0` 三轮。每轮有 20,000 次迭代和 9 个样本。工作负载为 256 个配置节点，其中只有一个可处理 OpenAI Chat，其余 255 个节点属于不同协议和额度域。表中主值为三轮各自中位数的中位数，括号列出三轮中位数范围：
 
-| 版本 | 单次选择墙钟中位数 | 20,000 次墙钟中位数 | 20,000 次 CPU 中位数 | 墙钟范围 |
+| 版本 | 单次选择墙钟中位数 | 20,000 次墙钟中位数 | 20,000 次 CPU 中位数 | 三轮单次选择中位数范围 |
 | --- | ---: | ---: | ---: | ---: |
-| 基线 `62ae4d0` | 100.79 µs | 2,015.85 ms | 1,968 ms | 925.86–2,542.34 ms |
-| 候选改动 | 9.27 µs | 185.46 ms | 187 ms | 171.24–236.06 ms |
+| `main` 基线 | 26.89 µs | 537.74 ms | 609 ms | 26.42–32.99 µs |
+| 候选改动 | 4.12 µs | 82.42 ms | 78 ms | 4.09–4.23 µs |
 
-本机合成结果约为 91% 的墙钟下降；该 Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。CPU 数值来自本地进程采样。这个工作负载不访问 Provider、Cloudflare、KV 或 D1，不能证明 Worker CPU、端到端延迟或生产吞吐收益。复现命令：
+本机合成结果的墙钟中位数下降约 84.7%，本地进程 CPU 采样中位数下降约 87.2%。三轮所有样本的墙钟范围分别为基线 508.21–1,603.79 ms、候选 80.05–95.76 ms；基线样本有明显离群值，因此同时列出跨轮中位数范围。CPU 为 Node 进程采样值。该 Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。这个工作负载不访问 Provider、Cloudflare、KV 或 D1，不能证明 Worker CPU、端到端延迟或生产吞吐收益。两种版本均从固定提交 SHA 加载，复现命令：
 
 ```powershell
-node scripts/benchmark-tier1-selection.mjs --node-counts=256 --iterations=20000 --samples=9
+node scripts/benchmark-tier1-selection.mjs --scheduler-ref=62ae4d0a0bafe7f8c2f727a58d1e64d086d277a1 --node-counts=256 --iterations=20000 --samples=9
+node scripts/benchmark-tier1-selection.mjs --scheduler-ref=96c8b19bd0cffef02470de5e625461ae04e4e2b0 --node-counts=256 --iterations=20000 --samples=9
 ```
 
 ## T01、T03 与 T04 额度、并发和重试闭环
