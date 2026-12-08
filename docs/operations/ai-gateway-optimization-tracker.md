@@ -47,3 +47,5 @@ git diff --check                              passed
 
 `npm run validate:merge` 本机未能完成：固定版本 Wrangler 未缓存，网络访问受限，`check:deployment-config` 的 Wrangler dry-run 获取依赖超时；未跳过或降级。#635 PR 的中央 `validate-merge` 已通过。真实 Cloudflare 指标及 staging 压测仍须获准环境证据。
 
+2026-12-08 本机复测：`npm run validate:merge` 通过语法和重试恢复检查；`check:deployment-config` 调用 `scripts/cloudflare-wrangler.mjs deploy --dry-run` 时子进程以 `ETIMEDOUT` 退出，后续预检未完成。未跳过检查，也未执行 Cloudflare 或生产操作。
+
