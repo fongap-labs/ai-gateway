@@ -11,7 +11,7 @@
 | Cloudflare 登录 / 身份 / 日志 tail | `npm run cf:login`、`npm run cf:whoami`、`npm run tail` |
 | 配置检查 | `npm run config:check -- --tier1 <file> --secrets <file>`；`config:show` 与 `config:diff` 同样需要通过 `--` 传入文件参数（用法见 `scripts/config-cli.mjs`） |
 | Provider Discovery | `npm run discovery:check`、`npm run discovery:summary` |
-| 合成 Tier 1 选择开销测量 | `node scripts/benchmark-tier1-selection.mjs`；可用 `--scheduler-ref=<完整提交 SHA>` 对固定源码提交运行相同工作负载 |
+| 合成 Tier 1 选择开销测量 | `node scripts/benchmark-tier1-selection.mjs`；可用 `--scheduler-ref=<完整提交 SHA>` 对固定源码提交运行相同工作负载，`--eligible-counts=1,2,16` 可控制可选节点数 |
 
 生产部署仍然由 GitHub Actions 以仓库为驱动完成。本地入口点是运营者工具；它们不能替代生产 CI 门禁。
 

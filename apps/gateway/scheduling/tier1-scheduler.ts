@@ -78,7 +78,8 @@ export function pickTier1Candidate(
     };
   }
 
-  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
+  const relevantNodes = eligible.length === tier1Nodes.length ? undefined : eligible;
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model, relevantNodes);
   const tokenThroughputBaseline = tier1TokenThroughputBaseline(eligible, capacityPredictionByNode);
 
   const affinityIndex = affinityAccountId ? eligible.findIndex((n) => n.id === affinityAccountId) : -1;
@@ -179,7 +180,8 @@ export function tier1ModelAvailability(
   }
   if (eligible.length === 0) return Infinity;
   const baseline = tier1TtftBaseline(req.model, eligible);
-  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model);
+  const relevantNodes = eligible.length === tier1Nodes.length ? undefined : eligible;
+  const capacityPredictionByNode = tier1CapacityPredictions(tier1Nodes, now, req.model, relevantNodes);
   const tokenThroughputBaseline = tier1TokenThroughputBaseline(eligible, capacityPredictionByNode);
   const providerModelHeatFactorFor = createProviderModelHeatFactorLookup(req.model, now);
   let best = Infinity;
