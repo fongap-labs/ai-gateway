@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 将 T00–T11 验收追踪同步到 #642 合并后的 main SHA，并记录对应 Central CI Evidence 与 Main Write Guard 结果。
+
 - 修复: Tier 1 只有一个可用候选时跳过未参与选择的全池容量预测；256 节点本地合成选择基准的墙钟中位耗时降低约 91%，不代表 Cloudflare Worker CPU 收益。
 
 - 修复: Tier 1 多候选选择只为相关额度域构造容量预测；256 节点、2 候选的本机合成墙钟中位数降低约 85.4%，不代表 Cloudflare Worker CPU 收益。
