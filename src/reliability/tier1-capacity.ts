@@ -303,9 +303,7 @@ export function tier1CapacityPredictions(
   logicalModel?: string | null,
   relevantNodes?: readonly RuntimeNode[],
 ): Map<string, Tier1CapacityPrediction> {
-  const relevantDomains = relevantNodes
-    ? new Set(relevantNodes.map((node) => quotaDomainId(node, logicalModel)))
-    : null;
+  const relevantDomains = relevantNodes ? new Set(relevantNodes.map((node) => quotaDomainId(node, logicalModel))) : null;
   const membersByDomain = new Map<string, RuntimeNode[]>();
   for (const node of nodes) {
     const domainId = quotaDomainId(node, logicalModel);
