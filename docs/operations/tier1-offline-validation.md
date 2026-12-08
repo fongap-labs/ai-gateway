@@ -51,8 +51,28 @@ node scripts/check-two-tier-runtime.mjs
 本机合成结果的墙钟中位数下降约 84.7%，本地进程 CPU 采样中位数下降约 87.2%。三轮所有样本的墙钟范围分别为基线 508.21–1,603.79 ms、候选 80.05–95.76 ms；基线样本有明显离群值，因此同时列出跨轮中位数范围。CPU 为 Node 进程采样值。该 Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。这个工作负载不访问 Provider、Cloudflare、KV 或 D1，不能证明 Worker CPU、端到端延迟或生产吞吐收益。两种版本均从固定提交 SHA 加载，复现命令：
 
 ```powershell
-node scripts/benchmark-tier1-selection.mjs --scheduler-ref=62ae4d0a0bafe7f8c2f727a58d1e64d086d277a1 --node-counts=256 --iterations=20000 --samples=9
+git fetch origin pull/639/head
+node scripts/benchmark-tier1-selection.mjs --scheduler-ref=62ae4d0a0bafe7f8c2f727a58d1e64d086d277a1 --node-counts=256 --eligible-counts=1 --iterations=20000 --samples=9
 node scripts/benchmark-tier1-selection.mjs --scheduler-ref=96c8b19bd0cffef02470de5e625461ae04e4e2b0 --node-counts=256 --iterations=20000 --samples=9
+```
+
+## 少量可用节点下的额度域预测开销
+
+当有多个可选节点时，选择器只会给可选节点评分，但原实现仍为所有配置 Tier 1 节点构造容量预测。现在按可选节点的额度域筛选预测工作集，同时将配置中属于这些额度域的所有节点保留在聚合中，避免拆分共享额度或漏计同组容量。
+
+以下三轮配对使用 Node.js `v26.13.0`、每轮 20,000 次迭代和 9 个样本。固定基线为 PR #639 中合并到 `main` 的调度器源码 `96c8b19bd0cffef02470de5e625461ae04e4e2b0`；候选使用当前工作树。主值是三轮各自中位数的中位数，范围是三轮中位数范围：
+
+| 256 配置节点中的可选数 | 主线单次选择中位数 | 候选单次选择中位数 | 墙钟变化 | 主线/候选 20,000 次 CPU 中位数 | 三轮单次选择中位数范围（主线 → 候选） |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 46.02 µs | 6.74 µs | 下降 85.4% | 922 / 141 ms | 36.70–55.76 → 6.71–7.36 µs |
+| 16 | 71.55 µs | 11.18 µs | 下降 84.4% | 1,375 / 234 ms | 49.02–77.47 → 10.88–11.25 µs |
+
+这些数值只表示该 Node 工作负载的墙钟和进程 CPU 采样，不表示 Worker CPU 或生产请求吞吐。基线样本有较大离群范围（2 个可选时墙钟 541.41–2,098.67 ms；16 个可选时 577.96–2,170.71 ms），所以报告跨轮中位数范围。Node 版本比仓库要求的 `26.13.1` 低一个补丁版本。
+
+```powershell
+git fetch origin pull/639/head
+node scripts/benchmark-tier1-selection.mjs --scheduler-ref=96c8b19bd0cffef02470de5e625461ae04e4e2b0 --node-counts=256 --eligible-counts=2,16 --iterations=20000 --samples=9
+node scripts/benchmark-tier1-selection.mjs --node-counts=256 --eligible-counts=2,16 --iterations=20000 --samples=9
 ```
 
 ## T01、T03 与 T04 额度、并发和重试闭环

@@ -301,10 +301,13 @@ export function tier1CapacityPredictions(
   nodes: readonly RuntimeNode[],
   now: number = Date.now(),
   logicalModel?: string | null,
+  relevantNodes?: readonly RuntimeNode[],
 ): Map<string, Tier1CapacityPrediction> {
+  const relevantDomains = relevantNodes ? new Set(relevantNodes.map((node) => quotaDomainId(node, logicalModel))) : null;
   const membersByDomain = new Map<string, RuntimeNode[]>();
   for (const node of nodes) {
     const domainId = quotaDomainId(node, logicalModel);
+    if (relevantDomains && !relevantDomains.has(domainId)) continue;
     const members = membersByDomain.get(domainId);
     if (members) members.push(node);
     else membersByDomain.set(domainId, [node]);

@@ -278,6 +278,19 @@ assert.equal(
 );
 const scoringNodes = [...sharedQuotaNodes, unconstrainedNode];
 const scoringPredictions = tier1CapacityPredictions(scoringNodes, now);
+const relevantPredictions = tier1CapacityPredictions(scoringNodes, now, model, [sharedQuotaNodes[0]]);
+assert.deepEqual(
+  relevantPredictions.get(sharedQuotaNodes[0].id),
+  scoringPredictions.get(sharedQuotaNodes[0].id),
+  'selective capacity prediction preserves the aggregate for a relevant quota domain',
+);
+assert.equal(relevantPredictions.has(sharedQuotaNodes[1].id), true, 'all members in a relevant shared quota domain are included');
+assert.equal(relevantPredictions.has(unconstrainedNode.id), false, 'irrelevant quota domains are not predicted');
+assert.deepEqual(
+  tier1CapacityPredictions(scoringNodes, now, model, scoringNodes),
+  scoringPredictions,
+  'selective capacity prediction is identical when every configured node is relevant',
+);
 assert.ok(
   calculateTier1Score(sharedQuotaNodes[0], model, scoringNodes, 1, now, undefined, 1, scoringPredictions.get(sharedQuotaNodes[0].id)) >
     calculateTier1Score(unconstrainedNode, model, scoringNodes, 1, now, undefined, 1, scoringPredictions.get(unconstrainedNode.id)),
