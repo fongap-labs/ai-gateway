@@ -18,7 +18,7 @@ export async function handleProtocolCenterRequest(request: Request, env: Gateway
   }
   if (path === EXECUTION_PATH && request.method === 'POST') {
     const execution = parseExecutionInvocation(request, ALLOWED_SURFACES);
-    if (!execution || !execution.inputSurface || execution.preparedRequest) return problem(400, 'protocol_execution_contract_invalid');
+    if (!execution?.inputSurface || execution.preparedRequest) return problem(400, 'protocol_execution_contract_invalid');
     return withNativeSpan(ctx, 'aig.protocol.execute', { requestId: execution.requestId, center: 'protocol', phase: 'prepare' }, () =>
       executeProtocolRequest(request, env, execution),
     );
