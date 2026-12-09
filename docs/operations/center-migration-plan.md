@@ -27,7 +27,7 @@ Cloudflare Service Binding 仅是**当前传输适配器**，业务执行接口�
 
 ## Operations 独立调度的受控切换
 
-当前 `src/index.ts` 仍组合 Gateway `fetch` 与 Operations `scheduled`，现有 `wrangler.jsonc` 在 Gateway Worker 上保留 `0 3 * * *` Cron；**不得只修改入口而不部署新定时维护单元**，否则可能造成统计维护停摆。
+当前 `src/index.ts` 仍组合 Gateway `fetch` 与 Operations `scheduled`，现有 `config/wrangler/deployment/gateway.jsonc` 在 Gateway Worker 上保留 `0 3 * * *` Cron；**不得只修改入口而不部署新定时维护单元**，否则可能造成统计维护停摆。
 
 预备源码 `operations/standalone.ts` 已提供只包含 `scheduled` 的独立入口，没有公开 `fetch` 路由，并要求受控 D1 `TOKEN_STATS_DB` 绑定。预备 `wrangler.operations.jsonc` 的 `crons: []` 明确禁用独立 Cron；`npm run check:operations-cutover` 校验“旧 Cron 仍存在、新 Cron 禁止启用、D1 缺失失败关闭、无公网路径”。这些改动**不能证明生产 Operations 已部署**。
 

@@ -21,7 +21,7 @@
 ## 部署职责
 
 - 将已配置的 `AIG_ACCESS_KEY_AIR`、`AIG_ACCESS_KEY_PRO`、`AIG_ACCESS_KEY_MAX`、`AIG_ACCESS_KEY_ULTRA`、`AIG_ACCESS_KEY_AGENT` 值，以及所有 `AIG_TIER{1,2}_CREDENTIALS_*` 分片，存储为 Cloudflare Secret。将对应的 `AIG_ACCESS_MODELS_AIR`、`AIG_ACCESS_MODELS_PRO`、`AIG_ACCESS_MODELS_MAX`、`AIG_ACCESS_MODELS_ULTRA`、`AIG_ACCESS_MODELS_AGENT` 值，以及节点配置（`AIG_TIER{1,2}_NODES_*`），存储为非敏感变量。节点凭据按 **Tier + node id** 绑定；`01..10` 仅为分片编号，Config 与 Secret 的分片后缀相互独立（independent），无需一一对应；
-- 切勿提交 `.dev.vars`、`.env`、`secrets*.json` 或 `wrangler.user.jsonc`；生产环境的自定义域名应放在 `wrangler.user.jsonc`（已被 git 忽略）中，参见 `wrangler.user.jsonc.example`；
+- 切勿提交 `.dev.vars`、`.env`、`secrets*.json` 或 `wrangler.user.jsonc` (gitignored, see config/wrangler/templates/user.jsonc.example)；生产环境的自定义域名应放在 `wrangler.user.jsonc` (gitignored, see config/wrangler/templates/user.jsonc.example)（已被 git 忽略）中，参见 `config/wrangler/templates/user.jsonc.example`；
 - 切勿通过 URL 查询参数传递凭据；
 - 保持 `/health` 与 `/metrics` 受保护；
 - 对已暴露或疑似泄露的凭据，立即吊销并轮换；

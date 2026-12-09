@@ -222,7 +222,7 @@ D1 迁移不会因 Worker 回滚而被事务性地撤销。因此，迁移变更
 - `npm run deploy`——从已配置好的检出副本直接部署；
 - `npm run cf:login`、`npm run cf:whoami`、`npm run tail`——Cloudflare 运营者命令。
 
-所有直接的 Cloudflare CLI 调用都通过 `scripts/cloudflare-wrangler.mjs` 进行。受版本控制的 `wrangler.jsonc` 仍是仓库基线；本地覆盖配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
+所有直接的 Cloudflare CLI 调用都通过 `scripts/cloudflare-wrangler.mjs` 进行。受版本控制的 `config/wrangler/deployment/gateway.jsonc` 仍是仓库基线；本地覆盖配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
 
 ## 仓库保护
 

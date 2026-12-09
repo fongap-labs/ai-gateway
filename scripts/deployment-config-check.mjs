@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { wranglerBuildConfig, wranglerDeploymentConfig, readJsonConfig } from './config-paths.mjs';
 import { detectRoute } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
 import { KEY_GROUPS } from '../src/config/access-keys.ts';
@@ -33,7 +34,7 @@ import { buildRuntimeSecretPlan, synchronizeRuntimeSecrets } from './sync-runtim
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
-const config = JSON.parse(read('wrangler.jsonc'));
+const config = readJsonConfig(wranglerDeploymentConfig('gateway'));
 
 assert.strictEqual(deploymentNormalizeNodeJson, normalizeNodeConfigJsonText, 'deployment and discovery must share one node JSON normalizer');
 const imeInput = '[{"id":"node，alpha"，"provider":"openai"}、{"id":"node-beta"}、]';
@@ -85,7 +86,7 @@ assert.match(pkg.scripts['check:cloudflare-inventory'] || '', /check-cloudflare-
 for (const gate of ['validate:merge', 'validate:deploy']) {
   assert.ok(validationGateCommands[gate].includes('npm run check:cloudflare-inventory'), `${gate} must include the read-only inventory contract`);
 }
-const operationsBuild = JSON.parse(read('wrangler.operations-build.jsonc'));
+const operationsBuild = readJsonConfig(wranglerBuildConfig('operations'));
 assert.equal(operationsBuild.name, 'ai-operations-build-check');
 assert.equal(operationsBuild.main, 'operations/standalone.ts');
 assert.equal(operationsBuild.workers_dev, false);
@@ -97,7 +98,7 @@ assert.ok(
   Object.keys(operationsBuild).every((key) => ['name', 'main', 'workers_dev', 'compatibility_date', 'compatibility_flags'].includes(key)),
   'Operations build-only config cannot gain deployment properties',
 );
-assert.match(pkg.scripts['check:operations'] || '', /cloudflare-wrangler\.mjs deploy --dry-run --config wrangler\.operations-build\.jsonc/);
+assert.match(pkg.scripts['check:operations'] || '', /cloudflare-wrangler\.mjs deploy --dry-run --config config\/wrangler\/build\/operations.jsonc/);
 assert.ok(
   validationGateCommands['validate:merge'].includes('npm run check:operations') &&
     validationGateCommands['validate:deploy'].includes('npm run check:operations'),
@@ -108,7 +109,7 @@ for (const [app, name] of [
   ['inference', 'ai-inference-app-build-check'],
   ['generation', 'ai-generation-app-build-check'],
 ]) {
-  const buildConfig = JSON.parse(read(`wrangler.${app}-build.jsonc`));
+  const buildConfig = readJsonConfig(wranglerBuildConfig(app));
   assert.equal(buildConfig.name, name);
   assert.equal(buildConfig.main, `apps/${app}/index.ts`);
   assert.equal(buildConfig.workers_dev, false);
@@ -121,7 +122,7 @@ for (const [app, name] of [
     `Build-only ${app} config cannot gain deployment properties`,
   );
   assert.ok(
-    (pkg.scripts['check:apps'] || '').includes(`deploy --dry-run --config wrangler.${app}-build.jsonc`),
+    (pkg.scripts['check:apps'] || '').includes(`deploy --dry-run --config ${wranglerBuildConfig(app)}`),
     `Missing independent dry-run for apps/${app}/index.ts`,
   );
 }

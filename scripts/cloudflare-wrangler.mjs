@@ -1,10 +1,13 @@
+#!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { classifyDeployTarget } from './wrangler-deploy-guards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { resolveRepoPath, WRANGLER_USER_CONFIG, wranglerDeploymentConfig } from './config-paths.mjs';
 const isWindows = process.platform === 'win32';
 const localWrangler = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 const hasLocalWrangler = fs.existsSync(localWrangler);
@@ -19,12 +22,12 @@ const passthrough = process.argv.slice(2);
 const wranglerVersion = 'wrangler@4.114.0';
 const args = hasLocalWrangler ? [...passthrough] : ['--yes', wranglerVersion, ...passthrough];
 
-const operatorConfig = path.join(root, 'wrangler.user.jsonc');
+const operatorConfig = resolveRepoPath(WRANGLER_USER_CONFIG);
 const explicitConfigIndex = passthrough.findIndex((a) => a === '-c' || a === '--config');
 const explicitConfigEquals = passthrough.find((a) => a.startsWith('--config='));
 const hasExplicitConfig = explicitConfigIndex >= 0 || Boolean(explicitConfigEquals);
 if (fs.existsSync(operatorConfig) && !hasExplicitConfig) {
-  args.push('-c', 'wrangler.user.jsonc');
+  args.push('-c', WRANGLER_USER_CONFIG);
 }
 
 function runWrangler(wranglerArgs) {
@@ -40,8 +43,8 @@ function runWrangler(wranglerArgs) {
 function selectedConfigPath() {
   if (explicitConfigIndex >= 0) return passthrough[explicitConfigIndex + 1] || null;
   if (explicitConfigEquals) return explicitConfigEquals.slice('--config='.length) || null;
-  if (fs.existsSync(operatorConfig)) return 'wrangler.user.jsonc';
-  return 'wrangler.jsonc';
+  if (fs.existsSync(operatorConfig)) return WRANGLER_USER_CONFIG;
+  return wranglerDeploymentConfig('gateway');
 }
 
 function databaseNameForBinding(configSource, binding) {

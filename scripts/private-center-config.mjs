@@ -11,6 +11,7 @@ import { applyNativeTraceSampling } from './native-trace-sampling.mjs';
 import { classifyDeployTarget } from './wrangler-deploy-guards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { wranglerDeploymentConfig } from './config-paths.mjs';
 const shaPattern = /^[a-f0-9]{40}$/;
 const shardName = /^AIG_TIER([12])_NODES_(0[1-9]|10)$/;
 const credentialName = /^AIG_TIER([12])_CREDENTIALS_(0[1-9]|10)$/;
@@ -19,19 +20,19 @@ const FORBIDDEN =
 const centerTypes = Object.freeze({
   'ai-inference-center': {
     entry: 'src/inference/inference-center-entry.ts',
-    base: 'wrangler.inference-center.jsonc',
+    base: wranglerDeploymentConfig('inference'),
     auth: 'AIG_INFERENCE_AUTH_KEY',
     kind: 'inference',
   },
   'ai-generation-center': {
     entry: 'src/generation/generation-center-entry.ts',
-    base: 'wrangler.generation-center.jsonc',
+    base: wranglerDeploymentConfig('generation'),
     auth: 'AIG_GENERATION_AUTH_KEY',
     kind: 'generation',
   },
   'ai-perception-center': {
     entry: 'apps/perception/index.ts',
-    base: 'wrangler.perception-center.jsonc',
+    base: wranglerDeploymentConfig('perception'),
     auth: 'AIG_PERCEPTION_AUTH_KEY',
     kind: 'perception',
   },

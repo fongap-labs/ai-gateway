@@ -355,7 +355,7 @@ Action Worker [#1533](https://github.com/fongap-labs/action-worker/pull/1533) �
 
 `operations/index.ts` 正式拥有定时维护 `scheduled` 入口，直接调用 `operations/maintenance/usage.ts`；`src/index.ts` 仅保留 Cloudflare 的 `fetch` 和 `scheduled` 兼容组合，公开 `apps/gateway/index.ts` 不承担定时维护职责。静态架构边界门禁强制检查三个文件之间的委托关系，防止统计维护重新混入请求热路径。
 
-此变更不改变现有 `wrangler.jsonc`、Cron 时间、D1 绑定、生产 Secrets、部署或发布。**独立入口不等于 Operations 已独立部署或整套应用已独立构建**：仍须继续隔离其 `src/observability` 依赖并建立独立构建合同。
+此变更不改变现有 `config/wrangler/deployment/gateway.jsonc`、Cron 时间、D1 绑定、生产 Secrets、部署或发布。**独立入口不等于 Operations 已独立部署或整套应用已独立构建**：仍须继续隔离其 `src/observability` 依赖并建立独立构建合同。
 
 ### 私有中心排除无效节点后的安全轮转
 
@@ -389,7 +389,7 @@ D1 Token 用量的时间桶、键与保留期常量、SQL 增量语句、每 iso
 
 `wrangler.operations-build.jsonc` 是仅供源码打包验证的隔离配置，入口为 `operations/index.ts`，不会配置生产 Worker、Service Binding、Token、D1、KV、外部路由或 Cron。合并门禁强制运行 `npm run check:operations`（Wrangler `deploy --dry-run`），以及配置安全合同；它只构建临时工件，不发布或切换服务。
 
-这让 Operations 从独立源码目录进入**可单独打包**的验收阶段。由于未配置生产环境绑定，不能把成功 dry-run 视作已完成生产部署、D1 绑定或 Cron 迁移。当前部署仍由 `wrangler.jsonc` 和旧组合入口承载；不得在本阶段启用独立生产定时任务。
+这让 Operations 从独立源码目录进入**可单独打包**的验收阶段。由于未配置生产环境绑定，不能把成功 dry-run 视作已完成生产部署、D1 绑定或 Cron 迁移。当前部署仍由 `config/wrangler/deployment/gateway.jsonc` 和旧组合入口承载；不得在本阶段启用独立生产定时任务。
 
 ## 三应用独立构建与预检客户端归属
 

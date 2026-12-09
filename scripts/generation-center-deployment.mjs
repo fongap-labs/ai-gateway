@@ -6,6 +6,7 @@ import { loadExecutionConfig } from '../src/config/nodes.ts';
 import { collectSecretsFromEnv, collectVarsFromEnv, normalizeNodeConfigJsonText } from './github-deployment-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { resolveRepoPath, wranglerDeploymentConfig } from './config-paths.mjs';
 const nodeVar = /^AIG_TIER[12]_NODES_(0[1-9]|10)$/;
 const nodeSecret = /^AIG_TIER[12]_CREDENTIALS_(0[1-9]|10)$/;
 const centerVars = new Set(['AIG_MODELS_CONFIG', 'AIG_POLICIES_CONFIG', 'AIG_PROTOCOL_FALLBACKS']);
@@ -17,7 +18,7 @@ function required(env, name) {
 }
 
 function privateBase() {
-  const text = fs.readFileSync(path.join(root, 'wrangler.generation-center.jsonc'), 'utf8');
+  const text = fs.readFileSync(resolveRepoPath(wranglerDeploymentConfig('generation')), 'utf8');
   const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
   if (
     config.name !== 'ai-generation-center' ||

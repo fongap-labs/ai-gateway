@@ -29,7 +29,7 @@
 - `plan-node-configuration.mjs` 将这些原语以 CLI 的形式暴露出来。
 - `github-deployment-config.mjs` 负责将 GitHub Variables/Secrets 桥接到生产部署载荷中。
 
-`wrangler.jsonc` 是受版本控制的基线配置。运营者特定的 Worker 名称、绑定与本地变量应放在被 git 忽略的 `wrangler.user.jsonc` 中；引导工具不得改写受版本控制的基线。
+`config/wrangler/deployment/gateway.jsonc` 是受版本控制的基线配置。运营者特定的 Worker 名称、绑定与本地变量应放在被 git 忽略的 `wrangler.user.jsonc` (gitignored, see config/wrangler/templates/user.jsonc.example) 中；引导工具不得改写受版本控制的基线。
 
 ## 校验工具
 

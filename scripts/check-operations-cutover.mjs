@@ -5,9 +5,10 @@ import { default as operations, scheduled } from '../operations/standalone.ts';
 import { buildOperationsCutoverPhases, MAINTENANCE_CRON } from './operations-cutover-config.mjs';
 
 const read = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
-const gateway = read('wrangler.jsonc');
-const candidate = read('wrangler.operations.jsonc');
-const build = read('wrangler.operations-build.jsonc');
+import { wranglerBuildConfig, wranglerDeploymentConfig } from './config-paths.mjs';
+const gateway = read(wranglerDeploymentConfig('gateway'));
+const candidate = read(wranglerDeploymentConfig('operations'));
+const build = read(wranglerBuildConfig('operations'));
 
 assert.equal(candidate.name, 'ai-gateway-operations');
 assert.equal(candidate.main, 'operations/standalone.ts');

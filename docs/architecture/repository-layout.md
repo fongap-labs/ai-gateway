@@ -65,7 +65,7 @@ docs/                        长期有效的当前文档
 - Wrangler 登录、身份、tail、开发与部署调用均通过 `scripts/cloudflare-wrangler.mjs` 路由。
 - `scripts/cloudflare-wrangler.mjs` 是仓库中唯一的 Wrangler 版本锁定所有者。
 - 诸如 `setup-and-deploy.*`、`install.*`、`reconfigure.*`、`update.*` 以及重复的 `deploy.*` 包装器等兼容别名不是独立职责，不应被重新引入。
-- `wrangler.jsonc` 是受版本控制的基线；运营者特定的配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
+- `config/wrangler/deployment/gateway.jsonc` 是受版本控制的基线；运营者特定的配置应放在被 git 忽略的 `wrangler.user.jsonc` (gitignored, see config/wrangler/templates/user.jsonc.example) 中。
 
 生产部署仍由 GitHub Actions 负责，而非任何本地脚本。
 
@@ -114,6 +114,6 @@ Tier 1 的访问密钥分组仅用于授权，不拥有调度优先级路径。T
 - `scripts/` 中不得积累 `*-test.mjs` 文件。
 - `.githooks/` 不纳入提交；本地 hook 仅属于开发者本地的、建议性质的设置。
 - `docs/**/*.md` 使用小写的 `kebab-case.md` 命名，约定的 `README.md` 除外。
-- `.dev.vars`、`.env*`、`secrets*.json` 与 `wrangler.user.jsonc` 仅保留在本地，并被 git 忽略。
+- `.dev.vars`、`.env*`、`secrets*.json` 与 `wrangler.user.jsonc` (gitignored, see config/wrangler/templates/user.jsonc.example) 仅保留在本地，并被 git 忽略。
 - 新增顶层目录需要一项持久的职责，且该职责不得与现有所有者重叠。
 - 不得为现有职责创建 `new`、`final`、`latest` 或带版本后缀的副本。

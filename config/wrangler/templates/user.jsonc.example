@@ -1,6 +1,6 @@
 {
   // Operator-specific configuration. Copy to wrangler.user.jsonc (gitignored) and fill in.
-  // This file is inherited by wrangler.jsonc via "inherit": "wrangler.user.jsonc"
+  // This file is inherited by wrangler.jsonc via "inherit": "../templates/user.jsonc"
 
   // Production custom domain (optional). If set, the worker is attached to this domain.
   // "routes": [

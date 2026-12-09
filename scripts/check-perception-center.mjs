@@ -8,8 +8,9 @@ import { validateDeploymentInputs, validateRemoteSecretInventory } from './persi
 import { classifyDeployTarget } from './wrangler-deploy-guards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { wranglerDeploymentConfig } from './config-paths.mjs';
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
-const base = JSON.parse(read('wrangler.perception-center.jsonc').replace(/^\s*\/\/.*$/gm, ''));
+const base = JSON.parse(read(wranglerDeploymentConfig('perception')).replace(/^\s*\/\/.*$/gm, ''));
 assert.equal(
   classifyDeployTarget(base, root),
   null,
