@@ -1,6 +1,6 @@
 {
   "name": "ai-generation-app-build-check",
-  "main": "apps/generation/index.ts",
+  "main": "../../../apps/generation/index.ts",
   "compatibility_date": "2026-08-06",
   "compatibility_flags": [
     "enable_request_signal"

@@ -1,6 +1,6 @@
 {
   "name": "ai-protocol-app-build-check",
-  "main": "apps/protocol/index.ts",
+  "main": "../../../apps/protocol/index.ts",
   "compatibility_date": "2026-08-06",
   "compatibility_flags": [
     "enable_request_signal"

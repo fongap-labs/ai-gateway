@@ -6,7 +6,9 @@ import { loadExecutionConfig } from '../src/config/nodes.ts';
 import { collectSecretsFromEnv, collectVarsFromEnv, normalizeNodeConfigJsonText } from './github-deployment-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
 import { resolveRepoPath, wranglerDeploymentConfig } from './config-paths.mjs';
+
 const nodeVar = /^AIG_TIER[12]_NODES_(0[1-9]|10)$/;
 const nodeSecret = /^AIG_TIER[12]_CREDENTIALS_(0[1-9]|10)$/;
 const centerVars = new Set(['AIG_MODELS_CONFIG', 'AIG_POLICIES_CONFIG', 'AIG_PROTOCOL_FALLBACKS']);
@@ -22,7 +24,7 @@ function privateBase() {
   const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
   if (
     config.name !== 'ai-generation-center' ||
-    config.main !== 'src/generation/generation-center-entry.ts' ||
+    config.main !== '../../../src/generation/generation-center-entry.ts' ||
     config.workers_dev !== false ||
     ['routes', 'route', 'custom_domains', 'triggers', 'services', 'd1_databases', 'kv_namespaces'].some((name) => Object.hasOwn(config, name))
   ) {

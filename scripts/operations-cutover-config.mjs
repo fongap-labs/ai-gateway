@@ -19,7 +19,7 @@ function gatewayOnlyMain(main) {
   if (typeof main !== 'string' || !/(?:^|[\\/])src[\\/]index\.ts$/.test(main)) {
     throw new Error('Expected the existing composed Gateway source entry.');
   }
-  return main.replace(/src[\\/]index\.ts$/, 'apps/gateway/index.ts');
+  return 'apps/gateway/index.ts';
 }
 
 function assertSingleOwner(gateway, operations, label) {
@@ -45,7 +45,7 @@ export function buildOperationsCutoverPhases(gatewayConfig, operationsCandidate)
   if (typeof sourceSha !== 'string' || !SOURCE_SHA.test(sourceSha)) {
     throw new Error('Gateway release config must provide its immutable AIG_BUILD_SHA.');
   }
-  if (operationsCandidate.main !== 'operations/standalone.ts') {
+  if (typeof operationsCandidate.main !== 'string' || !/(?:^|[\\/])operations[\\/]standalone\.ts$/.test(operationsCandidate.main)) {
     throw new Error('Operations must use the fail-closed standalone entry.');
   }
   if (gatewayConfig.workers_dev !== false || operationsCandidate.workers_dev !== false) {

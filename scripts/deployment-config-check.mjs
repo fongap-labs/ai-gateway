@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { wranglerBuildConfig, wranglerDeploymentConfig, readJsonConfig } from './config-paths.mjs';
 import { detectRoute } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
 import { KEY_GROUPS } from '../src/config/access-keys.ts';
 import { redistributeUnusedTierAttempts } from '../src/request/tier-loop.ts';
+import { readJsonConfig, wranglerBuildConfig, wranglerDeploymentConfig } from './config-paths.mjs';
 import {
   confirmPublishedIdentity,
   confirmRestoredIdentity,
@@ -47,7 +47,7 @@ assert.equal(DEFAULT_OPTIMAL_VARS.AIG_ISOLATE_MAX_IN_FLIGHT, undefined, 'deploy 
 assert.equal(buildWranglerConfig({}).vars.AIG_ISOLATE_MAX_IN_FLIGHT, undefined, 'unconfigured concurrency cap must remain absent');
 assert.equal(buildWranglerConfig({ AIG_ISOLATE_MAX_IN_FLIGHT: '6' }).vars.AIG_ISOLATE_MAX_IN_FLIGHT, '6', 'explicit concurrency cap must win');
 assert.equal(config.keep_vars, true);
-assert.equal(config.main, 'src/index.ts');
+assert.equal(config.main, '../../../src/index.ts');
 assert.equal(config.secrets, undefined);
 assert.equal(config.env, undefined);
 assert.equal(config.vars, undefined);
@@ -88,7 +88,7 @@ for (const gate of ['validate:merge', 'validate:deploy']) {
 }
 const operationsBuild = readJsonConfig(wranglerBuildConfig('operations'));
 assert.equal(operationsBuild.name, 'ai-operations-build-check');
-assert.equal(operationsBuild.main, 'operations/standalone.ts');
+assert.equal(operationsBuild.main, '../../../operations/standalone.ts');
 assert.equal(operationsBuild.workers_dev, false);
 assert.equal(operationsBuild.compatibility_date, config.compatibility_date);
 for (const key of ['triggers', 'routes', 'route', 'custom_domains', 'services', 'vars', 'secrets', 'kv_namespaces', 'd1_databases', 'inherit']) {
@@ -111,7 +111,7 @@ for (const [app, name] of [
 ]) {
   const buildConfig = readJsonConfig(wranglerBuildConfig(app));
   assert.equal(buildConfig.name, name);
-  assert.equal(buildConfig.main, `apps/${app}/index.ts`);
+  assert.equal(buildConfig.main, `../../../apps/${app}/index.ts`);
   assert.equal(buildConfig.workers_dev, false);
   assert.equal(buildConfig.compatibility_date, config.compatibility_date);
   for (const key of ['triggers', 'routes', 'route', 'custom_domains', 'services', 'vars', 'secrets', 'kv_namespaces', 'd1_databases', 'inherit']) {

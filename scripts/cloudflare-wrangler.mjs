@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { classifyDeployTarget } from './wrangler-deploy-guards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
 import { resolveRepoPath, WRANGLER_USER_CONFIG, wranglerDeploymentConfig } from './config-paths.mjs';
+
 const isWindows = process.platform === 'win32';
 const localWrangler = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 const hasLocalWrangler = fs.existsSync(localWrangler);

@@ -5,13 +5,15 @@ import { default as operations, scheduled } from '../operations/standalone.ts';
 import { buildOperationsCutoverPhases, MAINTENANCE_CRON } from './operations-cutover-config.mjs';
 
 const read = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+
 import { wranglerBuildConfig, wranglerDeploymentConfig } from './config-paths.mjs';
+
 const gateway = read(wranglerDeploymentConfig('gateway'));
 const candidate = read(wranglerDeploymentConfig('operations'));
 const build = read(wranglerBuildConfig('operations'));
 
 assert.equal(candidate.name, 'ai-gateway-operations');
-assert.equal(candidate.main, 'operations/standalone.ts');
+assert.equal(candidate.main, '../../../operations/standalone.ts');
 assert.equal(candidate.workers_dev, false);
 assert.equal(candidate.compatibility_date, gateway.compatibility_date);
 assert.deepEqual(candidate.triggers.crons, [], 'Independent Operations cron must remain disabled before explicit cutover');

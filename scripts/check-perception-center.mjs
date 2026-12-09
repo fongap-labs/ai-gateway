@@ -8,7 +8,9 @@ import { validateDeploymentInputs, validateRemoteSecretInventory } from './persi
 import { classifyDeployTarget } from './wrangler-deploy-guards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
 import { wranglerDeploymentConfig } from './config-paths.mjs';
+
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
 const base = JSON.parse(read(wranglerDeploymentConfig('perception')).replace(/^\s*\/\/.*$/gm, ''));
 assert.equal(
@@ -17,7 +19,7 @@ assert.equal(
   'The generated private Worker config must carry a validated runtime config before it is deploy-allowlisted.',
 );
 assert.equal(base.name, 'ai-perception-center');
-assert.equal(base.main, 'apps/perception/index.ts');
+assert.equal(base.main, '../../../apps/perception/index.ts');
 assert.equal(base.workers_dev, false);
 for (const field of ['routes', 'route', 'custom_domains', 'services', 'triggers', 'secrets', 'assets']) {
   assert.equal(Object.hasOwn(base, field), false, `Perception must not declare ${field}`);

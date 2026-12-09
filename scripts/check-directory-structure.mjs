@@ -6,9 +6,9 @@
  */
 
 import fs from 'node:fs';
-import { WRANGLER_CONFIG_NAMES, WRANGLER_BUILD_CONFIGS, WRANGLER_DEPLOYMENT_CONFIGS, WRANGLER_USER_TEMPLATE } from './config-paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WRANGLER_BUILD_CONFIGS, WRANGLER_CONFIG_NAMES, WRANGLER_DEPLOYMENT_CONFIGS, WRANGLER_USER_TEMPLATE } from './config-paths.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -48,8 +48,8 @@ const ALLOWED_ROOT_FILES = new Set([
 ]);
 
 const rootEntries = fs.readdirSync(root, { withFileTypes: true });
-const rootFiles = rootEntries.filter(e => e.isFile()).map(e => e.name);
-const unexpected = rootFiles.filter(f => !ALLOWED_ROOT_FILES.has(f));
+const rootFiles = rootEntries.filter((e) => e.isFile()).map((e) => e.name);
+const unexpected = rootFiles.filter((f) => !ALLOWED_ROOT_FILES.has(f));
 check('Root directory has no stray files', unexpected.length === 0, unexpected.join(', '));
 
 // 2. Legacy wrangler configs must not exist at root
@@ -68,15 +68,11 @@ const oldWranglerPatterns = [
   'wrangler.user.jsonc.example',
   'wrangler.jsonc',
 ];
-const oldAtRoot = rootFiles.filter(f => oldWranglerPatterns.includes(f));
+const oldAtRoot = rootFiles.filter((f) => oldWranglerPatterns.includes(f));
 check('No legacy wrangler configs at root', oldAtRoot.length === 0, oldAtRoot.join(', '));
 
 // 3. config/wrangler directory structure present
-const expectedWranglerDirs = [
-  'config/wrangler/build',
-  'config/wrangler/deployment',
-  'config/wrangler/templates',
-];
+const expectedWranglerDirs = ['config/wrangler/build', 'config/wrangler/deployment', 'config/wrangler/templates'];
 for (const d of expectedWranglerDirs) {
   check(`Directory exists: ${d}`, fs.existsSync(path.join(root, d)) && fs.statSync(path.join(root, d)).isDirectory());
 }
@@ -93,11 +89,22 @@ for (const name of deployConfigs) {
 check('User template: config/wrangler/templates/user.jsonc.example', fs.existsSync(path.join(root, WRANGLER_USER_TEMPLATE)));
 
 // 5. Build configs must not contain production deployment fields
-const BUILD_FORBIDDEN_KEYS = ['triggers', 'routes', 'route', 'custom_domains', 'services', 'vars', 'secrets', 'kv_namespaces', 'd1_databases', 'inherit'];
+const BUILD_FORBIDDEN_KEYS = [
+  'triggers',
+  'routes',
+  'route',
+  'custom_domains',
+  'services',
+  'vars',
+  'secrets',
+  'kv_namespaces',
+  'd1_databases',
+  'inherit',
+];
 for (const name of buildConfigs) {
   const p = path.join(root, WRANGLER_BUILD_CONFIGS[name]);
   const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-  const bad = BUILD_FORBIDDEN_KEYS.filter(k => Object.hasOwn(cfg, k));
+  const bad = BUILD_FORBIDDEN_KEYS.filter((k) => Object.hasOwn(cfg, k));
   check(`Build config ${name} has no production fields`, bad.length === 0, bad.join(', '));
 }
 
@@ -105,7 +112,11 @@ for (const name of buildConfigs) {
 for (const name of deployConfigs) {
   const p = path.join(root, WRANGLER_DEPLOYMENT_CONFIGS[name]);
   let ok = true;
-  try { JSON.parse(fs.readFileSync(p, 'utf8')); } catch { ok = false; }
+  try {
+    JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    ok = false;
+  }
   check(`Deployment config ${name} parses as JSON`, ok);
 }
 
@@ -153,11 +164,11 @@ function walk(dir) {
   }
 }
 walk(root);
-const suspicious = allFiles.filter(f => {
+const suspicious = allFiles.filter((f) => {
   const base = path.basename(f);
-  return forbiddenPatterns.some(p => base.startsWith(p) || base.endsWith(p)) && !base.endsWith('.example');
+  return forbiddenPatterns.some((p) => base.startsWith(p) || base.endsWith(p)) && !base.endsWith('.example');
 });
-check('No local secrets or generated configs committed', suspicious.length === 0, suspicious.map(p => path.relative(root, p)).join(', '));
+check('No local secrets or generated configs committed', suspicious.length === 0, suspicious.map((p) => path.relative(root, p)).join(', '));
 
 // Summary
 console.log(`\n=== ${passed} passed, ${failed} failed ===`);

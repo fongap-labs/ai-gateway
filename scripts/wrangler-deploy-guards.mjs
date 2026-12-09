@@ -15,9 +15,25 @@ function noFields(config, fields) {
   return fields.every((field) => !Object.hasOwn(config, field));
 }
 
+/**
+ * Normalize a configured main entry point to a path relative to the repo root.
+ * - absolute  -> relative to root
+ * - ../../../... from config/wrangler/{build,deployment}/ -> resolved from that dir
+ * - else    -> treat as repo-relative
+ */
+function normalizeMain(configured, root) {
+  if (typeof configured !== 'string') return null;
+  const configBase = path.join(root, 'config', 'wrangler', 'deployment');
+  const resolved = path.isAbsolute(configured)
+    ? path.relative(root, configured)
+    : configured.startsWith('../')
+      ? path.relative(root, path.resolve(configBase, configured))
+      : path.relative(root, path.resolve(root, configured));
+  return resolved.split(path.sep).join('/');
+}
+
 function matchesEntrypoint(configured, root, relative) {
-  if (typeof configured !== 'string') return false;
-  return path.resolve(root, configured) === path.resolve(root, relative);
+  return normalizeMain(configured, root) === relative;
 }
 
 function privateBase(config) {
@@ -79,12 +95,12 @@ function isPrivatePerception(config, root) {
   );
 }
 
-function isPrivateOperations(config) {
+function isPrivateOperations(config, root) {
   const bindings = config?.d1_databases;
   return (
     privateBase(config) &&
     config.name === 'ai-gateway-operations' &&
-    config.main === 'operations/standalone.ts' &&
+    matchesEntrypoint(config.main, root, 'operations/standalone.ts') &&
     noFields(config, ['kv_namespaces']) &&
     safeOperationsVars(config) &&
     Array.isArray(config.triggers?.crons) &&
@@ -119,8 +135,8 @@ function isGateway(config, root) {
     return false;
   }
   if (!noFields(config, ['secrets', 'env', 'inherit', 'assets'])) return false;
-  const composed = config.main === 'src/index.ts' || config.main === path.join(root, 'src/index.ts');
-  const standalone = config.main === 'apps/gateway/index.ts' || config.main === path.join(root, 'apps/gateway/index.ts');
+  const composed = matchesEntrypoint(config.main, root, 'src/index.ts');
+  const standalone = matchesEntrypoint(config.main, root, 'apps/gateway/index.ts');
   const cron = config.triggers?.crons;
   if ((!composed && !standalone) || JSON.stringify(cron) !== JSON.stringify(composed ? ['0 3 * * *'] : [])) {
     return false;
@@ -157,6 +173,6 @@ export function classifyDeployTarget(config, root) {
   if (isPrivateInference(config, root)) return 'inference';
   if (isPrivatePerception(config, root)) return 'perception';
   if (isPrivateGeneration(config, root)) return 'generation';
-  if (isPrivateOperations(config)) return 'operations';
+  if (isPrivateOperations(config, root)) return 'operations';
   return null;
 }
