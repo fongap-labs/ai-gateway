@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 维护: 将 Wrangler 构建与部署配置集中至 `config/wrangler/`，统一配置路径入口、根目录结构检查和相关文档引用；保留现有部署门禁及运行行为。
+
 - 维护: 将 T00–T11 验收追踪同步到 #642 合并后的 main SHA，并记录对应 Central CI Evidence 与 Main Write Guard 结果。
 
 - 修复: Tier 1 只有一个可用候选时跳过未参与选择的全池容量预测；256 节点本地合成选择基准的墙钟中位耗时降低约 91%，不代表 Cloudflare Worker CPU 收益。
