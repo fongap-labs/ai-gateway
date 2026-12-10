@@ -1,6 +1,6 @@
 # Cloudflare Workers configuration: Rust WASM gateway candidate Worker
-# 部署：npx wrangler deploy --config wrangler.toml
-# 验证：npx wrangler deploy --dry-run --config wrangler.toml
+# Deploy: npx wrangler deploy --config wrangler.toml
+# Verify: npx wrangler deploy --dry-run --config wrangler.toml
 
 name = "ai-gateway-rust-worker"
 main = "worker.js"

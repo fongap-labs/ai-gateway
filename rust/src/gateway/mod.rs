@@ -67,7 +67,7 @@ impl GatewayCore {
             fallback: ModelFallback::new(),
             models,
             limits,
-            retry_budget: RetryBudget::new(8), // 默认 8 个并发重试名额
+            retry_budget: RetryBudget::new(8), // default 8 concurrent retry slots
         }
     }
 
