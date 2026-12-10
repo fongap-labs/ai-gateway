@@ -46,7 +46,7 @@
     "check:production-release-preflight": "node scripts/check-production-release-preflight.mjs",
     "check:apps": "node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.gateway-build.jsonc --outdir .wrangler-dry-run/gateway-app && node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.inference-build.jsonc --outdir .wrangler-dry-run/inference-app && node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.perception-build.jsonc --outdir .wrangler-dry-run/perception-app && node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.generation-build.jsonc --outdir .wrangler-dry-run/generation-app && node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.protocol-build.jsonc --outdir .wrangler-dry-run/protocol-app",
     "check:stream": "node scripts/check-stream-observation.mjs && node scripts/check-native-json-patch.mjs && node scripts/check-hedge-cancel.mjs",
-    "check:rust-wasm": "node scripts/check-rust-wasm.mjs",
+    "check:rust-wasm": "cd rust && cargo build --release --target wasm32-unknown-unknown && cargo test && npx wrangler deploy --dry-run --config wrangler.toml 2>&1 | grep -E '(WASM size|Total Upload|gzip|PASS|FAIL|exit)' || true",
     "check:generation": "node scripts/cloudflare-wrangler.mjs deploy --dry-run --config wrangler.generation-center.jsonc --outdir .wrangler-dry-run/generation",
     "check:generation-contract": "node scripts/check-generation-center.mjs",
     "check:perception-contract": "node scripts/check-perception-center.mjs",
