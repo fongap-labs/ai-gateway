@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-// Submodules
 pub mod config;
 pub mod conversion;
 pub mod gateway;
@@ -17,7 +16,6 @@ pub mod routing;
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
 use crate::protocol::Route;
 
-/// Configuration injected from the JS host (env shards resolved there).
 #[derive(Deserialize)]
 struct GatewayConfigInput {
     #[serde(default)]
@@ -30,7 +28,6 @@ struct GatewayConfigInput {
     models: HashMap<String, ModelConfig>,
 }
 
-/// 解析后的模型策略缓存（配置安装时计算，避免每次请求重建）。
 #[derive(Clone)]
 struct ResolvedModels {
     policies: HashMap<String, Policy>,
@@ -50,7 +47,6 @@ impl ResolvedModels {
                 fallbacks.insert(model.clone(), fb.clone());
             }
         }
-        // 未在 models 配置中声明的模型也获得默认策略（按需惰性解析，见 policy_for）。
         Self { policies, fallbacks }
     }
 
@@ -70,7 +66,6 @@ thread_local! {
     static RESOLVED: RefCell<Option<ResolvedModels>> = const { RefCell::new(None) };
 }
 
-/// Request input serialized by the JS host.
 #[derive(Deserialize, Serialize)]
 struct RequestInput {
     method: String,
@@ -79,7 +74,6 @@ struct RequestInput {
     body: Option<String>,
 }
 
-/// Route plan returned to the JS host.
 #[derive(Serialize)]
 #[serde(tag = "type")]
 enum RoutePlan {
@@ -130,8 +124,6 @@ pub extern "C" fn deallocate(ptr: *mut u8, size: usize) {
     }
 }
 
-/// Install gateway configuration (nodes + credentials) for this isolate.
-/// Returns false when the payload is not valid JSON for the expected shape.
 #[no_mangle]
 pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool {
     let slice = unsafe {
@@ -151,7 +143,6 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
     }
 }
 
-/// Compute route plan length for the serialized request.
 #[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
     match build_route_plan(req_ptr, req_len) {
@@ -160,7 +151,6 @@ pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize
     }
 }
 
-/// Compute route plan and return a pointer to its JSON bytes.
 #[no_mangle]
 pub extern "C" fn gateway_route(req_ptr: *const u8, req_len: usize) -> *mut u8 {
     let plan = match build_route_plan(req_ptr, req_len) {
@@ -231,7 +221,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let wants_anthropic = is_anthropic_route(route);
     let is_openai_chat = route == Route::OpenAIChat;
 
-    // Parse request body and extract the logical model.
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
     let logical_model = body_json
@@ -240,7 +229,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .map(|s| s.to_string())
         .ok_or(())?;
 
-    // Select the best node: tier-1 first, then priority ascending, then id.
     let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
         let borrowed = c.borrow();
         let cfg = borrowed.as_ref()?;
@@ -253,8 +241,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             })
             .collect();
 
-        // Filter by provider compatibility:
-        // - OpenAIChat route: allow both openai (native) and anthropic (needs conversion)
         // - AnthropicMessages: only anthropic (native)
         // - Other routes: only non-anthropic
         candidates.retain(|n| {
@@ -289,7 +275,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         ));
     };
 
-    // Rewrite the logical model to the provider-native physical model id.
     if let Some(physical) = node.models.get(&logical_model) {
         body_json["model"] = Value::String(physical.clone());
     }
@@ -298,7 +283,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let mut suffix = suffix;
     let mut conversion: Option<String> = None;
 
-    // OpenAI Chat routed to Anthropic requires protocol conversion.
     if is_openai_chat && node.provider == "anthropic" {
         conversion = Some("openai_to_anthropic".to_string());
         suffix = "/messages";
@@ -327,7 +311,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         headers.insert("authorization".to_string(), format!("Bearer {}", credential));
     }
 
-    // Client-provided values take precedence; fall back to a counter-based id.
     let request_id = input
         .headers
         .get("x-gateway-request-id")
@@ -339,7 +322,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
 
-    // Resolve effective policy for the model (fallback to default).
     let policy = RESOLVED.with(|r| {
         CONFIG.with(|c| {
             let borrowed = c.borrow();
@@ -459,7 +441,6 @@ mod tests {
 
     #[test]
     fn test_openai_chat_to_anthropic_conversion_plan() {
-        // OpenAI chat route /v1/chat/completions to Anthropic provider triggers conversion.
         install_config(
             vec![make_node("a1", NodeTier::Tier1, "anthropic", "https://api.anthropic.com/v1", "gpt-x", "physical-x")],
             HashMap::from([("a1".to_string(), "ak-test".to_string())]),
@@ -473,9 +454,7 @@ mod tests {
                 assert_eq!(conversion, Some("openai_to_anthropic".to_string()));
                 let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
                 assert_eq!(parsed["model"], "physical-x");
-                // Anthropic requires max_tokens.
                 assert!(parsed["max_tokens"].as_u64().unwrap_or(0) > 0);
-                // System message extracted.
                 assert!(parsed["system"].as_str().is_none()); // no system in test body
                 assert!(fallback_models.is_empty());
             }
@@ -591,10 +570,6 @@ mod tests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Response conversion exports (packed u64 returns: ptr << 32 | len).
-// ---------------------------------------------------------------------------
-
 use crate::conversion::AnthropicSseToOpenAiChat;
 use std::sync::atomic::AtomicU32;
 
@@ -640,13 +615,11 @@ fn write_output(bytes: Vec<u8>) -> u64 {
     ptr as u64
 }
 
-/// Return the length (bytes) of the most recently allocated output buffer.
 #[no_mangle]
 pub extern "C" fn gateway_output_len() -> usize {
     LAST_OUTPUT_LEN.with(|l| *l.borrow())
 }
 
-/// Create an incremental SSE converter. Returns stream id, or 0 on failure.
 #[no_mangle]
 pub extern "C" fn gateway_stream_new(init_ptr: *const u8, init_len: usize) -> u32 {
     let slice = unsafe {
@@ -667,7 +640,6 @@ pub extern "C" fn gateway_stream_new(init_ptr: *const u8, init_len: usize) -> u3
     id
 }
 
-/// Feed an upstream chunk to the converter. Returns packed (ptr, len) of converted output.
 #[no_mangle]
 pub extern "C" fn gateway_stream_feed(id: u32, chunk_ptr: *const u8, chunk_len: usize) -> u64 {
     let chunk = unsafe {
@@ -686,7 +658,6 @@ pub extern "C" fn gateway_stream_feed(id: u32, chunk_ptr: *const u8, chunk_len: 
     })
 }
 
-/// Close the converter and flush trailing output (including [DONE]).
 #[no_mangle]
 pub extern "C" fn gateway_stream_close(id: u32) -> u64 {
     STREAMS.with(|s| {
@@ -698,7 +669,6 @@ pub extern "C" fn gateway_stream_close(id: u32) -> u64 {
     })
 }
 
-/// Convert a complete Anthropic JSON response body to OpenAI chat.completion JSON.
 #[no_mangle]
 pub extern "C" fn gateway_convert_anthropic_chat(input_ptr: *const u8, input_len: usize) -> u64 {
     let slice = unsafe {

@@ -1,9 +1,6 @@
-//! 统一协议模型：OpenAI Chat / Responses / Anthropic Messages / Images Generations。
-//! 与 TypeScript `packages/contracts/protocol.ts` 对齐。
 
 use serde::{Deserialize, Serialize};
 
-/// 协议族
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Protocol {
     #[serde(rename = "openai")]
@@ -12,7 +9,6 @@ pub enum Protocol {
     Anthropic,
 }
 
-/// 可路由表面（与 `packages/contracts/execution.ts` 对齐）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
     #[serde(rename = "chat_completions")]
@@ -25,7 +21,6 @@ pub enum Surface {
     ImagesGenerations,
 }
 
-/// 逻辑路由（与 `apps/gateway/policy/router.ts` 对齐）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
     OpenAIChat,
@@ -41,7 +36,6 @@ pub enum Route {
 }
 
 impl Route {
-    /// 根据 HTTP 方法与路径识别路由。
     pub fn detect(method: &str, path: &str) -> Self {
         let verb = method.to_uppercase();
         let normalized = normalize_path(path);
@@ -70,7 +64,6 @@ impl Route {
         }
     }
 
-    /// 路由对应的协议与表面。
     pub fn protocol_surface(&self) -> Option<(Protocol, Surface)> {
         match self {
             Self::OpenAIChat => Some((Protocol::OpenAI, Surface::ChatCompletions)),
@@ -82,7 +75,6 @@ impl Route {
     }
 }
 
-/// 路径归一化：去尾斜杠、统一小写、折叠 /v1/v1/。
 pub fn normalize_path(path: &str) -> String {
     let mut p = path.trim().to_lowercase();
     if p.ends_with('/') && p.len() > 1 {
@@ -98,7 +90,6 @@ pub fn normalize_path(path: &str) -> String {
     }
 }
 
-/// 客户端请求描述（与 `src/types/request.ts` 对齐）
 #[derive(Debug, Clone)]
 pub struct RequestDescriptor {
     pub route: Route,

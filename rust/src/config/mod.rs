@@ -1,8 +1,6 @@
-//! 配置与运行时限制（与 `packages/config-core/timeouts.ts` 对齐）。
 
 use serde::{Deserialize, Serialize};
 
-/// 内置策略
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Policy {
     pub max_attempts: u32,
@@ -27,7 +25,6 @@ pub struct HedgePolicy {
     pub tiers: Option<Vec<String>>,
 }
 
-/// 运行时限制（与 `Limits` 对齐）
 #[derive(Debug, Clone)]
 pub struct Limits {
     pub headers_timeout_ms: u32,
@@ -53,7 +50,6 @@ impl Default for Limits {
     }
 }
 
-/// 模型条目
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelEntry {
     pub policy: String,
@@ -67,7 +63,6 @@ pub struct Modalities {
     pub output: Vec<String>,
 }
 
-/// 节点（与 `packages/contracts/runtime-node.ts` 对齐）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeNode {
     pub id: String,
@@ -88,7 +83,6 @@ pub enum NodeTier {
     Tier2,
 }
 
-/// AIG_POLICIES_CONFIG 条目（全部字段可选，与 TS PolicyConfig JSON 键对齐）。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PolicyOverride {
     #[serde(default)]
@@ -115,7 +109,6 @@ pub struct TierAttemptsOverride {
     pub tier2: Option<u32>,
 }
 
-/// AIG_MODELS_CONFIG 条目（与 TS ModelRuntimePolicy 字段对齐）。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelConfig {
     #[serde(default)]
@@ -128,7 +121,6 @@ pub struct ModelConfig {
     pub visibility: Option<String>,
 }
 
-/// 内置策略表（与 packages/config-core/policies.ts 的 BUILTIN_POLICIES 对齐）。
 pub fn builtin_policy(name: &str) -> Option<Policy> {
     let normal = Policy {
         max_attempts: 8,
@@ -147,7 +139,6 @@ pub fn builtin_policy(name: &str) -> Option<Policy> {
     }
 }
 
-/// 将策略覆盖合并到基础策略上。
 pub fn merge_policy(base: &Policy, o: &PolicyOverride) -> Policy {
     Policy {
         max_attempts: o.max_attempts.unwrap_or(base.max_attempts),
@@ -163,7 +154,6 @@ pub fn merge_policy(base: &Policy, o: &PolicyOverride) -> Policy {
     }
 }
 
-/// 解析模型的有效策略：模型声明的策略名优先，否则 default。
 pub fn resolve_policy(
     policies: &std::collections::HashMap<String, PolicyOverride>,
     models: &std::collections::HashMap<String, ModelConfig>,

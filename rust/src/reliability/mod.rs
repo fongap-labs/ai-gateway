@@ -1,8 +1,6 @@
-//! 可靠性：失败分类、冷却、重试预算（与 `src/reliability/classify.ts` 对齐）。
 
 use serde::{Deserialize, Serialize};
 
-/// 失败类型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FailureKind {
     #[serde(rename = "rate_limit")]
@@ -39,7 +37,6 @@ pub enum FailureKind {
     Unknown,
 }
 
-/// 失败分类结果
 #[derive(Debug, Clone)]
 pub struct FailureClassification {
     pub kind: FailureKind,
@@ -58,7 +55,6 @@ pub enum Action {
 }
 
 impl FailureKind {
-    /// 根据 HTTP 状态码分类。
     pub fn from_status(status: u16) -> FailureClassification {
         match status {
             429 => FailureClassification {
@@ -112,7 +108,6 @@ impl FailureKind {
         }
     }
 
-    /// 网络/超时错误。
     pub fn from_network_error(is_headers_timeout: bool) -> FailureClassification {
         FailureClassification {
             kind: if is_headers_timeout {
@@ -129,7 +124,6 @@ impl FailureKind {
     }
 }
 
-/// 重试预算（isolate 本地）
 pub struct RetryBudget {
     pub max_concurrent_retries: usize,
     pub current_retries: usize,
