@@ -1,0 +1,365 @@
+import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
+
+// Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
+// Workers fetch handler: serializes request to Rust route planner, executes upstream fetch.
+
+let compiledModule = null;
+let wasmInstance = null;
+let wasmMemory = null;
+let wasmExports = null;
+let configInstalled = false;
+
+const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
+const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
+
+function readString(ptr, len) {
+  if (!ptr || !len) return "";
+  const bytes = new Uint8Array(wasmMemory.buffer, ptr, len);
+  return new TextDecoder().decode(bytes);
+}
+
+function writeString(str) {
+  const bytes = new TextEncoder().encode(str);
+  const ptr = wasmExports.allocate(bytes.length);
+  if (!ptr) throw new Error("WASM allocate returned null");
+  const view = new Uint8Array(wasmMemory.buffer, ptr, bytes.length);
+  view.set(bytes);
+  return { ptr, len: bytes.length };
+}
+
+function freeMemory(ptr, len) {
+  if (ptr && len) {
+    wasmExports.deallocate(ptr, len);
+  }
+}
+
+// Read node, credential, policies, and models shards from the Workers environment.
+function collectGatewayConfig(env) {
+  const nodes = [];
+  const credentials = {};
+  let policies = null;
+  let models = null;
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value !== "string") continue;
+    let m = TIER_NODES_PATTERN.exec(key);
+    if (m) {
+      const tier = "tier-" + m[1];
+      try {
+        const arr = JSON.parse(value);
+        if (Array.isArray(arr)) {
+          for (const n of arr) {
+            nodes.push({ ...n, tier });
+          }
+        }
+      } catch (err) {
+        console.error("Invalid nodes shard " + key + ":", err.message);
+      }
+      continue;
+    }
+    m = TIER_CREDENTIALS_PATTERN.exec(key);
+    if (m) {
+      try {
+        const obj = JSON.parse(value);
+        if (obj && typeof obj === "object") {
+          Object.assign(credentials, obj);
+        }
+      } catch (err) {
+        console.error("Invalid credentials shard " + key + ":", err.message);
+      }
+      continue;
+    }
+    if (key === "AIG_POLICIES_CONFIG") {
+      try {
+        policies = JSON.parse(value);
+      } catch (err) {
+        console.error("Invalid AIG_POLICIES_CONFIG:", err.message);
+      }
+      continue;
+    }
+    if (key === "AIG_MODELS_CONFIG") {
+      try {
+        models = JSON.parse(value);
+      } catch (err) {
+        console.error("Invalid AIG_MODELS_CONFIG:", err.message);
+      }
+      continue;
+    }
+  }
+  return { nodes, credentials, policies: policies ?? {}, models: models ?? {} };
+}
+
+async function initWasm(env) {
+  if (wasmInstance) return;
+
+  // wasmModule is linked at deploy time as a CompiledWasm module binding.
+  const memory = new WebAssembly.Memory({ initial: 256, maximum: 512 });
+  const imports = {
+    env: {
+      memory,
+      __wbindgen_exn_store: () => {},
+      _abort: () => {},
+    },
+  };
+  const instance = await WebAssembly.instantiate(wasmModule, imports);
+  wasmInstance = instance;
+  wasmMemory = instance.exports.memory;
+  wasmExports = instance.exports;
+
+  const required = [
+    "gateway_route",
+    "gateway_route_len",
+    "gateway_init",
+    "gateway_stream_new",
+    "gateway_stream_feed",
+    "gateway_stream_close",
+    "gateway_convert_anthropic_chat",
+    "gateway_output_len",
+    "allocate",
+    "deallocate",
+  ];
+  for (const exp of required) {
+    if (!wasmExports[exp]) {
+      throw new Error("Missing required WASM export: " + exp);
+    }
+  }
+}
+
+function installConfig(env) {
+  if (configInstalled) return;
+  const config = collectGatewayConfig(env);
+  const configJson = JSON.stringify(config);
+  const { ptr, len } = writeString(configJson);
+  const ok = wasmExports.gateway_init(ptr, len);
+  freeMemory(ptr, len);
+  if (!ok) {
+    console.warn("WASM gateway_init rejected config payload");
+  }
+  configInstalled = true;
+}
+
+async function serializeRequest(request) {
+  const url = new URL(request.url);
+  const headers = {};
+  for (const [k, v] of request.headers.entries()) {
+    headers[k] = v;
+  }
+  let body = null;
+  if (request.body !== null && request.method !== "GET" && request.method !== "HEAD") {
+    const text = await request.text();
+    if (text.length > 0) body = text;
+  }
+  return JSON.stringify({
+    method: request.method,
+    pathname: url.pathname,
+    headers,
+    body,
+  });
+}
+
+// Pipe an upstream SSE stream to the client with proper headers and abort propagation.
+async function streamSseResponse(upstreamResponse, requestSignal) {
+  const contentType = upstreamResponse.headers.get("content-type") || "text/event-stream";
+  const headers = new Headers();
+  headers.set("content-type", contentType);
+  headers.set("cache-control", "no-cache, no-transform");
+
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const reader = upstreamResponse.body.getReader();
+
+  (async () => {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writer.write(value);
+        if (requestSignal?.aborted) {
+          await writer.abort(new DOMException("Client aborted", "AbortError"));
+          break;
+        }
+      }
+      await writer.close();
+    } catch (err) {
+      await writer.abort(err);
+    }
+  })();
+
+  if (requestSignal) {
+    requestSignal.addEventListener("abort", () => {
+      reader.cancel(new DOMException("Client aborted", "AbortError")).catch(() => {});
+    });
+  }
+
+  return new Response(readable, {
+    status: upstreamResponse.status,
+    statusText: upstreamResponse.statusText,
+    headers,
+  });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      await initWasm(env);
+      installConfig(env);
+
+      const requestJson = await serializeRequest(request);
+      const { ptr: reqPtr, len: reqLen } = writeString(requestJson);
+
+      const planLen = wasmExports.gateway_route_len(reqPtr, reqLen);
+      if (!planLen) {
+        freeMemory(reqPtr, reqLen);
+        return new Response("Routing failed", { status: 500 });
+      }
+
+      const planPtr = wasmExports.gateway_route(reqPtr, reqLen);
+      freeMemory(reqPtr, reqLen);
+
+      if (!planPtr) {
+        return new Response("Routing failed", { status: 500 });
+      }
+
+      const planJson = readString(planPtr, planLen);
+      freeMemory(planPtr, planLen);
+
+      let plan;
+      try {
+        plan = JSON.parse(planJson);
+      } catch (e) {
+        console.error("Failed to parse route plan:", planJson);
+        return new Response("Internal Error: invalid plan", { status: 500 });
+      }
+
+      if (plan.type === "direct") {
+        return new Response(plan.body, { status: plan.status, headers: plan.headers });
+      }
+      if (plan.type === "forward") {
+        const upstreamRequest = new Request(plan.upstream_url, {
+          method: plan.method,
+          headers: plan.headers,
+          body: plan.body,
+          signal: request.signal,
+        });
+        const upstreamResponse = await fetch(upstreamRequest);
+
+        // Check if protocol conversion is needed (OpenAI Chat → Anthropic).
+        if (plan.conversion === "openai_to_anthropic") {
+          const contentType = upstreamResponse.headers.get("content-type") || "";
+
+          if (contentType.includes("text/event-stream")) {
+            // SSE streaming: feed chunks through Rust converter incrementally.
+            const init = JSON.stringify({
+              model: plan.model,
+              request_id: plan.request_id,
+              created: plan.created,
+            });
+            const { ptr: initPtr, len: initLen } = writeString(init);
+            const streamId = wasmExports.gateway_stream_new(initPtr, initLen);
+            freeMemory(initPtr, initLen);
+
+            if (!streamId) {
+              return new Response("Internal Error: stream init failed", { status: 500 });
+            }
+
+            const { readable, writable } = new TransformStream();
+            const writer = writable.getWriter();
+            const reader = upstreamResponse.body.getReader();
+            const encoder = new TextEncoder();
+
+            const pump = async () => {
+              try {
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  const { ptr: chunkPtr, len: chunkLen } = writeString(new TextDecoder().decode(value));
+                  const packed = wasmExports.gateway_stream_feed(streamId, chunkPtr, chunkLen);
+                  freeMemory(chunkPtr, chunkLen);
+                  const ptr = Number(packed);
+                  if (ptr !== 0) {
+                    const outLen = wasmExports.gateway_output_len();
+                    const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
+                    await writer.write(outBytes.slice());
+                    wasmExports.deallocate(ptr, outLen);
+                  }
+                  if (request.signal?.aborted) {
+                    await writer.abort(new DOMException("Client aborted", "AbortError"));
+                    break;
+                  }
+                }
+                const packed = wasmExports.gateway_stream_close(streamId);
+                const ptr = Number(packed);
+                  if (ptr !== 0) {
+                  const outLen = wasmExports.gateway_output_len();
+                  const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
+                  await writer.write(outBytes.slice());
+                  wasmExports.deallocate(ptr, outLen);
+                }
+                await writer.close();
+              } catch (err) {
+                await writer.abort(err);
+              }
+            };
+            pump();
+
+            if (request.signal) {
+              request.signal.addEventListener("abort", () => {
+                reader.cancel(new DOMException("Client aborted", "AbortError")).catch(() => {});
+              });
+            }
+
+            return new Response(readable, {
+              status: 200,
+              statusText: "OK",
+              headers: {
+                "content-type": "text/event-stream",
+                "cache-control": "no-cache, no-transform",
+                "connection": "keep-alive",
+              },
+            });
+          }
+
+          // Non-streaming: convert response body via Rust.
+          const anthropicBody = await upstreamResponse.json();
+          const convertInput = JSON.stringify({
+            body: anthropicBody,
+            model: plan.model,
+            request_id: plan.request_id,
+            created: plan.created,
+          });
+          const { ptr: convertPtr, len: convertLen } = writeString(convertInput);
+          const packed = wasmExports.gateway_convert_anthropic_chat(convertPtr, convertLen);
+          freeMemory(convertPtr, convertLen);
+
+          const ptr = Number(packed);
+          if (ptr === 0) {
+            return new Response("Internal Error: conversion failed", { status: 500 });
+          }
+
+          const outLen = wasmExports.gateway_output_len();
+          const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
+          const openaiBody = new TextDecoder().decode(outBytes);
+          wasmExports.deallocate(ptr, outLen);
+
+          return new Response(openaiBody, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        const contentType = upstreamResponse.headers.get("content-type") || "";
+        if (contentType.includes("text/event-stream")) {
+          return await streamSseResponse(upstreamResponse, request.signal);
+        }
+
+        return upstreamResponse;
+      }
+      return new Response("Internal Error: unknown plan type", { status: 500 });
+    } catch (err) {
+      if (request.signal?.aborted) {
+        return new Response("Cancelled", { status: 499 });
+      }
+      console.error("Worker error:", err);
+      return new Response("Internal Server Error", { status: 500 });
+    }
+  },
+};

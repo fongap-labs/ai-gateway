@@ -1,0 +1,744 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub mod config;
+pub mod conversion;
+pub mod gateway;
+pub mod protocol;
+pub mod reliability;
+pub mod routing;
+
+use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
+use crate::protocol::Route;
+
+#[derive(Deserialize)]
+struct GatewayConfigInput {
+    #[serde(default)]
+    nodes: Vec<RuntimeNode>,
+    #[serde(default)]
+    credentials: HashMap<String, String>,
+    #[serde(default)]
+    policies: HashMap<String, PolicyOverride>,
+    #[serde(default)]
+    models: HashMap<String, ModelConfig>,
+}
+
+#[derive(Clone)]
+struct ResolvedModels {
+    policies: HashMap<String, Policy>,
+    fallbacks: HashMap<String, Vec<String>>,
+}
+
+impl ResolvedModels {
+    fn from_config(cfg: &GatewayConfigInput) -> Self {
+        let mut policies = HashMap::new();
+        let mut fallbacks = HashMap::new();
+        for (model, mcfg) in &cfg.models {
+            policies.insert(
+                model.clone(),
+                crate::config::resolve_policy(&cfg.policies, &cfg.models, model),
+            );
+            if let Some(fb) = &mcfg.fallback {
+                fallbacks.insert(model.clone(), fb.clone());
+            }
+        }
+        Self { policies, fallbacks }
+    }
+
+    fn policy_for(&self, cfg: &GatewayConfigInput, model: &str) -> Policy {
+        if let Some(p) = self.policies.get(model) {
+            return p.clone();
+        }
+        crate::config::resolve_policy(&cfg.policies, &cfg.models, model)
+    }
+}
+
+thread_local! {
+    static CONFIG: RefCell<Option<GatewayConfigInput>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    static RESOLVED: RefCell<Option<ResolvedModels>> = const { RefCell::new(None) };
+}
+
+#[derive(Deserialize, Serialize)]
+struct RequestInput {
+    method: String,
+    pathname: String,
+    headers: HashMap<String, String>,
+    body: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type")]
+enum RoutePlan {
+    #[serde(rename = "forward")]
+    Forward {
+        upstream_url: String,
+        method: String,
+        headers: HashMap<String, String>,
+        body: Option<String>,
+        conversion: Option<String>,
+        model: String,
+        request_id: String,
+        created: u64,
+        failover_budget_ms: u64,
+        max_attempts: u32,
+        fallback_models: Vec<String>,
+    },
+    #[serde(rename = "direct")]
+    Direct {
+        status: u16,
+        headers: HashMap<String, String>,
+        body: String,
+    },
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    ok: bool,
+    service: &'static str,
+    version: &'static str,
+}
+
+#[no_mangle]
+pub extern "C" fn allocate(size: usize) -> *mut u8 {
+    let mut buf = Vec::with_capacity(size);
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+#[no_mangle]
+pub extern "C" fn deallocate(ptr: *mut u8, size: usize) {
+    if ptr.is_null() || size == 0 {
+        return;
+    }
+    unsafe {
+        let _ = Vec::from_raw_parts(ptr, 0, size);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool {
+    let slice = unsafe {
+        if config_ptr.is_null() || config_len == 0 {
+            return false;
+        }
+        std::slice::from_raw_parts(config_ptr, config_len)
+    };
+    match serde_json::from_slice::<GatewayConfigInput>(slice) {
+        Ok(cfg) => {
+            let resolved = ResolvedModels::from_config(&cfg);
+            CONFIG.with(|c| *c.borrow_mut() = Some(cfg));
+            RESOLVED.with(|r| *r.borrow_mut() = Some(resolved));
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
+    match build_route_plan(req_ptr, req_len) {
+        Ok(plan) => serde_json::to_vec(&plan).map(|j| j.len()).unwrap_or(0),
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_route(req_ptr: *const u8, req_len: usize) -> *mut u8 {
+    let plan = match build_route_plan(req_ptr, req_len) {
+        Ok(p) => p,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let json = match serde_json::to_vec(&plan) {
+        Ok(j) => j,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let ptr = allocate(json.len());
+    if ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, json.len());
+    }
+    ptr
+}
+
+fn direct_json(status: u16, body: Value) -> RoutePlan {
+    let mut headers = HashMap::new();
+    headers.insert("content-type".to_string(), "application/json".to_string());
+    RoutePlan::Direct {
+        status,
+        headers,
+        body: body.to_string(),
+    }
+}
+
+fn upstream_suffix(route: Route) -> Option<&'static str> {
+    match route {
+        Route::OpenAIChat => Some("/chat/completions"),
+        Route::OpenAIResponses => Some("/responses"),
+        Route::OpenAIImages => Some("/images/generations"),
+        Route::AnthropicMessages => Some("/messages"),
+        Route::AnthropicCountTokens => Some("/messages/count_tokens"),
+        _ => None,
+    }
+}
+
+fn is_anthropic_route(route: Route) -> bool {
+    matches!(route, Route::AnthropicMessages | Route::AnthropicCountTokens)
+}
+
+fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()> {
+    let req_slice = unsafe {
+        if req_ptr.is_null() || req_len == 0 {
+            return Err(());
+        }
+        std::slice::from_raw_parts(req_ptr, req_len)
+    };
+    let input: RequestInput = serde_json::from_slice(req_slice).map_err(|_| ())?;
+
+    let route = Route::detect(&input.method, &input.pathname);
+    match route {
+        Route::Health | Route::Readiness => {
+            let health = HealthResponse { ok: true, service: "ai-gateway", version: "0.1.0" };
+            return Ok(direct_json(200, serde_json::to_value(&health).map_err(|_| ())?));
+        }
+        Route::Other | Route::Metrics | Route::Models => {
+            return Ok(direct_json(404, serde_json::json!({ "error": "not_found" })));
+        }
+        _ => {}
+    }
+
+    let suffix = upstream_suffix(route).ok_or(())?;
+    let wants_anthropic = is_anthropic_route(route);
+    let is_openai_chat = route == Route::OpenAIChat;
+
+    let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
+    let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
+    let logical_model = body_json
+        .get("model")
+        .and_then(|m| m.as_str())
+        .map(|s| s.to_string())
+        .ok_or(())?;
+
+    let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
+        let borrowed = c.borrow();
+        let cfg = borrowed.as_ref()?;
+        let mut candidates: Vec<&RuntimeNode> = cfg
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.models.contains_key(&logical_model)
+                    && cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false)
+            })
+            .collect();
+
+        // - AnthropicMessages: only anthropic (native)
+        // - Other routes: only non-anthropic
+        candidates.retain(|n| {
+            if wants_anthropic {
+                n.provider == "anthropic"
+            } else if is_openai_chat {
+                n.provider == "openai" || n.provider == "anthropic"
+            } else {
+                n.provider != "anthropic"
+            }
+        });
+        candidates.sort_by(|a, b| {
+            let tier_a = if a.tier == NodeTier::Tier1 { 0 } else { 1 };
+            let tier_b = if b.tier == NodeTier::Tier1 { 0 } else { 1 };
+            tier_a
+                .cmp(&tier_b)
+                .then(a.priority.cmp(&b.priority))
+                .then(a.id.cmp(&b.id))
+        });
+        let node = candidates.first()?;
+        let credential = cfg.credentials.get(&node.id)?.clone();
+        Some(((*node).clone(), credential))
+    });
+
+    let Some((node, credential)) = selected else {
+        return Ok(direct_json(
+            503,
+            serde_json::json!({
+                "error": "gateway_unavailable",
+                "message": "No configured upstream node serves the requested model.",
+            }),
+        ));
+    };
+
+    if let Some(physical) = node.models.get(&logical_model) {
+        body_json["model"] = Value::String(physical.clone());
+    }
+
+    let base = node.base_url.trim_end_matches('/');
+    let mut suffix = suffix;
+    let mut conversion: Option<String> = None;
+
+    if is_openai_chat && node.provider == "anthropic" {
+        conversion = Some("openai_to_anthropic".to_string());
+        suffix = "/messages";
+        if let Err(msg) = conversion::openai_to_anthropic_request(&mut body_json) {
+            return Ok(direct_json(
+                503,
+                serde_json::json!({
+                    "error": "conversion_failed",
+                    "message": msg,
+                }),
+            ));
+        }
+    }
+
+    let upstream_url = format!("{}{}", base, suffix);
+
+    let mut headers = HashMap::new();
+    headers.insert("content-type".to_string(), "application/json".to_string());
+    if let Some(accept) = input.headers.get("accept") {
+        headers.insert("accept".to_string(), accept.clone());
+    }
+    if node.provider == "anthropic" {
+        headers.insert("x-api-key".to_string(), credential);
+        headers.insert("anthropic-version".to_string(), "2023-06-01".to_string());
+    } else {
+        headers.insert("authorization".to_string(), format!("Bearer {}", credential));
+    }
+
+    let request_id = input
+        .headers
+        .get("x-gateway-request-id")
+        .cloned()
+        .unwrap_or_else(|| format!("chatcmpl-rust-{}", REQUEST_ID_COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let created = input
+        .headers
+        .get("x-gateway-created")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+
+    let policy = RESOLVED.with(|r| {
+        CONFIG.with(|c| {
+            let borrowed = c.borrow();
+            let cfg = borrowed.as_ref()?;
+            r.borrow()
+                .as_ref()
+                .map(|res| res.policy_for(cfg, &logical_model))
+        })
+    })
+    .unwrap_or_default();
+    let failover_budget_ms = policy.failover_budget_ms.unwrap_or(120_000) as u64;
+    let max_attempts = policy.max_attempts;
+    let fallback_models = RESOLVED.with(|r| {
+        r.borrow()
+            .as_ref()
+            .map(|res| res.fallbacks.get(&logical_model).cloned().unwrap_or_default())
+            .unwrap_or_default()
+    });
+
+    Ok(RoutePlan::Forward {
+        upstream_url,
+        method: "POST".to_string(),
+        headers,
+        body: Some(body_json.to_string()),
+        conversion,
+        model: logical_model,
+        request_id,
+        created,
+        failover_budget_ms,
+        max_attempts,
+        fallback_models,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_node(id: &str, tier: NodeTier, provider: &str, base_url: &str, model: &str, physical: &str) -> RuntimeNode {
+        let mut models = HashMap::new();
+        models.insert(model.to_string(), physical.to_string());
+        RuntimeNode {
+            id: id.to_string(),
+            tier,
+            provider: provider.to_string(),
+            base_url: base_url.to_string(),
+            models,
+            priority: 0,
+        }
+    }
+
+    fn install_config(nodes: Vec<RuntimeNode>, credentials: HashMap<String, String>) {
+        let json = serde_json::to_vec(&serde_json::json!({
+            "nodes": nodes,
+            "credentials": credentials,
+            "policies": {},
+            "models": {},
+        }))
+        .unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+    }
+
+    fn install_full_config(
+        nodes: Vec<RuntimeNode>,
+        credentials: HashMap<String, String>,
+        policies: HashMap<String, PolicyOverride>,
+        models: HashMap<String, ModelConfig>,
+    ) {
+        let json = serde_json::to_vec(&serde_json::json!({
+            "nodes": nodes,
+            "credentials": credentials,
+            "policies": policies,
+            "models": models,
+        }))
+        .unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+    }
+
+    fn route_for(method: &str, pathname: &str, body: Option<&str>) -> RoutePlan {
+        let input = RequestInput {
+            method: method.to_string(),
+            pathname: pathname.to_string(),
+            headers: HashMap::new(),
+            body: body.map(|s| s.to_string()),
+        };
+        let json = serde_json::to_vec(&input).unwrap();
+        build_route_plan(json.as_ptr(), json.len()).unwrap()
+    }
+
+    #[test]
+    fn test_health_without_config() {
+        match route_for("GET", "/health", None) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 200);
+                assert!(body.contains("ai-gateway"));
+            }
+            _ => panic!("expected direct response"),
+        }
+    }
+
+    #[test]
+    fn test_openai_forward_uses_node_config() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "gpt-x", "physical-x")],
+            HashMap::from([("n1".to_string(), "sk-test".to_string())]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"gpt-x","messages":[]}"#)) {
+            RoutePlan::Forward { upstream_url, headers, body, .. } => {
+                assert_eq!(upstream_url, "https://api.openai.com/v1/chat/completions");
+                assert_eq!(headers.get("authorization").unwrap(), "Bearer sk-test");
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["model"], "physical-x");
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_openai_chat_to_anthropic_conversion_plan() {
+        install_config(
+            vec![make_node("a1", NodeTier::Tier1, "anthropic", "https://api.anthropic.com/v1", "gpt-x", "physical-x")],
+            HashMap::from([("a1".to_string(), "ak-test".to_string())]),
+        );
+        let plan = route_for("POST", "/v1/chat/completions", Some(r#"{"model":"gpt-x","messages":[]}"#));
+        match plan {
+            RoutePlan::Forward { upstream_url, headers, conversion, body, fallback_models, .. } => {
+                assert_eq!(upstream_url, "https://api.anthropic.com/v1/messages");
+                assert_eq!(headers.get("x-api-key").unwrap(), "ak-test");
+                assert_eq!(headers.get("anthropic-version").unwrap(), "2023-06-01");
+                assert_eq!(conversion, Some("openai_to_anthropic".to_string()));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["model"], "physical-x");
+                assert!(parsed["max_tokens"].as_u64().unwrap_or(0) > 0);
+                assert!(parsed["system"].as_str().is_none()); // no system in test body
+                assert!(fallback_models.is_empty());
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_anthropic_forward_headers() {
+        install_config(
+            vec![make_node("a1", NodeTier::Tier1, "anthropic", "https://api.anthropic.com/v1", "claude-x", "claude-phys")],
+            HashMap::from([("a1".to_string(), "ak-test".to_string())]),
+        );
+        match route_for("POST", "/v1/messages", Some(r#"{"model":"claude-x","messages":[]}"#)) {
+            RoutePlan::Forward { upstream_url, headers, .. } => {
+                assert_eq!(upstream_url, "https://api.anthropic.com/v1/messages");
+                assert_eq!(headers.get("x-api-key").unwrap(), "ak-test");
+                assert_eq!(headers.get("anthropic-version").unwrap(), "2023-06-01");
+                assert!(!headers.contains_key("authorization"));
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_unconfigured_model_returns_503() {
+        install_config(vec![], HashMap::new());
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"missing","messages":[]}"#)) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 503);
+                assert!(body.contains("gateway_unavailable"));
+            }
+            _ => panic!("expected direct response"),
+        }
+    }
+
+    #[test]
+    fn test_tier1_preferred_over_tier2() {
+        install_config(
+            vec![
+                make_node("t2", NodeTier::Tier2, "openai", "https://tier2.example.com/v1", "m", "p2"),
+                make_node("t1", NodeTier::Tier1, "openai", "https://tier1.example.com/v1", "m", "p1"),
+            ],
+            HashMap::from([
+                ("t1".to_string(), "k1".to_string()),
+                ("t2".to_string(), "k2".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { upstream_url, body, .. } => {
+                assert!(upstream_url.starts_with("https://tier1.example.com"));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["model"], "p1");
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+    #[test]
+    fn test_policy_resolution_builtin_default() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let plan = route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#));
+        match plan {
+            RoutePlan::Forward { max_attempts, failover_budget_ms, .. } => {
+                assert_eq!(max_attempts, 8);
+                assert_eq!(failover_budget_ms, 120_000);
+            }
+            _ => panic!("expected forward"),
+        }
+    }
+
+    #[test]
+    fn test_policy_resolution_model_override() {
+        let mut models = HashMap::new();
+        models.insert(
+            "custom-m".to_string(),
+            ModelConfig { policy: Some("fast".to_string()), fallback: None, capabilities: None, visibility: None },
+        );
+        let mut policies = HashMap::new();
+        policies.insert("fast".to_string(), PolicyOverride { max_attempts: Some(3), ..Default::default() });
+        install_full_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "custom-m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+            policies,
+            models,
+        );
+        let plan = route_for("POST", "/v1/chat/completions", Some(r#"{"model":"custom-m","messages":[]}"#));
+        match plan {
+            RoutePlan::Forward { max_attempts, failover_budget_ms, .. } => {
+                assert_eq!(max_attempts, 3);
+                assert_eq!(failover_budget_ms, 60_000);
+            }
+            _ => panic!("expected forward"),
+        }
+    }
+
+    #[test]
+    fn test_policy_resolution_fallback_not_configured() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "unknown", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let plan = route_for("POST", "/v1/chat/completions", Some(r#"{"model":"unknown","messages":[]}"#));
+        match plan {
+            RoutePlan::Forward { max_attempts, failover_budget_ms, .. } => {
+                assert_eq!(max_attempts, 8);
+                assert_eq!(failover_budget_ms, 120_000);
+            }
+            _ => panic!("expected forward"),
+        }
+    }
+}
+
+use crate::conversion::AnthropicSseToOpenAiChat;
+use std::sync::atomic::AtomicU32;
+
+thread_local! {
+    static STREAMS: RefCell<HashMap<u32, AnthropicSseToOpenAiChat>> = RefCell::new(HashMap::new());
+}
+static STREAM_ID_COUNTER: AtomicU32 = AtomicU32::new(1);
+
+#[derive(Deserialize)]
+struct StreamInit {
+    model: String,
+    request_id: String,
+    created: u64,
+}
+
+#[derive(Deserialize)]
+struct ConvertInput {
+    body: Value,
+    model: String,
+    request_id: String,
+    created: u64,
+}
+
+thread_local! {
+    static LAST_OUTPUT_LEN: RefCell<usize> = const { RefCell::new(0) };
+}
+
+fn write_output(bytes: Vec<u8>) -> u64 {
+    if bytes.is_empty() {
+        LAST_OUTPUT_LEN.with(|l| *l.borrow_mut() = 0);
+        return 0;
+    }
+    let len = bytes.len();
+    LAST_OUTPUT_LEN.with(|l| *l.borrow_mut() = len);
+    let ptr = allocate(len);
+    if ptr.is_null() {
+        LAST_OUTPUT_LEN.with(|l| *l.borrow_mut() = 0);
+        return 0;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len);
+    }
+    ptr as u64
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_output_len() -> usize {
+    LAST_OUTPUT_LEN.with(|l| *l.borrow())
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_new(init_ptr: *const u8, init_len: usize) -> u32 {
+    let slice = unsafe {
+        if init_ptr.is_null() || init_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(init_ptr, init_len)
+    };
+    let init: StreamInit = match serde_json::from_slice(slice) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let converter = AnthropicSseToOpenAiChat::new(init.model, init.request_id, init.created);
+    let id = STREAM_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    STREAMS.with(|s| {
+        s.borrow_mut().insert(id, converter);
+    });
+    id
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_feed(id: u32, chunk_ptr: *const u8, chunk_len: usize) -> u64 {
+    let chunk = unsafe {
+        if chunk_ptr.is_null() || chunk_len == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(chunk_ptr, chunk_len)
+        }
+    };
+    STREAMS.with(|s| {
+        let mut streams = s.borrow_mut();
+        match streams.get_mut(&id) {
+            Some(conv) => write_output(conv.feed(chunk)),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_close(id: u32) -> u64 {
+    STREAMS.with(|s| {
+        let mut streams = s.borrow_mut();
+        match streams.remove(&id) {
+            Some(mut conv) => write_output(conv.close()),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_convert_anthropic_chat(input_ptr: *const u8, input_len: usize) -> u64 {
+    let slice = unsafe {
+        if input_ptr.is_null() || input_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(input_ptr, input_len)
+    };
+    let input: ConvertInput = match serde_json::from_slice(slice) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let converted = conversion::anthropic_to_openai_response(&input.body, &input.model, &input.request_id, input.created);
+    match serde_json::to_vec(&converted) {
+        Ok(bytes) => write_output(bytes),
+        Err(_) => 0,
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn read_output(ptr: u64) -> Vec<u8> {
+        if ptr == 0 {
+            return Vec::new();
+        }
+        let len = gateway_output_len();
+        if len == 0 {
+            return Vec::new();
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(ptr as *mut u8, len).to_vec() };
+        deallocate(ptr as *mut u8, len);
+        bytes
+    }
+
+    #[test]
+    fn test_stream_new_feed_close_roundtrip() {
+        let init = serde_json::json!({"model": "m", "request_id": "req-1", "created": 100});
+        let init_bytes = serde_json::to_vec(&init).unwrap();
+        let id = gateway_stream_new(init_bytes.as_ptr(), init_bytes.len());
+        assert!(id > 0);
+
+        let chunk = b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hey\"}}\n\n";
+        let ptr = gateway_stream_feed(id, chunk.as_ptr(), chunk.len());
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(out.contains("\"content\":\"hey\""));
+
+        let ptr = gateway_stream_close(id);
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(out.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_convert_anthropic_chat_one_shot() {
+        let input = serde_json::json!({
+            "body": {
+                "content": [{"type": "text", "text": "done"}],
+                "stop_reason": "max_tokens",
+                "usage": {"input_tokens": 1, "output_tokens": 2},
+            },
+            "model": "m",
+            "request_id": "req-2",
+            "created": 100,
+        });
+        let bytes = serde_json::to_vec(&input).unwrap();
+        let ptr = gateway_convert_anthropic_chat(bytes.as_ptr(), bytes.len());
+        let out = read_output(ptr);
+        let parsed: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(parsed["choices"][0]["message"]["content"], "done");
+        assert_eq!(parsed["choices"][0]["finish_reason"], "length");
+    }
+}

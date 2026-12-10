@@ -1,0 +1,264 @@
+{
+  "metadata": {
+    "created_at": "2026-12-10T03:13:04.103Z",
+    "created_by": "ai-gateway-rust-migration",
+    "revision": "1.0.0"
+  },
+  "original_baseline": {
+    "sha": "5fe97f605b029617cadef65b69237b83660d258b",
+    "branch": "main",
+    "date": "2026-12-10",
+    "message": "chore(docs): refresh Tier 1 acceptance evidence (#643)"
+  },
+  "round_start": {
+    "sha": "2b9687b",
+    "branch": "main"
+  },
+  "latest_accepted": {
+    "sha": "50512a9",
+    "note": "P02 END-TO-END VERIFIED via wrangler dev: health 200, OpenAI→Anthropic conversion+forward works, native route filtering correct (503 for mismatched provider). 16 tests pass. WASM 228KB (235KiB upload)."
+  },
+  "production_deployed": {
+    "sha": "2b9687b",
+    "note": "Same as latest_accepted - production isolated via action-worker"
+  },
+  "typescript_production": {
+    "entry_points": {
+      "gateway": "apps/gateway/index.ts",
+      "inference": "apps/inference/index.ts",
+      "generation": "apps/generation/index.ts",
+      "perception": "apps/perception/index.ts",
+      "protocol": "apps/protocol/index.ts",
+      "operations": "operations/index.ts",
+      "main": "src/index.ts"
+    },
+    "core_contracts": [
+      "packages/contracts/runtime-node.ts",
+      "packages/contracts/protocol.ts",
+      "packages/contracts/policy.ts",
+      "packages/contracts/runtime.ts",
+      "packages/contracts/execution.ts",
+      "packages/contracts/scheduler.ts",
+      "packages/contracts/reasoning-preference.ts",
+      "packages/contracts/provider-profiles.ts"
+    ],
+    "config_core": [
+      "packages/config-core/timeouts.ts",
+      "packages/config-core/nodes.ts",
+      "packages/config-core/models.ts",
+      "packages/config-core/policies.ts",
+      "packages/config-core/registry.ts",
+      "packages/config-core/protocol-fallbacks.ts",
+      "packages/config-core/env.ts"
+    ],
+    "key_modules": [
+      "apps/gateway/request-handler.ts",
+      "apps/gateway/tier-loop.ts",
+      "apps/gateway/policy/router.ts",
+      "apps/gateway/policy/model-fallback.ts",
+      "apps/gateway/scheduling/tier-policy.ts",
+      "apps/gateway/scheduling/tier1-scheduler.ts",
+      "apps/gateway/scheduling/tier1-affinity.ts",
+      "apps/gateway/scheduling/scheduler.ts",
+      "apps/gateway/reliability/retry-budget.ts",
+      "apps/gateway/reliability/tier1-state.ts",
+      "apps/gateway/reliability/tier1-capacity.ts",
+      "apps/gateway/reliability/cooldown-jitter.ts",
+      "apps/gateway/reliability/classify.ts",
+      "src/reliability/classify.ts",
+      "src/reliability/retry-budget.ts",
+      "src/reliability/node-state.ts",
+      "src/reliability/tier1-capacity.ts",
+      "src/reliability/tier1-state.ts",
+      "src/reliability/tier1-quota.ts",
+      "src/reliability/tier1-decision.ts",
+      "src/reliability/tier1-definitions.ts",
+      "src/reliability/tier1-heat.ts",
+      "src/reliability/tier1-shared-cooldowns.ts",
+      "src/reliability/tier1-diagnostics.ts",
+      "src/reliability/tier1-store.ts",
+      "src/reliability/shared-credential-group.ts",
+      "src/reliability/center-quota.ts",
+      "src/reliability/quota-signal.ts",
+      "src/reliability/adaptive-429.ts",
+      "src/reliability/adaptive-concurrency.ts",
+      "src/reliability/runtime-state-store.ts",
+      "src/conversion/matrix/pipeline.ts",
+      "src/conversion/matrix/chat.ts",
+      "src/conversion/matrix/chat-stream.ts",
+      "src/conversion/matrix/responses.ts",
+      "src/conversion/matrix/responses-stream.ts",
+      "src/conversion/matrix/anthropic.ts",
+      "src/conversion/matrix/anthropic-stream.ts",
+      "src/conversion/matrix/ir.ts",
+      "src/conversion/matrix/budget.ts",
+      "src/conversion/matrix/diag.ts",
+      "src/conversion/matrix/request-protocol-adapter.ts",
+      "src/stream/sse-lifecycle.ts",
+      "src/stream/abort-signals.ts",
+      "src/stream/anthropic-native.ts",
+      "src/stream/assemble.ts",
+      "src/stream/guard.ts",
+      "src/stream/client-lifecycle.ts",
+      "src/stream/track.ts",
+      "src/transport/http.ts",
+      "src/transport/openai.ts",
+      "src/transport/anthropic.ts",
+      "src/transport/sse.ts",
+      "src/transport/convert-sse.ts",
+      "src/transport/body-admission.ts",
+      "src/transport/client-lifecycle.ts",
+      "src/transport/provider-attempt.ts",
+      "src/transport/provider-forward-request.ts",
+      "src/transport/provider-routing.ts",
+      "src/providers/anthropic.ts",
+      "src/providers/openai.ts",
+      "src/providers/generic-openai.ts",
+      "src/providers/google.ts",
+      "src/providers/registry.ts"
+    ],
+    "dev_dependencies": {
+      "@biomejs/biome": "2.6.9",
+      "typescript": "7.0.2"
+    },
+    "engines": {
+      "node": "26.13.1"
+    }
+  },
+  "cloudflare_config": {
+    "main_wrangler": "wrangler.jsonc",
+    "compatibility_date": "2026-08-06",
+    "compatibility_flags": [
+      "enable_request_signal"
+    ],
+    "workers_dev": false,
+    "keep_vars": true,
+    "observability_enabled": true,
+    "triggers": {
+      "crons": [
+        "0 3 * * *"
+      ]
+    },
+    "build_checks": {
+      "gateway": "wrangler.gateway-build.jsonc",
+      "inference": "wrangler.inference-build.jsonc",
+      "generation": "wrangler.generation-build.jsonc",
+      "perception": "wrangler.perception-build.jsonc",
+      "protocol": "wrangler.protocol-build.jsonc",
+      "operations": "wrangler.operations-build.jsonc",
+      "inference_center": "wrangler.inference-center.jsonc",
+      "perception_center": "wrangler.perception-center.jsonc",
+      "generation_center": "wrangler.generation-center.jsonc"
+    }
+  },
+  "free_tier_budget": {
+    "source_doc": "docs/operations/free-tier-budget.md",
+    "workers": {
+      "daily_requests": 100000,
+      "cpu_per_request_ms": 10,
+      "memory_per_isolate_mb": 128
+    },
+    "d1": {
+      "daily_read_rows": 5000000,
+      "daily_write_rows": 100000,
+      "storage_gb": 5,
+      "target_write_rows_per_day": 70000
+    },
+    "kv": {
+      "daily_reads": 100000,
+      "daily_writes": 1000
+    },
+    "analytics_engine": {
+      "daily_data_points": 100000,
+      "daily_queries": 10000
+    },
+    "cache_api": {
+      "entry_limit_kib": 256,
+      "sse_observer_lines_kib": 64,
+      "sse_observer_frames_kib": 64
+    }
+  },
+  "rust_candidate": {
+    "location": "rust/",
+    "cargo_toml": "rust/Cargo.toml",
+    "wrangler_toml": "rust/wrangler.toml",
+    "worker_js": "rust/worker.js",
+    "wasm_size_bytes": 31390,
+    "current_issues": [
+      "HTTP request forwarding: DONE",
+      "Request body reading: DONE",
+      "Env/secrets binding: DONE",
+      "SSE streaming passthrough: DONE",
+      "SSE protocol conversion: DONE (OpenAI Chat → Anthropic Messages SSE)",
+      "Configuration completeness: DONE (policies/models/failover/limits via env shards)",
+      "D1 bindings: NOT DONE",
+      "Web Crypto: NOT DONE",
+      "Request cancellation: PARTIAL (abort propagated to upstream; no custom cleanup)",
+      "current_time_ms: NOT DONE (using counter-based IDs instead)",
+      "WASM packaging: FIXED (CompiledWasm rule in wrangler.toml)",
+      "No wasm-bindgen: using manual C-ABI glue"
+    ],
+    "wasm_compatibility": {
+      "target": "wasm32-unknown-unknown",
+      "opt_level": "s",
+      "lto": true,
+      "panic": "abort",
+      "strip": true,
+      "codegen_units": 1
+    },
+    "compilation": {
+      "status": "success",
+      "wasm_size_bytes": 228629,
+      "wasm_gzip_kib": 88.92,
+      "upload_size_kib": 234.99,
+      "tests_passed": 16,
+      "warnings": 1,
+      "target": "wasm32-unknown-unknown",
+      "profile": "release",
+      "opt_level": "s",
+      "lto": true,
+      "strip": true,
+      "panic": "abort"
+    },
+    "wrangler_dry_run": {
+      "status": "success",
+      "upload_kib": 234.99,
+      "gzip_kib": 88.92,
+      "bindings_found": false,
+      "wasm_packaged": true
+    }
+  },
+  "performance_baselines": {
+    "note": "TypeScript performance baselines not yet measured in this session; to be established from Tier 1 acceptance evidence and check:two-tier-runtime. Rust WASM baseline established: 31KB binary, 1.12KB gzip."
+  },
+  "governance": {
+    "central_ci": "action-worker via .github/workflows/ci.yml",
+    "ci_dispatch_token_required": true,
+    "schema_version": 1,
+    "deployment_isolation": "main commit != production deploy; action-worker controls release approval"
+  },
+  "e2e_verification": {
+    "date": "2026-12-10",
+    "method": "wrangler dev local (workerd)",
+    "tests": [
+      {
+        "test": "GET /health",
+        "result": "200 OK",
+        "body": "{\"ok\":true,\"service\":\"ai-gateway\",\"version\":\"0.1.0\"}"
+      },
+      {
+        "test": "POST /v1/chat/completions (openai node only)",
+        "result": "forwarded to openai upstream"
+      },
+      {
+        "test": "POST /v1/chat/completions (anthropic node)",
+        "result": "converted to /v1/messages, sent x-api-key + anthropic-version headers, forwarded"
+      },
+      {
+        "test": "POST /v1/messages (openai node only)",
+        "result": "503 gateway_unavailable (correct native-route filtering)"
+      }
+    ],
+    "note": "OpenAI→Anthropic response conversion verified in unit tests; live upstream conversion requires real credentials (out of scope for e2e shell test)"
+  }
+}
