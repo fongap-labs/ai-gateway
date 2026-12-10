@@ -1,0 +1,31 @@
+# Cloudflare Workers 配置：Rust WASM 网关候选 Worker
+# 部署：npx wrangler deploy --config wrangler.toml
+# 验证：npx wrangler deploy --dry-run --config wrangler.toml
+
+name = "ai-gateway-rust-worker"
+main = "worker.js"
+compatibility_date = "2026-08-06"
+compatibility_flags = ["enable_request_signal"]
+
+# 将 cargo 产物以 CompiledWasm 模块绑定打包（import wasmModule from "...wasm"）
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = true
+
+# 免费计划资源
+[placement]
+mode = "smart"
+
+# 不继承用户配置，保持独立
+keep_vars = false
+
+# 开发模式
+[dev]
+port = 8787
+local_protocol = "https"
+
+# 构建配置（由 cargo build 生成，wrangler 仅打包）
+[build]
+command = "cargo build --release --target wasm32-unknown-unknown --offline"
+watch_dir = ["src", "Cargo.toml"]
