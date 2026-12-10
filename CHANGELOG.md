@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增: P02 Rust WASM 网关候选实现，覆盖模型路由、策略配置、OpenAI 与 Anthropic 协议转换及 SSE 流式处理，并提供独立构建与测试入口；生产 TypeScript 网关保持不变。
+
 - 维护: 将 T00–T11 验收追踪同步到 #642 合并后的 main SHA，并记录对应 Central CI Evidence 与 Main Write Guard 结果。
 
 - 修复: Tier 1 只有一个可用候选时跳过未参与选择的全池容量预测；256 节点本地合成选择基准的墙钟中位耗时降低约 91%，不代表 Cloudflare Worker CPU 收益。
