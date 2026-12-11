@@ -154,17 +154,20 @@ function installConfig(env) {
   configInstalled = true;
 }
 
-async function serializeRequest(request) {
+async function serializeRequest(request, modelOverride, bodyText) {
   const url = new URL(request.url);
   const headers = {};
   for (const [k, v] of request.headers.entries()) {
     headers[k] = v;
   }
   headers["x-gateway-request-id"] = requestIdFromHeaders(headers);
-  let body = null;
-  if (request.body !== null && request.method !== "GET" && request.method !== "HEAD") {
-    const text = await request.text();
-    if (text.length > 0) body = text;
+  let body = bodyText && bodyText.length > 0 ? bodyText : null;
+  if (modelOverride && body) {
+    const parsed = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      parsed.model = modelOverride;
+      body = JSON.stringify(parsed);
+    }
   }
   return JSON.stringify({
     method: request.method,
@@ -172,6 +175,85 @@ async function serializeRequest(request) {
     headers,
     body,
   });
+}
+
+async function buildRoutePlan(request, modelOverride, bodyText) {
+  let requestJson;
+  try {
+    requestJson = await serializeRequest(request, modelOverride, bodyText);
+  } catch (err) {
+    return null;
+  }
+  const { ptr, len } = writeString(requestJson);
+  const planLen = wasmExports.gateway_route_len(ptr, len);
+  if (!planLen) {
+    freeMemory(ptr, len);
+    return null;
+  }
+  const planPtr = wasmExports.gateway_route(ptr, len);
+  freeMemory(ptr, len);
+  if (!planPtr) return null;
+  const planJson = readString(planPtr, planLen);
+  freeMemory(planPtr, planLen);
+  try {
+    return JSON.parse(planJson);
+  } catch (err) {
+    return null;
+  }
+}
+
+function isRetryableUpstream(status) {
+  return status === 429 || (status >= 500 && status < 600);
+}
+
+async function dispatchWithFallback(request, initialPlan, bodyText) {
+  const fallbacks = (initialPlan.fallback_models || []).filter(
+    (model) => typeof model === "string" && model.length > 0 && model !== initialPlan.model,
+  );
+  const models = [initialPlan.model, ...fallbacks];
+  const maxAttempts = Math.max(1, Math.min(initialPlan.max_attempts || 1, models.length));
+  const deadlineMs = Date.now() + Math.max(0, initialPlan.failover_budget_ms || 0);
+  let plan = initialPlan;
+  let lastResponse = null;
+  let attempts = 0;
+  for (let i = 0; i < maxAttempts; i++) {
+    if (i > 0) {
+      if (Date.now() >= deadlineMs) break;
+      plan = await buildRoutePlan(request, models[i], bodyText);
+      if (!plan || plan.type !== "forward" || plan.conversion) break;
+    }
+    attempts++;
+    const upstreamRequest = new Request(plan.upstream_url, {
+      method: plan.method,
+      headers: plan.headers,
+      body: plan.body,
+      signal: request.signal,
+    });
+    try {
+      const response = await fetch(upstreamRequest);
+      if (!isRetryableUpstream(response.status) || i + 1 >= maxAttempts) {
+        return { response, plan, attempts };
+      }
+      lastResponse = response;
+    } catch (err) {
+      if (request.signal?.aborted) throw err;
+    }
+  }
+  if (lastResponse) {
+    return { response: lastResponse, plan, attempts, exhausted: true };
+  }
+  return {
+    response: new Response(
+      JSON.stringify({ error: "gateway_unavailable" }),
+      {
+        status: 503,
+        headers: { "content-type": "application/json", "x-gateway-attempts": String(attempts) },
+      },
+    ),
+    plan,
+    attempts,
+    exhausted: true,
+  };
 }
 
 // Pipe an upstream SSE stream to the client with proper headers and abort propagation.
@@ -221,44 +303,32 @@ export default {
       await initWasm(env);
       installConfig(env);
 
-      const requestJson = await serializeRequest(request);
-      const { ptr: reqPtr, len: reqLen } = writeString(requestJson);
-
-      const planLen = wasmExports.gateway_route_len(reqPtr, reqLen);
-      if (!planLen) {
-        freeMemory(reqPtr, reqLen);
+      const bodyText =
+        request.body !== null && request.method !== "GET" && request.method !== "HEAD"
+          ? await request.text()
+          : null;
+      const plan = await buildRoutePlan(request, null, bodyText);
+      if (!plan) {
         return new Response("Routing failed", { status: 500 });
-      }
-
-      const planPtr = wasmExports.gateway_route(reqPtr, reqLen);
-      freeMemory(reqPtr, reqLen);
-
-      if (!planPtr) {
-        return new Response("Routing failed", { status: 500 });
-      }
-
-      const planJson = readString(planPtr, planLen);
-      freeMemory(planPtr, planLen);
-
-      let plan;
-      try {
-        plan = JSON.parse(planJson);
-      } catch (e) {
-        console.error("Failed to parse route plan:", planJson);
-        return new Response("Internal Error: invalid plan", { status: 500 });
       }
 
       if (plan.type === "direct") {
         return new Response(plan.body, { status: plan.status, headers: plan.headers });
       }
       if (plan.type === "forward") {
-        const upstreamRequest = new Request(plan.upstream_url, {
-          method: plan.method,
-          headers: plan.headers,
-          body: plan.body,
-          signal: request.signal,
-        });
-        const upstreamResponse = await fetch(upstreamRequest);
+        let upstreamResponse;
+        if (plan.conversion) {
+          const upstreamRequest = new Request(plan.upstream_url, {
+            method: plan.method,
+            headers: plan.headers,
+            body: plan.body,
+            signal: request.signal,
+          });
+          upstreamResponse = await fetch(upstreamRequest);
+        } else {
+          const dispatched = await dispatchWithFallback(request, plan, bodyText);
+          upstreamResponse = dispatched.response;
+        }
 
         // Check if protocol conversion is needed (OpenAI Chat → Anthropic).
         if (plan.conversion === "openai_to_anthropic") {

@@ -628,6 +628,41 @@ mod tests {
             _ => panic!("expected forward plan"),
         }
     }
+
+    #[test]
+    fn test_fallback_models_are_exposed_for_bounded_failover() {
+        let mut models = HashMap::new();
+        models.insert(
+            "primary".to_string(),
+            ModelConfig {
+                policy: None,
+                fallback: Some(vec!["backup".to_string(), "last".to_string()]),
+                capabilities: None,
+                visibility: None,
+            },
+        );
+        install_full_config(
+            vec![make_node(
+                "n1",
+                NodeTier::Tier1,
+                "openai",
+                "https://api.openai.com/v1",
+                "primary",
+                "p",
+            )],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+            HashMap::new(),
+            models,
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"primary","messages":[]}"#)) {
+            RoutePlan::Forward { fallback_models, max_attempts, failover_budget_ms, .. } => {
+                assert_eq!(fallback_models, vec!["backup".to_string(), "last".to_string()]);
+                assert_eq!(max_attempts, 8);
+                assert_eq!(failover_budget_ms, 120_000);
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
 }
 
 use crate::conversion::AnthropicSseToOpenAiChat;
