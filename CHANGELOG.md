@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 维护: ai-gateway 中央测试包固定到包含 Rust 请求 ID 覆盖的 action-worker 提交，Rust 迁移基线的剩余项清零；生产 TypeScript 请求路径不变。
 - 维护: Rust 迁移基线移除已完成的统一网关核心条目，仅同步记录，不改动代码或验证结果。
 - 新增: Rust 候选网关从 `env.TOKEN_STATS_DB` 读取 D1 绑定，数据库 ID 由部署注入而非硬编码；可用性经 C-ABI 导出校验，生产路径不变。
 - 修复: Rust 候选网关按 Provider wire 契约过滤候选节点，未知 Provider 不再误入 Responses 与图片路由；预构建节点索引并支持配置覆盖；生产路径不变。

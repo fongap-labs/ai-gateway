@@ -377,10 +377,16 @@
         ],
         "verification": "cargo test 32 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 252.76 KiB / gzip 93.81 KiB; TOKEN_STATS_DB read from env binding with no hard-coded database id",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "481da930e2cfe37dc51cb0295d2b62e8959d0738",
+        "items": [
+          "central-test-pack-rust-request-id"
+        ],
+        "verification": "action-worker #2473 merged as 02cfd530; .github/test-pack.json pinned to it; focused pack suite rust-request-id 3 passed against the pinned checkout; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
-    "remaining": [
-      "central test pack coverage for web crypto request id"
-    ]
+    "remaining": []
   }
 }
