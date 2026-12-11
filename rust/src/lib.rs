@@ -36,7 +36,7 @@ pub mod reliability;
 pub mod routing;
 
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
-use crate::protocol::Route;
+use crate::protocol::{Protocol, Route, Surface};
 
 #[derive(Deserialize)]
 struct GatewayConfigInput {
@@ -214,10 +214,6 @@ fn upstream_suffix(route: Route) -> Option<&'static str> {
     }
 }
 
-fn is_anthropic_route(route: Route) -> bool {
-    matches!(route, Route::AnthropicMessages | Route::AnthropicCountTokens)
-}
-
 fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()> {
     let req_slice = unsafe {
         if req_ptr.is_null() || req_len == 0 {
@@ -240,8 +236,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     }
 
     let suffix = upstream_suffix(route).ok_or(())?;
-    let wants_anthropic = is_anthropic_route(route);
-    let is_openai_chat = route == Route::OpenAIChat;
+    let (protocol, surface) = route.protocol_surface().ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
@@ -263,15 +258,13 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             })
             .collect();
 
-        // - AnthropicMessages: only anthropic (native)
-        // - Other routes: only non-anthropic
         candidates.retain(|n| {
-            if wants_anthropic {
-                n.provider == "anthropic"
-            } else if is_openai_chat {
-                n.provider == "openai" || n.provider == "anthropic"
-            } else {
-                n.provider != "anthropic"
+            let is_anthropic_node = n.provider == "anthropic";
+            match (protocol, surface) {
+                (Protocol::Anthropic, Surface::Messages | Surface::CountTokens) => is_anthropic_node,
+                (Protocol::OpenAI, Surface::ChatCompletions) => true,
+                (Protocol::OpenAI, Surface::Responses | Surface::ImagesGenerations) => !is_anthropic_node,
+                _ => false,
             }
         });
         candidates.sort_by(|a, b| {
@@ -305,7 +298,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let mut suffix = suffix;
     let mut conversion: Option<String> = None;
 
-    if is_openai_chat && node.provider == "anthropic" {
+    if protocol == Protocol::OpenAI && surface == Surface::ChatCompletions && node.provider == "anthropic" {
         conversion = Some("openai_to_anthropic".to_string());
         suffix = "/messages";
         if let Err(msg) = conversion::openai_to_anthropic_request(&mut body_json) {
@@ -624,6 +617,31 @@ mod tests {
         match build_route_plan(json.as_ptr(), json.len()).unwrap() {
             RoutePlan::Forward { request_id, .. } => {
                 assert_eq!(request_id, "chatcmpl-client-1");
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_count_tokens_qualifies_only_anthropic_nodes() {
+        install_config(
+            vec![
+                make_node("a0", NodeTier::Tier1, "openai", "https://openai.example/v1", "m", "p"),
+                make_node("a1", NodeTier::Tier1, "anthropic", "https://anthropic.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("a0".to_string(), "k0".to_string()),
+                ("a1".to_string(), "k1".to_string()),
+            ]),
+        );
+        match route_for(
+            "POST",
+            "/v1/messages/count_tokens",
+            Some(r#"{"model":"m","messages":[]}"#),
+        ) {
+            RoutePlan::Forward { upstream_url, headers, .. } => {
+                assert_eq!(upstream_url, "https://anthropic.example/v1/messages/count_tokens");
+                assert!(headers.contains_key("x-api-key"));
             }
             _ => panic!("expected forward plan"),
         }

@@ -289,6 +289,14 @@
         ],
         "verification": "cargo test 19 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 238.40 KiB / gzip 89.92 KiB",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "f381d0e493f3c2dd347525337bd1b69583ce84fb",
+        "items": [
+          "unified-protocol-surface-qualification"
+        ],
+        "verification": "cargo test 22 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 238.29 KiB / gzip 89.73 KiB",
+        "production_path_unchanged": true
       }
     ],
     "remaining": [

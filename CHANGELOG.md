@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 新增: Rust 候选网关改用统一的 `Protocol`/`Surface` 模型判定节点资格，并补齐 Anthropic `count_tokens` 的协议映射；原生路由过滤行为保持不变，生产 TypeScript 请求路径不受影响。
 - 新增: Rust WASM 候选网关在原生非流式请求上按配置的回退模型执行有界故障转移，受请求级 `max_attempts` 与墙钟预算约束；请求体只读取一次，协议转换与已提交 SSE 路径保持不变，生产 TypeScript 请求路径不受影响。
 - 修复: Rust WASM 候选网关使用 Web Crypto 的 `crypto.randomUUID()` 生成跨 isolate 唯一的请求 ID，并保留客户端显式提供的有限长度请求 ID；Rust 侧新增头部透传测试，生产 TypeScript 请求路径保持不变。
 - 修复: Rust WASM 候选网关在无客户端时间戳时改用 Worker 当前时间生成 `created` 字段，并在客户端取消或流异常时释放转换流状态，避免 isolate 内流注册表无界增长；生产 TypeScript 请求路径保持不变。
