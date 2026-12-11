@@ -411,6 +411,14 @@
         ],
         "verification": "cargo test 44 passed after renaming boolean parameter to is_counted; serialized field counted unchanged; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "8345eeea10ae0ea8e0225f4363d54165ed0b8199",
+        "items": [
+          "rust-reliability-candidate-wiring"
+        ],
+        "verification": "npm run check:rust-wasm passed: cargo build --release --target wasm32-unknown-unknown, cargo test 44 passed, wrangler deploy --dry-run upload 256.30 KiB / gzip 95.24 KiB; gateway_classify used by candidate fallback path; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
