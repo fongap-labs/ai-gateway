@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 #[path = "reliability-retry-budget.rs"]
 pub mod retry;
+#[path = "reliability-node-state.rs"]
+pub mod node_state;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
