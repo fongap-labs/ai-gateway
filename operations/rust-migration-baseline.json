@@ -367,7 +367,7 @@
         "items": [
           "provider-wire-qualification"
         ],
-        "verification": "cargo test 31 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 251.74 KiB / gzip 93.51 KiB; unknown providers excluded from responses and images candidates; node index prebuilt at init; tier and priority ordering preserved",
+        "verification": "cargo test 31 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 252.02 KiB / gzip 93.55 KiB; unknown providers excluded from responses and images candidates; node index prebuilt at init; tier and priority ordering preserved",
         "production_path_unchanged": true
       }
     ],
