@@ -31,6 +31,7 @@ mod clock {
 pub mod config;
 pub mod conversion;
 pub mod protocol;
+pub mod reliability;
 
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
 use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
@@ -204,6 +205,14 @@ pub extern "C" fn gateway_max_body_bytes() -> usize {
 #[no_mangle]
 pub extern "C" fn gateway_d1_available() -> bool {
     CONFIG.with(|c| c.borrow().as_ref().map(|cfg| cfg.d1_available).unwrap_or(false))
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_classify(status: u16, retry_after_ms: u32) -> u64 {
+    match serde_json::to_vec(&reliability::classify(status, retry_after_ms)) {
+        Ok(bytes) => write_output(bytes),
+        Err(_) => 0,
+    }
 }
 
 #[no_mangle]
@@ -1183,6 +1192,16 @@ mod stream_tests {
         let ptr = gateway_stream_close(id);
         let out = String::from_utf8(read_output(ptr)).unwrap();
         assert!(out.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_gateway_classify_export() {
+        let ptr = gateway_classify(503, 0);
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(out.contains("\"kind\":\"server\""));
+        assert!(out.contains("\"action\":\"rotate\""));
+        assert!(out.contains("\"provider_wide\":true"));
+        assert!(out.contains("\"counted\":true"));
     }
 
     #[test]

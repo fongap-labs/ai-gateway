@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 新增: Rust 候选网关引入可靠性核心：状态驱动失败分类、动作与冷却口径、失败域标记及有界重试次数，并通过 C-ABI 导出供 Worker 侧调用；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关按字节而非字符执行请求体上限，规划缓存按完整请求内容校验，Provider 身份比较统一为大小写不敏感；生产 TypeScript 请求路径不变。
 - 维护: ai-gateway 中央测试包固定到包含 Rust 请求 ID 覆盖的 action-worker 提交，Rust 迁移基线的剩余项清零；生产 TypeScript 请求路径不变。
 - 维护: Rust 迁移基线移除已完成的统一网关核心条目，仅同步记录，不改动代码或验证结果。
