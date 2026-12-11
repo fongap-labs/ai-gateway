@@ -191,7 +191,7 @@
       "SSE streaming passthrough: DONE",
       "SSE protocol conversion: DONE (OpenAI Chat → Anthropic Messages SSE)",
       "Configuration completeness: DONE (policies/models/failover/limits via env shards)",
-      "D1 bindings: NOT DONE",
+      "D1 bindings: DONE (env.TOKEN_STATS_DB binding injected by controlled deploy; no hard-coded database id)",
       "Web Crypto: DONE (crypto.randomUUID for cross-isolate request ids)",
       "Request cancellation: DONE (abort propagated to upstream; conversion stream released exactly once on abort or error)",
       "current_time_ms: DONE (Worker Date.now imported into WASM for created fallback)",
@@ -369,10 +369,17 @@
         ],
         "verification": "cargo test 31 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 252.02 KiB / gzip 93.55 KiB; unknown providers excluded from responses and images candidates; node index prebuilt at init; tier and priority ordering preserved",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "e1cf2233aab09a9d66209bcd797351ea40c918ea",
+        "items": [
+          "d1-binding-from-env"
+        ],
+        "verification": "cargo test 32 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 252.76 KiB / gzip 93.81 KiB; TOKEN_STATS_DB read from env binding with no hard-coded database id",
+        "production_path_unchanged": true
       }
     ],
     "remaining": [
-      "D1 bindings",
       "central test pack coverage for web crypto request id",
       "unified gateway core"
     ]

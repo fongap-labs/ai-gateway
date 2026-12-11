@@ -47,6 +47,8 @@ struct GatewayConfigInput {
     models: HashMap<String, ModelConfig>,
     #[serde(default)]
     provider_profiles: HashMap<String, ProviderWire>,
+    #[serde(default)]
+    d1_available: bool,
 }
 
 #[derive(Default, Clone)]
@@ -197,6 +199,11 @@ static ROUTE_PLAN_BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 #[no_mangle]
 pub extern "C" fn gateway_max_body_bytes() -> usize {
     crate::config::Limits::default().max_body_bytes
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_d1_available() -> bool {
+    CONFIG.with(|c| c.borrow().as_ref().map(|cfg| cfg.d1_available).unwrap_or(false))
 }
 
 #[no_mangle]
@@ -574,6 +581,17 @@ mod tests {
             gateway_max_body_bytes(),
             crate::config::Limits::default().max_body_bytes
         );
+    }
+
+    #[test]
+    fn test_d1_binding_availability_from_config() {
+        let json = serde_json::to_vec(&serde_json::json!({ "d1_available": true })).unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+        assert!(gateway_d1_available());
+
+        let json = serde_json::to_vec(&serde_json::json!({ "d1_available": false })).unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+        assert!(!gateway_d1_available());
     }
 
     #[test]
