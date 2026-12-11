@@ -202,6 +202,17 @@ fn direct_json(status: u16, body: Value) -> RoutePlan {
     }
 }
 
+fn direct_error(status: u16, code: &'static str) -> RoutePlan {
+    let mut headers = HashMap::new();
+    headers.insert("content-type".to_string(), "application/json".to_string());
+    headers.insert("x-gateway-error-code".to_string(), code.to_string());
+    RoutePlan::Direct {
+        status,
+        headers,
+        body: serde_json::json!({ "error": code }).to_string(),
+    }
+}
+
 fn upstream_suffix(route: Route) -> Option<&'static str> {
     match route {
         Route::OpenAIChat => Some("/chat/completions"),
@@ -229,7 +240,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             return Ok(direct_json(200, serde_json::to_value(&health).map_err(|_| ())?));
         }
         Route::Other | Route::Metrics | Route::Models => {
-            return Ok(direct_json(404, serde_json::json!({ "error": "not_found" })));
+            return Ok(direct_error(404, "not_found"));
         }
         _ => {}
     }
@@ -238,10 +249,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
     if body_text.chars().count() > MAX_REQUEST_BODY_CHARS {
-        return Ok(direct_json(
-            413,
-            serde_json::json!({ "error": "request_too_large" }),
-        ));
+        return Ok(direct_error(413, "request_too_large"));
     }
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
     let logical_model = body_json
@@ -287,13 +295,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     });
 
     let Some((node, credential)) = selected else {
-        return Ok(direct_json(
-            503,
-            serde_json::json!({
-                "error": "gateway_unavailable",
-                "message": "No configured upstream node serves the requested model.",
-            }),
-        ));
+        return Ok(direct_error(503, "gateway_unavailable"));
     };
 
     if let Some(physical) = node.models.get(&desc.model) {
@@ -307,14 +309,8 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     if desc.protocol == Protocol::OpenAI && desc.surface == Surface::ChatCompletions && node.provider == "anthropic" {
         conversion = Some("openai_to_anthropic".to_string());
         suffix = "/messages";
-        if let Err(msg) = conversion::openai_to_anthropic_request(&mut body_json) {
-            return Ok(direct_json(
-                503,
-                serde_json::json!({
-                    "error": "conversion_failed",
-                    "message": msg,
-                }),
-            ));
+        if conversion::openai_to_anthropic_request(&mut body_json).is_err() {
+            return Ok(direct_error(503, "conversion_failed"));
         }
     }
 
@@ -650,6 +646,28 @@ mod tests {
                 assert!(headers.contains_key("x-api-key"));
             }
             _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_error_envelope_uses_stable_code_header() {
+        install_config(vec![], HashMap::new());
+        match route_for(
+            "POST",
+            "/v1/chat/completions",
+            Some(r#"{"model":"missing","messages":[]}"#),
+        ) {
+            RoutePlan::Direct { status, headers, body } => {
+                assert_eq!(status, 503);
+                assert_eq!(
+                    headers.get("x-gateway-error-code").map(String::as_str),
+                    Some("gateway_unavailable")
+                );
+                let parsed: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(parsed["error"], "gateway_unavailable");
+                assert!(parsed.get("message").is_none());
+            }
+            _ => panic!("expected direct response"),
         }
     }
 
