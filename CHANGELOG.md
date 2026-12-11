@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 修复: Rust 候选网关从 `env.TOKEN_STATS_DB` 读取 D1 绑定，数据库 ID 由部署注入而非硬编码；可用性经 C-ABI 导出校验，生产路径不变。
 - 修复: Rust 候选网关按 Provider wire 契约过滤候选节点，未知 Provider 不再误入 Responses 与图片路由；预构建节点索引并支持配置覆盖；生产路径不变。
 - 维护: Rust 候选网关取消硬编码的请求体字符上限，改为复用集中配置 `Limits.max_body_bytes`，与 Worker 侧导出的上限保持单一来源；测试改为串行执行以稳定全局计数器断言；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关在读取请求体时按集中配置的字节上限边读边限量，超限立即取消上游读取并返回 413，避免先完整读入超大请求体；生产 TypeScript 请求路径不变。

@@ -9,6 +9,7 @@ let wasmInstance = null;
 let wasmMemory = null;
 let wasmExports = null;
 let configInstalled = false;
+let d1Binding = null;
 
 const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
 const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
@@ -47,6 +48,14 @@ function discardWasmOutput(packed) {
   const ptr = Number(packed);
   if (ptr === 0) return;
   wasmExports.deallocate(ptr, wasmExports.gateway_output_len());
+}
+
+// Mirrors packages/usage-store/keys.ts: the D1 identity comes from the Worker binding,
+// never from a hard-coded database id in source or configuration.
+function tokenStatsD1(env) {
+  const d1 = env?.TOKEN_STATS_DB;
+  if (!d1 || typeof d1.prepare !== 'function') return null;
+  return d1;
 }
 
 function jsonError(status, code) {
@@ -152,11 +161,19 @@ function collectGatewayConfig(env) {
       continue;
     }
   }
-  return { nodes, credentials, policies: policies ?? {}, models: models ?? {}, provider_profiles: profiles ?? {} };
+  return {
+    nodes,
+    credentials,
+    policies: policies ?? {},
+    models: models ?? {},
+    provider_profiles: profiles ?? {},
+    d1_available: Boolean(tokenStatsD1(env)),
+  };
 }
 
 async function initWasm(env) {
   if (wasmInstance) return;
+  d1Binding = tokenStatsD1(env);
 
   // wasmModule is linked at deploy time as a CompiledWasm module binding.
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 512 });
@@ -178,6 +195,7 @@ async function initWasm(env) {
     "gateway_route_len",
     "gateway_init",
     "gateway_max_body_bytes",
+    "gateway_d1_available",
     "gateway_stream_new",
     "gateway_stream_feed",
     "gateway_stream_close",

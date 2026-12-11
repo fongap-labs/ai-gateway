@@ -20,6 +20,9 @@ mode = "smart"
 # Do not inherit user config, keep independent
 keep_vars = false
 
+# TOKEN_STATS_DB is injected by the controlled deployment flow (AIG_USAGE_D1_ID).
+# Never hard-code a database id here; the Worker reads env.TOKEN_STATS_DB at runtime.
+
 # Development mode
 [dev]
 port = 8787
