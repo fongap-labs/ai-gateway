@@ -17,6 +17,8 @@ pub enum Surface {
     Responses,
     #[serde(rename = "messages")]
     Messages,
+    #[serde(rename = "count_tokens")]
+    CountTokens,
     #[serde(rename = "images_generations")]
     ImagesGenerations,
 }
@@ -70,6 +72,7 @@ impl Route {
             Self::OpenAIResponses => Some((Protocol::OpenAI, Surface::Responses)),
             Self::OpenAIImages => Some((Protocol::OpenAI, Surface::ImagesGenerations)),
             Self::AnthropicMessages => Some((Protocol::Anthropic, Surface::Messages)),
+            Self::AnthropicCountTokens => Some((Protocol::Anthropic, Surface::CountTokens)),
             _ => None,
         }
     }
@@ -111,5 +114,39 @@ impl RequestDescriptor {
             body_chars,
             max_output_tokens: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_protocol_surface_maps_anthropic_count_tokens() {
+        assert_eq!(
+            Route::AnthropicCountTokens.protocol_surface(),
+            Some((Protocol::Anthropic, Surface::CountTokens))
+        );
+    }
+
+    #[test]
+    fn test_protocol_surface_maps_supported_routes() {
+        assert_eq!(
+            Route::OpenAIChat.protocol_surface(),
+            Some((Protocol::OpenAI, Surface::ChatCompletions))
+        );
+        assert_eq!(
+            Route::OpenAIResponses.protocol_surface(),
+            Some((Protocol::OpenAI, Surface::Responses))
+        );
+        assert_eq!(
+            Route::OpenAIImages.protocol_surface(),
+            Some((Protocol::OpenAI, Surface::ImagesGenerations))
+        );
+        assert_eq!(
+            Route::AnthropicMessages.protocol_surface(),
+            Some((Protocol::Anthropic, Surface::Messages))
+        );
+        assert_eq!(Route::Health.protocol_surface(), None);
     }
 }
