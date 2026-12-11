@@ -56,6 +56,41 @@ function jsonError(status, code) {
   });
 }
 
+async function readBoundedBody(request, limitBytes) {
+  if (request.body === null || request.method === "GET" || request.method === "HEAD") {
+    return { body: null };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limitBytes) {
+        await reader.cancel(new DOMException("Request body exceeds configured limit", "PayloadTooLargeError"));
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock?.();
+    } catch (err) {
+      // Reader may already be released after cancellation.
+    }
+  }
+  if (total === 0) return { body: null };
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { body: new TextDecoder().decode(bytes) };
+}
+
 // Read node, credential, policies, and models shards from the Workers environment.
 function collectGatewayConfig(env) {
   const nodes = [];
@@ -133,6 +168,7 @@ async function initWasm(env) {
     "gateway_route",
     "gateway_route_len",
     "gateway_init",
+    "gateway_max_body_bytes",
     "gateway_stream_new",
     "gateway_stream_feed",
     "gateway_stream_close",
@@ -310,10 +346,11 @@ export default {
       await initWasm(env);
       installConfig(env);
 
-      const bodyText =
-        request.body !== null && request.method !== "GET" && request.method !== "HEAD"
-          ? await request.text()
-          : null;
+      const bodyResult = await readBoundedBody(request, wasmExports.gateway_max_body_bytes());
+      if (bodyResult.tooLarge) {
+        return jsonError(413, "request_too_large");
+      }
+      const bodyText = bodyResult.body;
       const plan = await buildRoutePlan(request, null, bodyText);
       if (!plan) {
         return jsonError(500, "routing_failed");

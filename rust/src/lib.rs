@@ -165,6 +165,11 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
 }
 
 #[no_mangle]
+pub extern "C" fn gateway_max_body_bytes() -> usize {
+    crate::config::Limits::default().max_body_bytes
+}
+
+#[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
     match build_route_plan(req_ptr, req_len) {
         Ok(plan) => serde_json::to_vec(&plan).map(|j| j.len()).unwrap_or(0),
@@ -426,6 +431,14 @@ mod tests {
         };
         let json = serde_json::to_vec(&input).unwrap();
         build_route_plan(json.as_ptr(), json.len()).unwrap()
+    }
+
+    #[test]
+    fn test_max_body_bytes_export_uses_central_config() {
+        assert_eq!(
+            gateway_max_body_bytes(),
+            crate::config::Limits::default().max_body_bytes
+        );
     }
 
     #[test]
