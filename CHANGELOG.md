@@ -5,6 +5,7 @@
 - 维护: Rust 候选网关取消硬编码的请求体字符上限，改为复用集中配置 `Limits.max_body_bytes`，与 Worker 侧导出的上限保持单一来源；测试改为串行执行以稳定全局计数器断言；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关在读取请求体时按集中配置的字节上限边读边限量，超限立即取消上游读取并返回 413，避免先完整读入超大请求体；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关统一错误信封，所有错误响应只返回稳定错误码并通过 `x-gateway-error-code` 暴露，不再在响应体中返回英文说明；生产 TypeScript 请求路径不变。
+- 维护: Rust 候选网关在物理模型与逻辑模型相同且无需协议转换时直接透传原始请求体，避免大请求体的重复 JSON 序列化；需要改写模型或转换时仍走原序列化路径，生产 TypeScript 请求路径不变。
 - 维护: Rust 候选网关复用 `gateway_route_len` 与 `gateway_route` 之间的路由规划结果，单请求只做一次规划与 JSON 序列化；新增计数测试验证，生产 TypeScript 请求路径不变。
 - 维护: Rust 候选网关的真实 C-ABI 路径统一使用 `RequestDescriptor` 承载模型、协议、表面与请求体字符数，消除重复字段传递；行为不变，生产 TypeScript 请求路径不受影响。
 - 维护: 删除 Rust 候选实现中未被使用且会伪造成功响应的 `GatewayCore` 原型及其 `routing`/`reliability` 支撑模块，统一网关核心只保留真实 C-ABI 路由路径；生产 TypeScript 请求路径不变。
