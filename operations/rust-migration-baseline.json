@@ -436,6 +436,14 @@
         ],
         "verification": "cargo test 59 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 247747 bytes; gateway_node_availability C-ABI export covered; central naming rules pass; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "bfbd840",
+        "items": [
+          "rust-node-aware-routing"
+        ],
+        "verification": "cargo test 60 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 247891 bytes; cooling nodes skipped while probe nodes remain eligible; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
