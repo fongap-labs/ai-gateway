@@ -395,6 +395,14 @@
         ],
         "verification": "cargo test 35 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 242048 bytes; multibyte body rejection, same-length cache mismatch and Anthropic provider casing covered; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "4beef784ee781d3ebcc970ccc2aa825f0632acc1",
+        "items": [
+          "rust-reliability-classification-core"
+        ],
+        "verification": "cargo test 44 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 244241 bytes; gateway_classify C-ABI export covered; cooldowns sourced from central Limits; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
