@@ -63,6 +63,52 @@ pub struct Modalities {
     pub output: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderWire {
+    pub protocol: String,
+    pub surfaces: Vec<String>,
+}
+
+impl ProviderWire {
+    /// Conservative wire profile for providers without an explicit configuration.
+    /// Mirrors the generic fallback in packages/contracts/provider-profiles.ts.
+    pub fn generic() -> Self {
+        Self {
+            protocol: "openai".to_string(),
+            surfaces: vec!["chat_completions".to_string()],
+        }
+    }
+
+    /// Built-in wire profiles mirroring packages/contracts/provider-profiles.ts.
+    /// Explicit provider_profiles from configuration take precedence over these defaults.
+    pub fn builtin(provider: &str) -> Self {
+        match provider.trim().to_ascii_lowercase().as_str() {
+            "openai" => Self {
+                protocol: "openai".to_string(),
+                surfaces: vec!["chat_completions".to_string(), "responses".to_string()],
+            },
+            "anthropic" => Self {
+                protocol: "anthropic".to_string(),
+                surfaces: vec!["messages".to_string()],
+            },
+            "google" => Self {
+                protocol: "openai".to_string(),
+                surfaces: vec!["chat_completions".to_string()],
+            },
+            "openai-image" | "google-image" | "cloudflare-image" => Self {
+                protocol: "openai".to_string(),
+                surfaces: vec!["images_generations".to_string()],
+            },
+            _ => Self::generic(),
+        }
+    }
+
+    pub fn supports(&self, protocol: &str, surface: &str) -> bool {
+        self.protocol.eq_ignore_ascii_case(protocol)
+            && self.surfaces.iter().any(|s| s.eq_ignore_ascii_case(surface))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeNode {
     pub id: String,
