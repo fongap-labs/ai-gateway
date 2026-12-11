@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 维护: 删除 Rust 候选实现中未被使用且会伪造成功响应的 `GatewayCore` 原型及其 `routing`/`reliability` 支撑模块，统一网关核心只保留真实 C-ABI 路由路径；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关在解析请求体前拒绝超过 200 万字符的请求，返回 413 稳定错误码，避免超大请求体占用 Worker 内存；生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关改用统一的 `Protocol`/`Surface` 模型判定节点资格，并补齐 Anthropic `count_tokens` 的协议映射；原生路由过滤行为保持不变，生产 TypeScript 请求路径不受影响。
 - 新增: Rust WASM 候选网关在原生非流式请求上按配置的回退模型执行有界故障转移，受请求级 `max_attempts` 与墙钟预算约束；请求体只读取一次，协议转换与已提交 SSE 路径保持不变，生产 TypeScript 请求路径不受影响。
