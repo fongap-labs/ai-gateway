@@ -411,6 +411,15 @@
         ],
         "verification": "cargo test 44 passed after renaming boolean parameter to is_counted; serialized field counted unchanged; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "5cc57231f959049bf8035e510178b7d9326a68e8",
+        "items": [
+          "rust-dynamic-retry-budget",
+          "rust-retry-budget-naming-conformance"
+        ],
+        "verification": "cargo test 53 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 246459 bytes; gateway_retry_limit C-ABI export covered; central naming rules pass for renamed module file; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
