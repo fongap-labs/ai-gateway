@@ -244,7 +244,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
   }
   return {
     response: new Response(
-      JSON.stringify({ error: "gateway_unavailable", message: "Upstream attempts exhausted." }),
+      JSON.stringify({ error: "gateway_unavailable" }),
       {
         status: 503,
         headers: { "content-type": "application/json", "x-gateway-attempts": String(attempts) },
