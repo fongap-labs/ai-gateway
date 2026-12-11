@@ -278,6 +278,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .ok_or(())?;
     let desc = RequestDescriptor::new(route, logical_model.clone(), Some(body_text.chars().count()))
         .ok_or(())?;
+    let mut body_out = body_text;
 
     let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
         let borrowed = c.borrow();
@@ -318,7 +319,10 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     };
 
     if let Some(physical) = node.models.get(&desc.model) {
-        body_json["model"] = Value::String(physical.clone());
+        if physical != &desc.model {
+            body_json["model"] = Value::String(physical.clone());
+            body_out = body_json.to_string();
+        }
     }
 
     let base = node.base_url.trim_end_matches('/');
@@ -331,6 +335,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         if conversion::openai_to_anthropic_request(&mut body_json).is_err() {
             return Ok(direct_error(503, "conversion_failed"));
         }
+        body_out = body_json.to_string();
     }
 
     let upstream_url = format!("{}{}", base, suffix);
@@ -381,7 +386,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         upstream_url,
         method: "POST".to_string(),
         headers,
-        body: Some(body_json.to_string()),
+        body: Some(body_out),
         conversion,
         model: desc.model.clone(),
         request_id,
@@ -478,6 +483,21 @@ mod tests {
                 assert_eq!(headers.get("authorization").unwrap(), "Bearer sk-test");
                 let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
                 assert_eq!(parsed["model"], "physical-x");
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_identity_model_preserves_original_request_body() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "m")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let body = r#"{"pad":"keep-order","model":"m","messages":[]}"#;
+        match route_for("POST", "/v1/chat/completions", Some(body)) {
+            RoutePlan::Forward { body: forwarded, .. } => {
+                assert_eq!(forwarded.unwrap(), body);
             }
             _ => panic!("expected forward plan"),
         }
