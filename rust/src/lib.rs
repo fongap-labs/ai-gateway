@@ -4,8 +4,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const MAX_REQUEST_BODY_CHARS: usize = 2_000_000;
-
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(target_arch = "wasm32")]
@@ -267,7 +265,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let suffix = upstream_suffix(route).ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
-    if body_text.chars().count() > MAX_REQUEST_BODY_CHARS {
+    if body_text.chars().count() > crate::config::Limits::default().max_body_bytes {
         return Ok(direct_error(413, "request_too_large"));
     }
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
@@ -773,7 +771,7 @@ mod tests {
         );
         let body = format!(
             r#"{{"model":"m","messages":[],"pad":"{}"}}"#,
-            "x".repeat(MAX_REQUEST_BODY_CHARS)
+            "x".repeat(crate::config::Limits::default().max_body_bytes)
         );
         match route_for("POST", "/v1/chat/completions", Some(&body)) {
             RoutePlan::Direct { status, body, .. } => {
