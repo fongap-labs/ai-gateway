@@ -337,6 +337,14 @@
         ],
         "verification": "cargo test 25 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 239.03 KiB / gzip 90.00 KiB; route plan built once per request (counted by regression tests)",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "19d98d57e5520d8b57e94b6b61ec4da3cc37214f",
+        "items": [
+          "bounded-body-read"
+        ],
+        "verification": "cargo test 27 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 239.71 KiB / gzip 90.35 KiB; request body read in bounded chunks with immediate 413 on overflow; tests serialized via .cargo/config.toml",
+        "production_path_unchanged": true
       }
     ],
     "remaining": [
