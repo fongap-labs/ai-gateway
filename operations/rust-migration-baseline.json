@@ -331,6 +331,14 @@
         "production_path_unchanged": true
       },
       {
+        "sha": "c02838eb6b158478190b982de82080555fb0a8ad",
+        "items": [
+          "route-plan-reuse-across-exports"
+        ],
+        "verification": "cargo test 25 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 239.03 KiB / gzip 90.00 KiB; route plan built once per request (counted by regression tests)",
+        "production_path_unchanged": true
+      },
+      {
         "sha": "0a9f7134d6990be65f37cb168d2d87527a26c9c7",
         "items": [
           "unchanged-request-body-passthrough"

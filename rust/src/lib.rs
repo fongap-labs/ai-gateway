@@ -164,23 +164,35 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
     }
 }
 
+thread_local! {
+    static LAST_ROUTE_JSON: RefCell<Option<(usize, Vec<u8>)>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+static ROUTE_PLAN_BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 #[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
-    match build_route_plan(req_ptr, req_len) {
-        Ok(plan) => serde_json::to_vec(&plan).map(|j| j.len()).unwrap_or(0),
-        Err(_) => 0,
+    LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
+    match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
+        Some(json) => {
+            let len = json.len();
+            LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = Some((req_len, json)));
+            len
+        }
+        None => 0,
     }
 }
 
 #[no_mangle]
 pub extern "C" fn gateway_route(req_ptr: *const u8, req_len: usize) -> *mut u8 {
-    let plan = match build_route_plan(req_ptr, req_len) {
-        Ok(p) => p,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let json = match serde_json::to_vec(&plan) {
-        Ok(j) => j,
-        Err(_) => return std::ptr::null_mut(),
+    let cached = LAST_ROUTE_JSON.with(|cache| cache.borrow_mut().take());
+    let json = match cached {
+        Some((key, bytes)) if key == req_len => bytes,
+        _ => match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
+            Some(bytes) => bytes,
+            None => return std::ptr::null_mut(),
+        },
     };
     let ptr = allocate(json.len());
     if ptr.is_null() {
@@ -225,6 +237,8 @@ fn upstream_suffix(route: Route) -> Option<&'static str> {
 }
 
 fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()> {
+    #[cfg(test)]
+    ROUTE_PLAN_BUILDS.fetch_add(1, Ordering::Relaxed);
     let req_slice = unsafe {
         if req_ptr.is_null() || req_len == 0 {
             return Err(());
@@ -689,6 +703,53 @@ mod tests {
             }
             _ => panic!("expected direct response"),
         }
+    }
+
+    #[test]
+    fn test_route_exports_reuse_one_plan_build() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let input = RequestInput {
+            method: "POST".to_string(),
+            pathname: "/v1/chat/completions".to_string(),
+            headers: HashMap::new(),
+            body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
+        };
+        let json = serde_json::to_vec(&input).unwrap();
+        ROUTE_PLAN_BUILDS.store(0, Ordering::Relaxed);
+        let len = gateway_route_len(json.as_ptr(), json.len());
+        assert!(len > 0);
+        let ptr = gateway_route(json.as_ptr(), json.len());
+        assert!(!ptr.is_null());
+        assert_eq!(ROUTE_PLAN_BUILDS.load(Ordering::Relaxed), 1);
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        assert!(std::str::from_utf8(bytes).unwrap().contains("\"type\":\"forward\""));
+        deallocate(ptr, len);
+    }
+
+    #[test]
+    fn test_gateway_route_without_len_still_builds_once() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let input = RequestInput {
+            method: "POST".to_string(),
+            pathname: "/v1/chat/completions".to_string(),
+            headers: HashMap::new(),
+            body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
+        };
+        let json = serde_json::to_vec(&input).unwrap();
+        ROUTE_PLAN_BUILDS.store(0, Ordering::Relaxed);
+        let ptr = gateway_route(json.as_ptr(), json.len());
+        assert!(!ptr.is_null());
+        assert_eq!(ROUTE_PLAN_BUILDS.load(Ordering::Relaxed), 1);
+        let expected_len = serde_json::to_vec(&build_route_plan(json.as_ptr(), json.len()).unwrap())
+            .unwrap()
+            .len();
+        deallocate(ptr, expected_len);
     }
 
     #[test]
