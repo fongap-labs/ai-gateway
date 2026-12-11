@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - 修复: Rust 候选网关统一错误信封，所有错误响应只返回稳定错误码并通过 `x-gateway-error-code` 暴露，不再在响应体中返回英文说明；生产 TypeScript 请求路径不变。
+- 维护: Rust 候选网关在物理模型与逻辑模型相同且无需协议转换时直接透传原始请求体，避免大请求体的重复 JSON 序列化；需要改写模型或转换时仍走原序列化路径，生产 TypeScript 请求路径不变。
 - 维护: Rust 候选网关的真实 C-ABI 路径统一使用 `RequestDescriptor` 承载模型、协议、表面与请求体字符数，消除重复字段传递；行为不变，生产 TypeScript 请求路径不受影响。
 - 维护: 删除 Rust 候选实现中未被使用且会伪造成功响应的 `GatewayCore` 原型及其 `routing`/`reliability` 支撑模块，统一网关核心只保留真实 C-ABI 路由路径；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关在解析请求体前拒绝超过 200 万字符的请求，返回 413 稳定错误码，避免超大请求体占用 Worker 内存；生产 TypeScript 请求路径不变。
