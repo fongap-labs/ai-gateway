@@ -385,6 +385,16 @@
         ],
         "verification": "action-worker #2473 merged as 02cfd530; .github/test-pack.json pinned to it; focused pack suite rust-request-id 3 passed against the pinned checkout; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "8a979d31b57f257e6db97c05d258a4f0c15d4949",
+        "items": [
+          "rust-body-byte-budget",
+          "rust-route-cache-request-identity",
+          "rust-provider-case-insensitive"
+        ],
+        "verification": "cargo test 35 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 242048 bytes; multibyte body rejection, same-length cache mismatch and Anthropic provider casing covered; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
