@@ -33,6 +33,21 @@ function freeMemory(ptr, len) {
   }
 }
 
+async function flushWasmOutput(writer, packed) {
+  const ptr = Number(packed);
+  if (ptr === 0) return;
+  const len = wasmExports.gateway_output_len();
+  const bytes = new Uint8Array(wasmMemory.buffer, ptr, len);
+  await writer.write(bytes.slice());
+  wasmExports.deallocate(ptr, len);
+}
+
+function discardWasmOutput(packed) {
+  const ptr = Number(packed);
+  if (ptr === 0) return;
+  wasmExports.deallocate(ptr, wasmExports.gateway_output_len());
+}
+
 // Read node, credential, policies, and models shards from the Workers environment.
 function collectGatewayConfig(env) {
   const nodes = [];
@@ -96,6 +111,7 @@ async function initWasm(env) {
   const imports = {
     env: {
       memory,
+      gateway_now_ms: () => Date.now(),
       __wbindgen_exn_store: () => {},
       _abort: () => {},
     },
@@ -267,6 +283,17 @@ export default {
             const encoder = new TextEncoder();
 
             const pump = async () => {
+              let closed = false;
+              const closeStream = async (flush) => {
+                if (closed) return;
+                closed = true;
+                const packed = wasmExports.gateway_stream_close(streamId);
+                if (flush) {
+                  await flushWasmOutput(writer, packed);
+                } else {
+                  discardWasmOutput(packed);
+                }
+              };
               try {
                 while (true) {
                   const { done, value } = await reader.read();
@@ -274,28 +301,21 @@ export default {
                   const { ptr: chunkPtr, len: chunkLen } = writeString(new TextDecoder().decode(value));
                   const packed = wasmExports.gateway_stream_feed(streamId, chunkPtr, chunkLen);
                   freeMemory(chunkPtr, chunkLen);
-                  const ptr = Number(packed);
-                  if (ptr !== 0) {
-                    const outLen = wasmExports.gateway_output_len();
-                    const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
-                    await writer.write(outBytes.slice());
-                    wasmExports.deallocate(ptr, outLen);
-                  }
+                  await flushWasmOutput(writer, packed);
                   if (request.signal?.aborted) {
+                    await closeStream(false);
                     await writer.abort(new DOMException("Client aborted", "AbortError"));
                     break;
                   }
                 }
-                const packed = wasmExports.gateway_stream_close(streamId);
-                const ptr = Number(packed);
-                  if (ptr !== 0) {
-                  const outLen = wasmExports.gateway_output_len();
-                  const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
-                  await writer.write(outBytes.slice());
-                  wasmExports.deallocate(ptr, outLen);
-                }
+                await closeStream(true);
                 await writer.close();
               } catch (err) {
+                try {
+                  await closeStream(false);
+                } catch (cleanupErr) {
+                  console.error("Stream cleanup failed:", cleanupErr.message);
+                }
                 await writer.abort(err);
               }
             };
