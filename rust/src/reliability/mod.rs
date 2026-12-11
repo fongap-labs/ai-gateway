@@ -1,6 +1,9 @@
 use crate::config::Limits;
 use serde::{Deserialize, Serialize};
 
+#[path = "reliability-retry-budget.rs"]
+pub mod retry;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FailureKind {

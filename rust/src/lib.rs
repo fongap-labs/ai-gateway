@@ -216,6 +216,19 @@ pub extern "C" fn gateway_classify(status: u16, retry_after_ms: u32) -> u64 {
 }
 
 #[no_mangle]
+pub extern "C" fn gateway_retry_limit(
+    active: u32,
+    retrying: u32,
+    independent_key_flag: u32,
+    independent_domain_count: u32,
+) -> u32 {
+    let signals = reliability::retry::RetryBudgetSignals::default();
+    let is_independent_key = independent_key_flag != 0;
+    let limit = reliability::retry::max_retrying(active, retrying, &signals, is_independent_key);
+    limit + reliability::retry::domain_expansion(active, is_independent_key, independent_domain_count)
+}
+
+#[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
     LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
     let req = unsafe {
@@ -623,6 +636,12 @@ mod tests {
         let json = serde_json::to_vec(&serde_json::json!({ "d1_available": false })).unwrap();
         assert!(gateway_init(json.as_ptr(), json.len()));
         assert!(!gateway_d1_available());
+    }
+
+    #[test]
+    fn test_gateway_retry_limit_export() {
+        assert_eq!(gateway_retry_limit(100, 0, 0, 0), 20);
+        assert!(gateway_retry_limit(100, 20, 1, 8) > 20);
     }
 
     #[test]
