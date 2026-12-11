@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const MAX_REQUEST_BODY_CHARS: usize = 2_000_000;
+
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(target_arch = "wasm32")]
@@ -239,6 +241,12 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let (protocol, surface) = route.protocol_surface().ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
+    if body_text.chars().count() > MAX_REQUEST_BODY_CHARS {
+        return Ok(direct_json(
+            413,
+            serde_json::json!({ "error": "request_too_large" }),
+        ));
+    }
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
     let logical_model = body_json
         .get("model")
@@ -644,6 +652,25 @@ mod tests {
                 assert!(headers.contains_key("x-api-key"));
             }
             _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_oversized_request_body_is_rejected_before_dispatch() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let body = format!(
+            r#"{{"model":"m","messages":[],"pad":"{}"}}"#,
+            "x".repeat(MAX_REQUEST_BODY_CHARS)
+        );
+        match route_for("POST", "/v1/chat/completions", Some(&body)) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 413);
+                assert!(body.contains("request_too_large"));
+            }
+            _ => panic!("expected direct rejection"),
         }
     }
 
