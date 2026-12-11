@@ -1,2 +1,6 @@
 [target.wasm32-unknown-unknown]
 linker = "rust-lld"
+
+# Tests share global config and route-plan counters; run them serially.
+[env]
+RUST_TEST_THREADS = "1"
