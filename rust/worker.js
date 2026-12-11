@@ -50,6 +50,20 @@ function discardWasmOutput(packed) {
   wasmExports.deallocate(ptr, wasmExports.gateway_output_len());
 }
 
+function readWasmJson(packed) {
+  const ptr = Number(packed);
+  if (ptr === 0) return null;
+  const len = wasmExports.gateway_output_len();
+  const bytes = new Uint8Array(wasmMemory.buffer, ptr, len);
+  const text = new TextDecoder().decode(bytes.slice());
+  wasmExports.deallocate(ptr, len);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return null;
+  }
+}
+
 // Mirrors packages/usage-store/keys.ts: the D1 identity comes from the Worker binding,
 // never from a hard-coded database id in source or configuration.
 // D1 queries stay on the JS side because the WASM C-ABI is synchronous and cannot await.
@@ -197,6 +211,7 @@ async function initWasm(env) {
     "gateway_init",
     "gateway_max_body_bytes",
     "gateway_d1_available",
+    "gateway_classify",
     "gateway_stream_new",
     "gateway_stream_feed",
     "gateway_stream_close",
@@ -273,8 +288,21 @@ async function buildRoutePlan(request, modelOverride, bodyText) {
   }
 }
 
-function isRetryableUpstream(status) {
-  return status === 429 || (status >= 500 && status < 600);
+function retryAfterMs(headers) {
+  const raw = headers.get("retry-after");
+  if (!raw) return 0;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.min(Math.round(seconds * 1000), 3_600_000);
+}
+
+function classifyUpstream(response) {
+  return readWasmJson(wasmExports.gateway_classify(response.status, retryAfterMs(response.headers)));
+}
+
+function isRetryableUpstream(response) {
+  const classification = classifyUpstream(response);
+  return classification ? classification.action === "rotate" : false;
 }
 
 async function dispatchWithFallback(request, initialPlan, bodyText) {
@@ -302,7 +330,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
     });
     try {
       const response = await fetch(upstreamRequest);
-      if (!isRetryableUpstream(response.status) || i + 1 >= maxAttempts) {
+      if (!isRetryableUpstream(response) || i + 1 >= maxAttempts) {
         return { response, plan, attempts };
       }
       lastResponse = response;
