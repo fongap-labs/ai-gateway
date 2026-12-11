@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 修复: Rust WASM 候选网关在无客户端时间戳时改用 Worker 当前时间生成 `created` 字段，并在客户端取消或流异常时释放转换流状态，避免 isolate 内流注册表无界增长；生产 TypeScript 请求路径保持不变。
+- 修复: `check:rust-wasm` 移除 Windows 不可用的 `grep` 输出过滤，保留完整构建、测试与 dry-run 门禁，避免误报失败。
 - 新增: Rust WASM 网关候选实现支持配置注入、策略路由、OpenAI 与 Anthropic 协议转换、SSE 流式处理和独立验证；生产 TypeScript 请求路径保持不变。
 - 新增: P02 Rust WASM 网关候选实现，覆盖模型路由、策略配置、OpenAI 与 Anthropic 协议转换及 SSE 流式处理，并提供独立构建与测试入口；生产 TypeScript 网关保持不变。
 

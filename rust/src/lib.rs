@@ -6,6 +6,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_arch = "wasm32")]
+mod clock {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn gateway_now_ms() -> u64;
+    }
+
+    pub fn now_ms() -> u64 {
+        unsafe { gateway_now_ms() }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod clock {
+    pub fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+}
+
 pub mod config;
 pub mod conversion;
 pub mod gateway;
@@ -320,7 +342,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .headers
         .get("x-gateway-created")
         .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
+        .unwrap_or_else(clock::now_ms);
 
     let policy = RESOLVED.with(|r| {
         CONFIG.with(|c| {
@@ -566,6 +588,21 @@ mod tests {
                 assert_eq!(failover_budget_ms, 120_000);
             }
             _ => panic!("expected forward"),
+        }
+    }
+
+    #[test]
+    fn test_created_uses_clock_without_client_header() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let plan = route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#));
+        match plan {
+            RoutePlan::Forward { created, .. } => {
+                assert!(created > 0, "created must be a real unix timestamp");
+            }
+            _ => panic!("expected forward plan"),
         }
     }
 }
