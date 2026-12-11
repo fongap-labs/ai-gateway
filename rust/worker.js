@@ -52,6 +52,7 @@ function discardWasmOutput(packed) {
 
 // Mirrors packages/usage-store/keys.ts: the D1 identity comes from the Worker binding,
 // never from a hard-coded database id in source or configuration.
+// D1 queries stay on the JS side because the WASM C-ABI is synchronous and cannot await.
 function tokenStatsD1(env) {
   const d1 = env?.TOKEN_STATS_DB;
   if (!d1 || typeof d1.prepare !== 'function') return null;
