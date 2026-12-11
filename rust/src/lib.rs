@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -33,6 +33,7 @@ pub mod conversion;
 pub mod protocol;
 pub mod reliability;
 
+use crate::config::access_keys::{bearer_secret, key_allows_model, AccessKeyEntry};
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
 use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
 
@@ -50,6 +51,8 @@ struct GatewayConfigInput {
     provider_profiles: HashMap<String, ProviderWire>,
     #[serde(default)]
     d1_available: bool,
+    #[serde(default)]
+    access_keys: Vec<AccessKeyEntry>,
 }
 
 #[derive(Default, Clone)]
@@ -114,6 +117,10 @@ thread_local! {
 thread_local! {
     static NODE_STATES: RefCell<crate::reliability::node_state::NodeStateStore> =
         RefCell::new(crate::reliability::node_state::NodeStateStore::default());
+}
+
+thread_local! {
+    static ACCESS_KEYS: RefCell<Vec<AccessKeyEntry>> = const { RefCell::new(Vec::new()) };
 }
 
 #[derive(Deserialize, Serialize)]
@@ -186,9 +193,11 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
         Ok(cfg) => {
             let resolved = ResolvedModels::from_config(&cfg);
             let index = NodeIndex::from_config(&cfg);
+            let access_keys = cfg.access_keys.clone();
             CONFIG.with(|c| *c.borrow_mut() = Some(cfg));
             RESOLVED.with(|r| *r.borrow_mut() = Some(resolved));
             NODE_INDEX.with(|n| *n.borrow_mut() = index);
+            ACCESS_KEYS.with(|keys| *keys.borrow_mut() = access_keys);
             true
         }
         Err(_) => false,
@@ -394,6 +403,34 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .ok_or(())?;
     let desc = RequestDescriptor::new(route, logical_model.clone(), Some(body_text.len()))
         .ok_or(())?;
+
+    let known_models: HashSet<String> = CONFIG.with(|c| {
+        c.borrow().as_ref().map(|cfg| {
+            let mut models: HashSet<String> = cfg.models.keys().cloned().collect();
+            for node in &cfg.nodes {
+                for model in node.models.keys() {
+                    models.insert(model.clone());
+                }
+            }
+            models
+        }).unwrap_or_default()
+    });
+    let has_access_keys = ACCESS_KEYS.with(|keys| !keys.borrow().is_empty());
+    if has_access_keys {
+        let is_authorized = ACCESS_KEYS.with(|keys| {
+            let entries = keys.borrow();
+            let Some(secret) = bearer_secret(input.headers.get("authorization").map(String::as_str)) else {
+                return false;
+            };
+            let entry = entries.iter().find(|entry| entry.secret == secret);
+            let catalog = if known_models.is_empty() { None } else { Some(&known_models) };
+            key_allows_model(entry, &logical_model, catalog)
+        });
+        if !is_authorized {
+            return Ok(direct_error(401, "unauthorized"));
+        }
+    }
+
     let mut body_out = body_text;
 
     let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
@@ -1002,6 +1039,50 @@ mod tests {
                 assert!(body.contains("request_too_large"));
             }
             _ => panic!("expected direct rejection"),
+        }
+    }
+
+    #[test]
+    fn test_access_key_authorization_gates_forwarding() {
+        let node = make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "m");
+        let config = serde_json::json!({
+            "nodes": [node],
+            "credentials": { "n1": "k" },
+            "access_keys": [{
+                "group": "AIR",
+                "secret": "air-key",
+                "allow_all": false,
+                "allowlist": ["m"],
+            }],
+        });
+        let bytes = serde_json::to_vec(&config).unwrap();
+        assert!(gateway_init(bytes.as_ptr(), bytes.len()));
+
+        let request = |authorization: Option<&str>| RequestInput {
+            method: "POST".to_string(),
+            pathname: "/v1/chat/completions".to_string(),
+            headers: authorization
+                .map(|value| HashMap::from([("authorization".to_string(), value.to_string())]))
+                .unwrap_or_default(),
+            body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
+        };
+        let authorized = serde_json::to_vec(&request(Some("Bearer air-key"))).unwrap();
+        reset_route_cache();
+        assert!(matches!(
+            build_route_plan(authorized.as_ptr(), authorized.len()).unwrap(),
+            RoutePlan::Forward { .. }
+        ));
+
+        for header in [None, Some("Bearer wrong-key"), Some("air-key")] {
+            let denied = serde_json::to_vec(&request(header)).unwrap();
+            reset_route_cache();
+            match build_route_plan(denied.as_ptr(), denied.len()).unwrap() {
+                RoutePlan::Direct { status, body, .. } => {
+                    assert_eq!(status, 401);
+                    assert!(body.contains("unauthorized"));
+                }
+                _ => panic!("expected unauthorized direct response"),
+            }
         }
     }
 
