@@ -35,6 +35,7 @@ pub mod reliability;
 
 use crate::config::access_keys::{bearer_secret, key_allows_model, AccessKeyEntry};
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
+use crate::reliability::node_state::Availability;
 use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
 
 #[derive(Deserialize)]
@@ -445,6 +446,13 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                 .filter_map(|&position| cfg.nodes.get(position))
                 .filter(|n| cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false))
                 .filter(|n| provider_qualifies(n, &desc, cfg))
+                .filter(|n| {
+                    let now = clock::now_ms();
+                    matches!(
+                        NODE_STATES.with(|states| states.borrow().availability(&n.id, now)),
+                        Availability::Available | Availability::Probe
+                    )
+                })
                 .collect();
 
             candidates.sort_by(|a, b| {
@@ -1083,6 +1091,32 @@ mod tests {
                 }
                 _ => panic!("expected unauthorized direct response"),
             }
+        }
+    }
+
+    #[test]
+    fn test_cooling_node_is_skipped() {
+        install_config(
+            vec![
+                make_node("cool", NodeTier::Tier1, "openai", "https://cool.example/v1", "m", "p"),
+                make_node("free", NodeTier::Tier1, "openai", "https://free.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("cool".to_string(), "k".to_string()),
+                ("free".to_string(), "k".to_string()),
+            ]),
+        );
+        let now = clock::now_ms();
+        NODE_STATES.with(|states| {
+            states
+                .borrow_mut()
+                .record_failure("cool", 60_000, true, false, 0.5, now);
+        });
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { upstream_url, .. } => {
+                assert!(upstream_url.starts_with("https://free.example/v1"));
+            }
+            _ => panic!("expected forward plan"),
         }
     }
 
