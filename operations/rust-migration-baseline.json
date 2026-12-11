@@ -428,6 +428,14 @@
         ],
         "verification": "cargo test 53 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 246459 bytes; gateway_retry_limit C-ABI export covered; central naming rules pass for renamed module file; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "9cf1642f40871bbaded06aa98cdcc9101240eab1",
+        "items": [
+          "rust-node-state-circuit-breaker"
+        ],
+        "verification": "cargo test 59 passed; cargo build --release --target wasm32-unknown-unknown passed; gateway_node_availability C-ABI export covered; central naming rules pass; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
