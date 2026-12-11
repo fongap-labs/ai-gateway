@@ -1,4 +1,5 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
+import { requestIdFromHeaders } from "./request-id.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
 // Workers fetch handler: serializes request to Rust route planner, executes upstream fetch.
@@ -159,6 +160,7 @@ async function serializeRequest(request) {
   for (const [k, v] of request.headers.entries()) {
     headers[k] = v;
   }
+  headers["x-gateway-request-id"] = requestIdFromHeaders(headers);
   let body = null;
   if (request.body !== null && request.method !== "GET" && request.method !== "HEAD") {
     const text = await request.text();

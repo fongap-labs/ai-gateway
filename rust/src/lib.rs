@@ -605,6 +605,29 @@ mod tests {
             _ => panic!("expected forward plan"),
         }
     }
+
+    #[test]
+    fn test_request_id_uses_client_header() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let mut headers = HashMap::new();
+        headers.insert("x-gateway-request-id".to_string(), "chatcmpl-client-1".to_string());
+        let input = RequestInput {
+            method: "POST".to_string(),
+            pathname: "/v1/chat/completions".to_string(),
+            headers,
+            body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
+        };
+        let json = serde_json::to_vec(&input).unwrap();
+        match build_route_plan(json.as_ptr(), json.len()).unwrap() {
+            RoutePlan::Forward { request_id, .. } => {
+                assert_eq!(request_id, "chatcmpl-client-1");
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
 }
 
 use crate::conversion::AnthropicSseToOpenAiChat;
