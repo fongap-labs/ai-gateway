@@ -111,6 +111,11 @@ thread_local! {
     static NODE_INDEX: RefCell<NodeIndex> = RefCell::new(NodeIndex::default());
 }
 
+thread_local! {
+    static NODE_STATES: RefCell<crate::reliability::node_state::NodeStateStore> =
+        RefCell::new(crate::reliability::node_state::NodeStateStore::default());
+}
+
 #[derive(Deserialize, Serialize)]
 struct RequestInput {
     method: String,
@@ -226,6 +231,24 @@ pub extern "C" fn gateway_retry_limit(
     let is_independent_key = independent_key_flag != 0;
     let limit = reliability::retry::max_retrying(active, retrying, &signals, is_independent_key);
     limit + reliability::retry::domain_expansion(active, is_independent_key, independent_domain_count)
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_node_availability(node_ptr: *const u8, node_len: usize, now_ms: u64) -> u32 {
+    if node_ptr.is_null() || node_len == 0 {
+        return 0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(node_ptr, node_len) };
+    let node_id = match std::str::from_utf8(bytes) {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    use crate::reliability::node_state::Availability;
+    match NODE_STATES.with(|states| states.borrow().availability(node_id, now_ms)) {
+        Availability::Available => 1,
+        Availability::Cooling => 2,
+        Availability::Probe => 3,
+    }
 }
 
 #[no_mangle]
@@ -642,6 +665,19 @@ mod tests {
     fn test_gateway_retry_limit_export() {
         assert_eq!(gateway_retry_limit(100, 0, 0, 0), 20);
         assert!(gateway_retry_limit(100, 20, 1, 8) > 20);
+    }
+
+    #[test]
+    fn test_gateway_node_availability_export() {
+        let node_id = b"node-x";
+        assert_eq!(gateway_node_availability(node_id.as_ptr(), node_id.len(), 1_000), 1);
+        NODE_STATES.with(|states| {
+            states
+                .borrow_mut()
+                .record_failure("node-x", 5_000, true, false, 0.5, 1_000);
+        });
+        assert_eq!(gateway_node_availability(node_id.as_ptr(), node_id.len(), 1_000), 2);
+        assert_eq!(gateway_node_availability(node_id.as_ptr(), node_id.len(), 6_001), 1);
     }
 
     #[test]
