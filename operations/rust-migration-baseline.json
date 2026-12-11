@@ -193,8 +193,8 @@
       "Configuration completeness: DONE (policies/models/failover/limits via env shards)",
       "D1 bindings: NOT DONE",
       "Web Crypto: NOT DONE",
-      "Request cancellation: PARTIAL (abort propagated to upstream; no custom cleanup)",
-      "current_time_ms: NOT DONE (using counter-based IDs instead)",
+      "Request cancellation: DONE (abort propagated to upstream; conversion stream released exactly once on abort or error)",
+      "current_time_ms: DONE (Worker Date.now imported into WASM for created fallback)",
       "WASM packaging: FIXED (CompiledWasm rule in wrangler.toml)",
       "No wasm-bindgen: using manual C-ABI glue"
     ],
@@ -260,5 +260,26 @@
       }
     ],
     "note": "OpenAI→Anthropic response conversion verified in unit tests; live upstream conversion requires real credentials (out of scope for e2e shell test)"
+  },
+  "direct_main_revision": {
+    "round_start_sha": "ebf5d2751b956e5db0649b7f74f53265f6770603",
+    "fixes": [
+      {
+        "sha": "f6effd91249b324770e8b7c1e24323305a4d8967",
+        "items": [
+          "worker-clock-created",
+          "stream-cleanup-on-abort",
+          "cross-platform-rust-wasm-check"
+        ],
+        "verification": "cargo test 17 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 235.63 KiB / gzip 89.11 KiB",
+        "production_path_unchanged": true
+      }
+    ],
+    "remaining": [
+      "D1 bindings",
+      "Web Crypto",
+      "unified gateway core",
+      "bounded failover and fallback"
+    ]
   }
 }
