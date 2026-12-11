@@ -97,6 +97,7 @@ function collectGatewayConfig(env) {
   const credentials = {};
   let policies = null;
   let models = null;
+  let profiles = null;
   for (const [key, value] of Object.entries(env)) {
     if (typeof value !== "string") continue;
     let m = TIER_NODES_PATTERN.exec(key);
@@ -142,8 +143,16 @@ function collectGatewayConfig(env) {
       }
       continue;
     }
+    if (key === "AIG_PROVIDER_PROFILES_CONFIG") {
+      try {
+        profiles = JSON.parse(value);
+      } catch (err) {
+        console.error("Invalid AIG_PROVIDER_PROFILES_CONFIG:", err.message);
+      }
+      continue;
+    }
   }
-  return { nodes, credentials, policies: policies ?? {}, models: models ?? {} };
+  return { nodes, credentials, policies: policies ?? {}, models: models ?? {}, provider_profiles: profiles ?? {} };
 }
 
 async function initWasm(env) {

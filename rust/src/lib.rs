@@ -32,7 +32,7 @@ pub mod config;
 pub mod conversion;
 pub mod protocol;
 
-use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
+use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
 use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
 
 #[derive(Deserialize)]
@@ -45,6 +45,25 @@ struct GatewayConfigInput {
     policies: HashMap<String, PolicyOverride>,
     #[serde(default)]
     models: HashMap<String, ModelConfig>,
+    #[serde(default)]
+    provider_profiles: HashMap<String, ProviderWire>,
+}
+
+#[derive(Default, Clone)]
+struct NodeIndex {
+    by_model: HashMap<String, Vec<usize>>,
+}
+
+impl NodeIndex {
+    fn from_config(cfg: &GatewayConfigInput) -> Self {
+        let mut by_model: HashMap<String, Vec<usize>> = HashMap::new();
+        for (position, node) in cfg.nodes.iter().enumerate() {
+            for model in node.models.keys() {
+                by_model.entry(model.clone()).or_default().push(position);
+            }
+        }
+        Self { by_model }
+    }
 }
 
 #[derive(Clone)]
@@ -83,6 +102,10 @@ thread_local! {
 
 thread_local! {
     static RESOLVED: RefCell<Option<ResolvedModels>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    static NODE_INDEX: RefCell<NodeIndex> = RefCell::new(NodeIndex::default());
 }
 
 #[derive(Deserialize, Serialize)]
@@ -154,8 +177,10 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
     match serde_json::from_slice::<GatewayConfigInput>(slice) {
         Ok(cfg) => {
             let resolved = ResolvedModels::from_config(&cfg);
+            let index = NodeIndex::from_config(&cfg);
             CONFIG.with(|c| *c.borrow_mut() = Some(cfg));
             RESOLVED.with(|r| *r.borrow_mut() = Some(resolved));
+            NODE_INDEX.with(|n| *n.borrow_mut() = index);
             true
         }
         Err(_) => false,
@@ -239,6 +264,29 @@ fn upstream_suffix(route: Route) -> Option<&'static str> {
     }
 }
 
+fn provider_qualifies(node: &RuntimeNode, desc: &RequestDescriptor, cfg: &GatewayConfigInput) -> bool {
+    let builtin = ProviderWire::builtin(&node.provider);
+    let profile = cfg.provider_profiles.get(&node.provider).unwrap_or(&builtin);
+    let native = match (desc.protocol, desc.surface) {
+        (Protocol::OpenAI, Surface::ChatCompletions) => {
+            profile.supports("openai", "chat_completions")
+        }
+        (Protocol::OpenAI, Surface::Responses) => profile.supports("openai", "responses"),
+        (Protocol::OpenAI, Surface::ImagesGenerations) => {
+            profile.supports("openai", "images_generations")
+        }
+        (Protocol::Anthropic, Surface::Messages | Surface::CountTokens) => {
+            profile.supports("anthropic", "messages")
+        }
+        _ => false,
+    };
+    // Anthropic wire nodes can also serve OpenAI Chat through the conversion path.
+    let conversion = desc.protocol == Protocol::OpenAI
+        && desc.surface == Surface::ChatCompletions
+        && node.provider.eq_ignore_ascii_case("anthropic");
+    native || conversion
+}
+
 fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()> {
     #[cfg(test)]
     ROUTE_PLAN_BUILDS.fetch_add(1, Ordering::Relaxed);
@@ -281,35 +329,29 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
         let borrowed = c.borrow();
         let cfg = borrowed.as_ref()?;
-        let mut candidates: Vec<&RuntimeNode> = cfg
-            .nodes
-            .iter()
-            .filter(|n| {
-                n.models.contains_key(&desc.model)
-                    && cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false)
-            })
-            .collect();
+        NODE_INDEX.with(|index| {
+            let index = index.borrow();
+            let empty = Vec::new();
+            let positions = index.by_model.get(&desc.model).unwrap_or(&empty);
+            let mut candidates: Vec<&RuntimeNode> = positions
+                .iter()
+                .filter_map(|&position| cfg.nodes.get(position))
+                .filter(|n| cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false))
+                .filter(|n| provider_qualifies(n, &desc, cfg))
+                .collect();
 
-        candidates.retain(|n| {
-            let is_anthropic_node = n.provider == "anthropic";
-            match (desc.protocol, desc.surface) {
-                (Protocol::Anthropic, Surface::Messages | Surface::CountTokens) => is_anthropic_node,
-                (Protocol::OpenAI, Surface::ChatCompletions) => true,
-                (Protocol::OpenAI, Surface::Responses | Surface::ImagesGenerations) => !is_anthropic_node,
-                _ => false,
-            }
-        });
-        candidates.sort_by(|a, b| {
-            let tier_a = if a.tier == NodeTier::Tier1 { 0 } else { 1 };
-            let tier_b = if b.tier == NodeTier::Tier1 { 0 } else { 1 };
-            tier_a
-                .cmp(&tier_b)
-                .then(a.priority.cmp(&b.priority))
-                .then(a.id.cmp(&b.id))
-        });
-        let node = candidates.first()?;
-        let credential = cfg.credentials.get(&node.id)?.clone();
-        Some(((*node).clone(), credential))
+            candidates.sort_by(|a, b| {
+                let tier_a = if a.tier == NodeTier::Tier1 { 0 } else { 1 };
+                let tier_b = if b.tier == NodeTier::Tier1 { 0 } else { 1 };
+                tier_a
+                    .cmp(&tier_b)
+                    .then(a.priority.cmp(&b.priority))
+                    .then(a.id.cmp(&b.id))
+            });
+            let node = candidates.first()?;
+            let credential = cfg.credentials.get(&node.id)?.clone();
+            Some(((*node).clone(), credential))
+        })
     });
 
     let Some((node, credential)) = selected else {
@@ -448,6 +490,82 @@ mod tests {
         };
         let json = serde_json::to_vec(&input).unwrap();
         build_route_plan(json.as_ptr(), json.len()).unwrap()
+    }
+
+    fn install_with_profiles(
+        nodes: Vec<RuntimeNode>,
+        credentials: HashMap<String, String>,
+        profiles: HashMap<String, ProviderWire>,
+    ) {
+        let json = serde_json::to_vec(&serde_json::json!({
+            "nodes": nodes,
+            "credentials": credentials,
+            "provider_profiles": profiles,
+        }))
+        .unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+    }
+
+    #[test]
+    fn test_unknown_provider_not_qualified_for_responses() {
+        install_config(
+            vec![
+                make_node("a-unknown", NodeTier::Tier1, "unknown-vendor", "https://unknown.example/v1", "m", "m"),
+                make_node("z-openai", NodeTier::Tier1, "openai", "https://openai.example/v1", "m", "m"),
+            ],
+            HashMap::from([
+                ("a-unknown".to_string(), "k".to_string()),
+                ("z-openai".to_string(), "k".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/responses", Some(r#"{"model":"m"}"#)) {
+            RoutePlan::Forward { upstream_url, .. } => {
+                assert!(upstream_url.starts_with("https://openai.example/v1"));
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_unknown_provider_not_qualified_for_images() {
+        install_config(
+            vec![
+                make_node("a-unknown", NodeTier::Tier1, "unknown-vendor", "https://unknown.example/v1", "image-model", "image-model"),
+                make_node("z-image", NodeTier::Tier1, "openai-image", "https://image.example/v1", "image-model", "image-model"),
+            ],
+            HashMap::from([
+                ("a-unknown".to_string(), "k".to_string()),
+                ("z-image".to_string(), "k".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/images/generations", Some(r#"{"model":"image-model"}"#)) {
+            RoutePlan::Forward { upstream_url, .. } => {
+                assert!(upstream_url.starts_with("https://image.example/v1"));
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_explicit_provider_profile_enables_responses() {
+        let profiles = HashMap::from([(
+            "custom-vendor".to_string(),
+            ProviderWire {
+                protocol: "openai".to_string(),
+                surfaces: vec!["responses".to_string()],
+            },
+        )]);
+        install_with_profiles(
+            vec![make_node("n1", NodeTier::Tier1, "custom-vendor", "https://custom.example/v1", "m", "m")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+            profiles,
+        );
+        match route_for("POST", "/v1/responses", Some(r#"{"model":"m"}"#)) {
+            RoutePlan::Forward { upstream_url, .. } => {
+                assert!(upstream_url.starts_with("https://custom.example/v1"));
+            }
+            _ => panic!("expected forward plan"),
+        }
     }
 
     #[test]

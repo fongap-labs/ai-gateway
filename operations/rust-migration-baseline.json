@@ -361,6 +361,14 @@
         ],
         "verification": "cargo test 28 passed after merging main; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 239.86 KiB / gzip 90.37 KiB; body limit sourced from Limits.max_body_bytes; tests serialized via .cargo/config.toml",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "0d2c6103119ea972531213a66b1f90fc3621b395",
+        "items": [
+          "provider-wire-qualification"
+        ],
+        "verification": "cargo test 31 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 252.02 KiB / gzip 93.55 KiB; unknown providers excluded from responses and images candidates; node index prebuilt at init; tier and priority ordering preserved",
+        "production_path_unchanged": true
       }
     ],
     "remaining": [
