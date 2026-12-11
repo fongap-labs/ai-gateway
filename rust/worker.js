@@ -49,6 +49,13 @@ function discardWasmOutput(packed) {
   wasmExports.deallocate(ptr, wasmExports.gateway_output_len());
 }
 
+function jsonError(status, code) {
+  return new Response(JSON.stringify({ error: code }), {
+    status,
+    headers: { "content-type": "application/json", "x-gateway-error-code": code },
+  });
+}
+
 // Read node, credential, policies, and models shards from the Workers environment.
 function collectGatewayConfig(env) {
   const nodes = [];
@@ -309,7 +316,7 @@ export default {
           : null;
       const plan = await buildRoutePlan(request, null, bodyText);
       if (!plan) {
-        return new Response("Routing failed", { status: 500 });
+        return jsonError(500, "routing_failed");
       }
 
       if (plan.type === "direct") {
@@ -346,7 +353,7 @@ export default {
             freeMemory(initPtr, initLen);
 
             if (!streamId) {
-              return new Response("Internal Error: stream init failed", { status: 500 });
+              return jsonError(500, "stream_init_failed");
             }
 
             const { readable, writable } = new TransformStream();
@@ -424,7 +431,7 @@ export default {
 
           const ptr = Number(packed);
           if (ptr === 0) {
-            return new Response("Internal Error: conversion failed", { status: 500 });
+            return jsonError(500, "conversion_failed");
           }
 
           const outLen = wasmExports.gateway_output_len();
@@ -445,13 +452,13 @@ export default {
 
         return upstreamResponse;
       }
-      return new Response("Internal Error: unknown plan type", { status: 500 });
+      return jsonError(500, "unknown_plan_type");
     } catch (err) {
       if (request.signal?.aborted) {
-        return new Response("Cancelled", { status: 499 });
+        return jsonError(499, "client_abort");
       }
       console.error("Worker error:", err);
-      return new Response("Internal Server Error", { status: 500 });
+      return jsonError(500, "internal_error");
     }
   },
 };
