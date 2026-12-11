@@ -190,7 +190,7 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
 }
 
 thread_local! {
-    static LAST_ROUTE_JSON: RefCell<Option<(usize, Vec<u8>)>> = const { RefCell::new(None) };
+    static LAST_ROUTE_JSON: RefCell<Option<(Vec<u8>, Vec<u8>)>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -209,10 +209,16 @@ pub extern "C" fn gateway_d1_available() -> bool {
 #[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
     LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
+    let req = unsafe {
+        if req_ptr.is_null() || req_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(req_ptr, req_len)
+    };
     match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
         Some(json) => {
             let len = json.len();
-            LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = Some((req_len, json)));
+            LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = Some((req.to_vec(), json)));
             len
         }
         None => 0,
@@ -223,8 +229,20 @@ pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize
 pub extern "C" fn gateway_route(req_ptr: *const u8, req_len: usize) -> *mut u8 {
     let cached = LAST_ROUTE_JSON.with(|cache| cache.borrow_mut().take());
     let json = match cached {
-        Some((key, bytes)) if key == req_len => bytes,
-        _ => match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
+        Some((cached_req, bytes)) => {
+            // The caller reads exactly the length returned by gateway_route_len.
+            // Reusing a plan for different request content of the same length
+            // would break that contract, so refuse instead of returning a
+            // mismatched plan.
+            let is_same_request = req_len == cached_req.len()
+                && !req_ptr.is_null()
+                && unsafe { std::slice::from_raw_parts(req_ptr, req_len) } == cached_req.as_slice();
+            if !is_same_request {
+                return std::ptr::null_mut();
+            }
+            bytes
+        }
+        None => match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
             Some(bytes) => bytes,
             None => return std::ptr::null_mut(),
         },
@@ -320,7 +338,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let suffix = upstream_suffix(route).ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
-    if body_text.chars().count() > crate::config::Limits::default().max_body_bytes {
+    if body_text.len() > crate::config::Limits::default().max_body_bytes {
         return Ok(direct_error(413, "request_too_large"));
     }
     let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
@@ -329,7 +347,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .and_then(|m| m.as_str())
         .map(|s| s.to_string())
         .ok_or(())?;
-    let desc = RequestDescriptor::new(route, logical_model.clone(), Some(body_text.chars().count()))
+    let desc = RequestDescriptor::new(route, logical_model.clone(), Some(body_text.len()))
         .ok_or(())?;
     let mut body_out = body_text;
 
@@ -376,7 +394,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let mut suffix = suffix;
     let mut conversion: Option<String> = None;
 
-    if desc.protocol == Protocol::OpenAI && desc.surface == Surface::ChatCompletions && node.provider == "anthropic" {
+    if desc.protocol == Protocol::OpenAI && desc.surface == Surface::ChatCompletions && node.provider.eq_ignore_ascii_case("anthropic") {
         conversion = Some("openai_to_anthropic".to_string());
         suffix = "/messages";
         if conversion::openai_to_anthropic_request(&mut body_json).is_err() {
@@ -392,7 +410,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     if let Some(accept) = input.headers.get("accept") {
         headers.insert("accept".to_string(), accept.clone());
     }
-    if node.provider == "anthropic" {
+    if node.provider.eq_ignore_ascii_case("anthropic") {
         headers.insert("x-api-key".to_string(), credential);
         headers.insert("anthropic-version".to_string(), "2023-06-01".to_string());
     } else {
@@ -497,6 +515,10 @@ mod tests {
         };
         let json = serde_json::to_vec(&input).unwrap();
         build_route_plan(json.as_ptr(), json.len()).unwrap()
+    }
+
+    fn reset_route_cache() {
+        LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
     }
 
     fn install_with_profiles(
@@ -889,6 +911,7 @@ mod tests {
             body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
         };
         let json = serde_json::to_vec(&input).unwrap();
+        reset_route_cache();
         ROUTE_PLAN_BUILDS.store(0, Ordering::Relaxed);
         let ptr = gateway_route(json.as_ptr(), json.len());
         assert!(!ptr.is_null());
@@ -948,6 +971,62 @@ mod tests {
                 assert_eq!(fallback_models, vec!["backup".to_string(), "last".to_string()]);
                 assert_eq!(max_attempts, 8);
                 assert_eq!(failover_budget_ms, 120_000);
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_route_cache_rejects_same_length_different_request() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let request = |request_id: &str| RequestInput {
+            method: "POST".to_string(),
+            pathname: "/v1/chat/completions".to_string(),
+            headers: HashMap::from([("x-gateway-request-id".to_string(), request_id.to_string())]),
+            body: Some(r#"{"model":"m","messages":[]}"#.to_string()),
+        };
+        let first = serde_json::to_vec(&request("first-request")).unwrap();
+        let second = serde_json::to_vec(&request("other-request")).unwrap();
+        assert_eq!(first.len(), second.len());
+        assert!(gateway_route_len(first.as_ptr(), first.len()) > 0);
+        assert!(gateway_route(second.as_ptr(), second.len()).is_null());
+    }
+
+    #[test]
+    fn test_multibyte_body_uses_byte_budget() {
+        install_config(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+        );
+        let limit = crate::config::Limits::default().max_body_bytes;
+        let pad = "é".repeat(limit / 2 + 32);
+        assert!(pad.chars().count() < limit);
+        assert!(pad.len() > limit);
+        let body = format!(r#"{{"model":"m","messages":[],"pad":"{}"}}"#, pad);
+        match route_for("POST", "/v1/chat/completions", Some(&body)) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 413);
+                assert!(body.contains("request_too_large"));
+            }
+            _ => panic!("expected direct rejection"),
+        }
+    }
+
+    #[test]
+    fn test_anthropic_provider_identity_is_case_insensitive() {
+        install_config(
+            vec![make_node("a1", NodeTier::Tier1, "Anthropic", "https://api.anthropic.com/v1", "m", "p")],
+            HashMap::from([("a1".to_string(), "ak".to_string())]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { conversion, headers, upstream_url, .. } => {
+                assert_eq!(upstream_url, "https://api.anthropic.com/v1/messages");
+                assert_eq!(conversion, Some("openai_to_anthropic".to_string()));
+                assert_eq!(headers.get("x-api-key").unwrap(), "ak");
+                assert!(!headers.contains_key("authorization"));
             }
             _ => panic!("expected forward plan"),
         }

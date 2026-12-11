@@ -99,19 +99,19 @@ pub struct RequestDescriptor {
     pub model: String,
     pub protocol: Protocol,
     pub surface: Surface,
-    pub body_chars: Option<usize>,
+    pub body_bytes: Option<usize>,
     pub max_output_tokens: Option<u32>,
 }
 
 impl RequestDescriptor {
-    pub fn new(route: Route, model: String, body_chars: Option<usize>) -> Option<Self> {
+    pub fn new(route: Route, model: String, body_bytes: Option<usize>) -> Option<Self> {
         let (protocol, surface) = route.protocol_surface()?;
         Some(Self {
             route,
             model,
             protocol,
             surface,
-            body_chars,
+            body_bytes,
             max_output_tokens: None,
         })
     }
