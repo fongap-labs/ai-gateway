@@ -35,7 +35,7 @@ pub mod conversion;
 pub mod protocol;
 
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
-use crate::protocol::{Protocol, Route, Surface};
+use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
 
 #[derive(Deserialize)]
 struct GatewayConfigInput {
@@ -235,7 +235,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     }
 
     let suffix = upstream_suffix(route).ok_or(())?;
-    let (protocol, surface) = route.protocol_surface().ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
     if body_text.chars().count() > MAX_REQUEST_BODY_CHARS {
@@ -250,6 +249,8 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .and_then(|m| m.as_str())
         .map(|s| s.to_string())
         .ok_or(())?;
+    let desc = RequestDescriptor::new(route, logical_model.clone(), Some(body_text.chars().count()))
+        .ok_or(())?;
 
     let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
         let borrowed = c.borrow();
@@ -258,14 +259,14 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             .nodes
             .iter()
             .filter(|n| {
-                n.models.contains_key(&logical_model)
+                n.models.contains_key(&desc.model)
                     && cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false)
             })
             .collect();
 
         candidates.retain(|n| {
             let is_anthropic_node = n.provider == "anthropic";
-            match (protocol, surface) {
+            match (desc.protocol, desc.surface) {
                 (Protocol::Anthropic, Surface::Messages | Surface::CountTokens) => is_anthropic_node,
                 (Protocol::OpenAI, Surface::ChatCompletions) => true,
                 (Protocol::OpenAI, Surface::Responses | Surface::ImagesGenerations) => !is_anthropic_node,
@@ -295,7 +296,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         ));
     };
 
-    if let Some(physical) = node.models.get(&logical_model) {
+    if let Some(physical) = node.models.get(&desc.model) {
         body_json["model"] = Value::String(physical.clone());
     }
 
@@ -303,7 +304,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let mut suffix = suffix;
     let mut conversion: Option<String> = None;
 
-    if protocol == Protocol::OpenAI && surface == Surface::ChatCompletions && node.provider == "anthropic" {
+    if desc.protocol == Protocol::OpenAI && desc.surface == Surface::ChatCompletions && node.provider == "anthropic" {
         conversion = Some("openai_to_anthropic".to_string());
         suffix = "/messages";
         if let Err(msg) = conversion::openai_to_anthropic_request(&mut body_json) {
@@ -348,7 +349,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             let cfg = borrowed.as_ref()?;
             r.borrow()
                 .as_ref()
-                .map(|res| res.policy_for(cfg, &logical_model))
+                .map(|res| res.policy_for(cfg, &desc.model))
         })
     })
     .unwrap_or_default();
@@ -357,7 +358,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     let fallback_models = RESOLVED.with(|r| {
         r.borrow()
             .as_ref()
-            .map(|res| res.fallbacks.get(&logical_model).cloned().unwrap_or_default())
+            .map(|res| res.fallbacks.get(&desc.model).cloned().unwrap_or_default())
             .unwrap_or_default()
     });
 
@@ -367,7 +368,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         headers,
         body: Some(body_json.to_string()),
         conversion,
-        model: logical_model,
+        model: desc.model.clone(),
         request_id,
         created,
         failover_budget_ms,
