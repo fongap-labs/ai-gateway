@@ -32,10 +32,7 @@ mod clock {
 
 pub mod config;
 pub mod conversion;
-pub mod gateway;
 pub mod protocol;
-pub mod reliability;
-pub mod routing;
 
 use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, RuntimeNode};
 use crate::protocol::{Protocol, Route, Surface};
