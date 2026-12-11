@@ -170,6 +170,11 @@ thread_local! {
 static ROUTE_PLAN_BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 #[no_mangle]
+pub extern "C" fn gateway_max_body_bytes() -> usize {
+    crate::config::Limits::default().max_body_bytes
+}
+
+#[no_mangle]
 pub extern "C" fn gateway_route_len(req_ptr: *const u8, req_len: usize) -> usize {
     LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
     match build_route_plan(req_ptr, req_len).ok().and_then(|p| serde_json::to_vec(&p).ok()) {
@@ -438,6 +443,14 @@ mod tests {
         };
         let json = serde_json::to_vec(&input).unwrap();
         build_route_plan(json.as_ptr(), json.len()).unwrap()
+    }
+
+    #[test]
+    fn test_max_body_bytes_export_uses_central_config() {
+        assert_eq!(
+            gateway_max_body_bytes(),
+            crate::config::Limits::default().max_body_bytes
+        );
     }
 
     #[test]
