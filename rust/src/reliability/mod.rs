@@ -74,8 +74,8 @@ pub struct FailureClassification {
 }
 
 impl FailureClassification {
-    fn new(kind: FailureKind, action: FailureAction, cooldown_ms: u32, counted: bool) -> Self {
-        Self { kind, action, cooldown_ms, counted }
+    fn new(kind: FailureKind, action: FailureAction, cooldown_ms: u32, is_counted: bool) -> Self {
+        Self { kind, action, cooldown_ms, counted: is_counted }
     }
 }
 
