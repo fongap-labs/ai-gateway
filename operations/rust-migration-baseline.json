@@ -313,6 +313,14 @@
         ],
         "verification": "cargo test 23 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 238.37 KiB / gzip 89.71 KiB; deleted 450 lines of unreachable prototype code",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "8caffd6388fd90414d025f4bc06d7f85bbc3937b",
+        "items": [
+          "unified-request-descriptor-in-cabi-path"
+        ],
+        "verification": "cargo test 23 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 238.53 KiB / gzip 89.81 KiB",
+        "production_path_unchanged": true
       }
     ],
     "remaining": [
