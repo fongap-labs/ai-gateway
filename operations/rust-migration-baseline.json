@@ -279,12 +279,13 @@
         "items": [
           "web-crypto-request-id"
         ],
-        "verification": "cargo test 18 passed; node --test 4 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 236.07 KiB / gzip 89.28 KiB",
+        "verification": "cargo test 18 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run passed; upload 236.07 KiB / gzip 89.28 KiB",
         "production_path_unchanged": true
       }
     ],
     "remaining": [
       "D1 bindings",
+      "central test pack coverage for web crypto request id",
       "unified gateway core",
       "bounded failover and fallback"
     ]
