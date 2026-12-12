@@ -4,23 +4,39 @@ name: Notify Action Worker
 # centrally. It runs no pull request code, checks out nothing and must stay byte-identical to the
 # approved template (see policies/security.json approved_workflows).
 #
-#   pull request opened, updated or reopened -> run-pr-governance
+#   pull request opened, synchronized, edited or reopened -> run-pr-governance
 #   pull request closed                      -> cancel-pr-work
 #   push to main                             -> run-intake (central CI, main write attestation,
 #                                               changed task projects and automatic deploys)
+#   private source CI completed              -> run-pr-governance (re-verify exact PR snapshot)
 on:
+  merge_group:
+    types: [checks_requested]
   pull_request_target:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, edited, closed]
+  workflow_run:
+    workflows: ["Private source CI"]
+    types: [completed]
   push:
     branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: notify-action-worker-${{ github.event.pull_request.number || github.ref }}
+  group: notify-action-worker-${{ github.event.pull_request.number || github.event.workflow_run.id || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  merge-group:
+    name: Observe merge group
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Record merge group event
+        run: echo 'Merge group event observed.'
+
   pull-request:
     name: Notify pull request change
     # Events Dependabot starts get no Actions secrets; central Intake covers those pull requests.
@@ -44,6 +60,56 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+
+          dispatch_with_diagnostics() {
+            local payload="$1"
+            local response_body response_headers http_code message reason header name value
+            response_body="$(mktemp)"
+            response_headers="$(mktemp)"
+            if ! http_code="$(curl --silent --show-error \
+              --retry 2 --retry-delay 1 \
+              --output "$response_body" --dump-header "$response_headers" --write-out '%{http_code}' \
+              --request POST \
+              --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
+              --data "$payload")"; then
+              echo "::error::Central dispatch transport failure." >&2
+              rm -f "$response_body" "$response_headers"
+              return 1
+            fi
+            if [ "$http_code" = "204" ]; then
+              rm -f "$response_body" "$response_headers"
+              return 0
+            fi
+
+            # Classify a GitHub error, never print arbitrary API response content.
+            message="$(jq -r 'if (.message | type) == "string" then .message else "" end' "$response_body" 2>/dev/null || true)"
+            case "$message" in
+              *"secondary rate limit"*|*"abuse detection"*) reason="secondary-rate-limit" ;;
+              *"rate limit"*) reason="rate-limit" ;;
+              "Resource not accessible by personal access token"|"Resource not accessible by integration") reason="token-access-denied" ;;
+              "Bad credentials") reason="bad-credentials" ;;
+              *"SAML"*) reason="organization-authorization" ;;
+              *) reason="unknown" ;;
+            esac
+            echo "::error::Central dispatch failed: HTTP $http_code, reason=$reason." >&2
+            while IFS= read -r header; do
+              name="${header%%:*}"
+              value="${header#*:}"
+              value="${value//[[:space:]]/}"
+              case "${name,,}" in
+                x-ratelimit-remaining|x-ratelimit-limit|x-ratelimit-reset|retry-after)
+                  if [[ "$value" =~ ^[0-9]{1,12}$ ]]; then
+                    echo "::notice::${name,,}=$value" >&2
+                  fi
+                  ;;
+              esac
+            done < "$response_headers"
+            rm -f "$response_body" "$response_headers"
+            return 1
+          }
 
           set_status() {
             local state="$1"
@@ -95,15 +161,7 @@ jobs:
               }'
           )"
 
-          curl -fsS \
-            --retry 2 \
-            --retry-delay 1 \
-            --request POST \
-            --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
-            --header "Accept: application/vnd.github+json" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
-            --data "$payload"
+          dispatch_with_diagnostics "$payload"
 
       - name: Cancel central work for the closed pull request
         if: github.event.action == 'closed'
@@ -115,6 +173,56 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+
+          dispatch_with_diagnostics() {
+            local payload="$1"
+            local response_body response_headers http_code message reason header name value
+            response_body="$(mktemp)"
+            response_headers="$(mktemp)"
+            if ! http_code="$(curl --silent --show-error \
+              --retry 2 --retry-delay 1 \
+              --output "$response_body" --dump-header "$response_headers" --write-out '%{http_code}' \
+              --request POST \
+              --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
+              --data "$payload")"; then
+              echo "::error::Central dispatch transport failure." >&2
+              rm -f "$response_body" "$response_headers"
+              return 1
+            fi
+            if [ "$http_code" = "204" ]; then
+              rm -f "$response_body" "$response_headers"
+              return 0
+            fi
+
+            # Classify a GitHub error, never print arbitrary API response content.
+            message="$(jq -r 'if (.message | type) == "string" then .message else "" end' "$response_body" 2>/dev/null || true)"
+            case "$message" in
+              *"secondary rate limit"*|*"abuse detection"*) reason="secondary-rate-limit" ;;
+              *"rate limit"*) reason="rate-limit" ;;
+              "Resource not accessible by personal access token"|"Resource not accessible by integration") reason="token-access-denied" ;;
+              "Bad credentials") reason="bad-credentials" ;;
+              *"SAML"*) reason="organization-authorization" ;;
+              *) reason="unknown" ;;
+            esac
+            echo "::error::Central dispatch failed: HTTP $http_code, reason=$reason." >&2
+            while IFS= read -r header; do
+              name="${header%%:*}"
+              value="${header#*:}"
+              value="${value//[[:space:]]/}"
+              case "${name,,}" in
+                x-ratelimit-remaining|x-ratelimit-limit|x-ratelimit-reset|retry-after)
+                  if [[ "$value" =~ ^[0-9]{1,12}$ ]]; then
+                    echo "::notice::${name,,}=$value" >&2
+                  fi
+                  ;;
+              esac
+            done < "$response_headers"
+            rm -f "$response_body" "$response_headers"
+            return 1
+          }
 
           [ -n "$AW_DISPATCH_TOKEN" ] || {
             echo "::error::AW_DISPATCH_TOKEN is not configured." >&2
@@ -137,15 +245,7 @@ jobs:
               }'
           )"
 
-          curl -fsS \
-            --retry 2 \
-            --retry-delay 1 \
-            --request POST \
-            --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
-            --header "Accept: application/vnd.github+json" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
-            --data "$payload"
+          dispatch_with_diagnostics "$payload"
 
   main:
     name: Notify main change
@@ -161,17 +261,132 @@ jobs:
         run: |
           set -Eeuo pipefail
 
+          dispatch_with_diagnostics() {
+            local payload="$1"
+            local response_body response_headers http_code message reason header name value
+            response_body="$(mktemp)"
+            response_headers="$(mktemp)"
+            if ! http_code="$(curl --silent --show-error \
+              --retry 2 --retry-delay 1 \
+              --output "$response_body" --dump-header "$response_headers" --write-out '%{http_code}' \
+              --request POST \
+              --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
+              --data "$payload")"; then
+              echo "::error::Central dispatch transport failure." >&2
+              rm -f "$response_body" "$response_headers"
+              return 1
+            fi
+            if [ "$http_code" = "204" ]; then
+              rm -f "$response_body" "$response_headers"
+              return 0
+            fi
+
+            # Classify a GitHub error, never print arbitrary API response content.
+            message="$(jq -r 'if (.message | type) == "string" then .message else "" end' "$response_body" 2>/dev/null || true)"
+            case "$message" in
+              *"secondary rate limit"*|*"abuse detection"*) reason="secondary-rate-limit" ;;
+              *"rate limit"*) reason="rate-limit" ;;
+              "Resource not accessible by personal access token"|"Resource not accessible by integration") reason="token-access-denied" ;;
+              "Bad credentials") reason="bad-credentials" ;;
+              *"SAML"*) reason="organization-authorization" ;;
+              *) reason="unknown" ;;
+            esac
+            echo "::error::Central dispatch failed: HTTP $http_code, reason=$reason." >&2
+            while IFS= read -r header; do
+              name="${header%%:*}"
+              value="${header#*:}"
+              value="${value//[[:space:]]/}"
+              case "${name,,}" in
+                x-ratelimit-remaining|x-ratelimit-limit|x-ratelimit-reset|retry-after)
+                  if [[ "$value" =~ ^[0-9]{1,12}$ ]]; then
+                    echo "::notice::${name,,}=$value" >&2
+                  fi
+                  ;;
+              esac
+            done < "$response_headers"
+            rm -f "$response_body" "$response_headers"
+            return 1
+          }
+
           [ -n "$AW_DISPATCH_TOKEN" ] || {
             echo "::error::AW_DISPATCH_TOKEN is not configured." >&2
             exit 77
           }
 
-          curl -fsS \
-            --retry 2 \
-            --retry-delay 1 \
+          dispatch_with_diagnostics '{"event_type":"run-intake"}'
+
+  private-ci-completed:
+    name: Resume governance after private CI completion
+    if: github.event_name == 'workflow_run'
+    # Metadata-only wake-up: never check out or execute private source code.
+    runs-on: ${{ fromJSON(vars.AW_DISPATCH_RUNS_ON || '"ubuntu-24.04"') }}
+    timeout-minutes: 3
+    permissions:
+      pull-requests: read
+
+    steps:
+      - name: Dispatch a fresh central verification for the exact current PR
+        env:
+          AW_DISPATCH_TOKEN: ${{ secrets.AW_DISPATCH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          run_title="$RUN_NAME"
+          if [[ ! "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]]; then
+            run_title="$RUN_DISPLAY_TITLE"
+          fi
+          if [[ ! "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]]; then
+            echo "::error::Private source CI run title does not match its immutable identity." >&2
+            exit 65
+          fi
+          if [[ "$RUN_NAME" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ && "$RUN_DISPLAY_TITLE" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ && "$RUN_NAME" != "$RUN_DISPLAY_TITLE" ]]; then
+            echo "::error::Private source CI run title fields disagree." >&2
+            exit 65
+          fi
+          [[ -z "$RUN_EVENT" || "$RUN_EVENT" == "pull_request_target" ]] || exit 65
+          [[ -z "$RUN_PATH" || "$RUN_PATH" == ".github/workflows/private-source-ci.yml" || "$RUN_PATH" == ".github/workflows/private-source-ci.yml@"* ]] || exit 65
+          [[ "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]] || exit 65
+          lane="${BASH_REMATCH[1]}"
+          PR_NUMBER="${BASH_REMATCH[2]}"
+          BASE_SHA="${BASH_REMATCH[3]}"
+          HEAD_SHA="${BASH_REMATCH[4]}"
+          EXPECTED_BRANCH=main
+          if [[ "$lane" == "-dev" ]]; then EXPECTED_BRANCH=dev; fi
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || exit 65
+          [[ -n "$AW_DISPATCH_TOKEN" ]] || { echo "::error::AW_DISPATCH_TOKEN is not configured." >&2; exit 77; }
+          pull="$(curl -fsS \
+            --header "Authorization: Bearer $GITHUB_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPOSITORY/pulls/$PR_NUMBER")"
+          if ! jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" --arg branch "$EXPECTED_BRANCH" \
+            '.state == "open" and .base.ref == $branch and .base.sha == $base and .head.sha == $head and .head.repo.full_name == .base.repo.full_name' <<< "$pull" >/dev/null; then
+            echo "Private CI completion is stale; no follow-up is required."
+            exit 0
+          fi
+          REQUEST_ID="private-ci-completed-${GITHUB_REPOSITORY_ID}-${PR_NUMBER}-${RUN_ID}-${RUN_ATTEMPT}"
+          payload="$(jq -cn \
+            --arg request_id "$REQUEST_ID" \
+            --arg repository "$REPOSITORY" \
+            --arg target_branch "$EXPECTED_BRANCH" \
+            --arg head_sha "$HEAD_SHA" \
+            --argjson pr_number "$PR_NUMBER" \
+            '{event_type:"run-pr-governance",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,pr_number:$pr_number,target_branch:$target_branch,head_sha:$head_sha}}')"
+          curl -fsS --retry 2 --retry-delay 1 \
             --request POST \
             --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
             --header "Accept: application/vnd.github+json" \
             --header "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY_OWNER/action-worker/dispatches" \
-            --data '{"event_type":"run-intake"}'
+            --data "$payload" >/dev/null
