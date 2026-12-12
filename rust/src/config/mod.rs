@@ -1,6 +1,9 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "config-access-keys.rs"]
+pub mod access_keys;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Policy {
     pub max_attempts: u32,

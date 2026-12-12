@@ -13,6 +13,18 @@ let d1Binding = null;
 
 const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
 const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
+const ACCESS_GROUPS = ["AIR", "PRO", "MAX", "ULTRA", "AGENT"];
+
+function parseAccessModels(raw) {
+  if (typeof raw !== "string") return { allowAll: false, allowlist: [] };
+  const text = raw.trim();
+  if (!text) return { allowAll: false, allowlist: [] };
+  if (text === "*") return { allowAll: true, allowlist: [] };
+  return {
+    allowAll: false,
+    allowlist: text.split(",").map((part) => part.trim()).filter(Boolean),
+  };
+}
 
 function readString(ptr, len) {
   if (!ptr || !len) return "";
@@ -122,6 +134,8 @@ function collectGatewayConfig(env) {
   let policies = null;
   let models = null;
   let profiles = null;
+  const accessSecrets = {};
+  const accessModels = {};
   for (const [key, value] of Object.entries(env)) {
     if (typeof value !== "string") continue;
     let m = TIER_NODES_PATTERN.exec(key);
@@ -175,6 +189,28 @@ function collectGatewayConfig(env) {
       }
       continue;
     }
+    for (const group of ACCESS_GROUPS) {
+      if (key === "AIG_ACCESS_KEY_" + group) {
+        accessSecrets[group] = value;
+        break;
+      }
+      if (key === "AIG_ACCESS_MODELS_" + group) {
+        accessModels[group] = value;
+        break;
+      }
+    }
+  }
+  const accessKeys = [];
+  for (const group of ACCESS_GROUPS) {
+    const secret = accessSecrets[group];
+    if (!secret) continue;
+    const parsed = parseAccessModels(accessModels[group]);
+    accessKeys.push({
+      group,
+      secret,
+      allow_all: parsed.allowAll,
+      allowlist: parsed.allowlist,
+    });
   }
   return {
     nodes,
@@ -183,6 +219,7 @@ function collectGatewayConfig(env) {
     models: models ?? {},
     provider_profiles: profiles ?? {},
     d1_available: Boolean(tokenStatsD1(env)),
+    access_keys: accessKeys,
   };
 }
 
