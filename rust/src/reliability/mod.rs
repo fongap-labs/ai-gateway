@@ -5,8 +5,6 @@ use serde::{Deserialize, Serialize};
 pub mod retry;
 #[path = "reliability-node-state.rs"]
 pub mod node_state;
-#[path = "reliability-tier1-affinity.rs"]
-pub mod tier1_affinity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

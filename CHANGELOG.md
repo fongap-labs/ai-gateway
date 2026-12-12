@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 维护: 回滚 #675 的 Tier 1 亲和核心合并，恢复可证明来源的主分支状态（#676）；生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关增加 Tier 1 亲和核心：按模型记忆已选节点并在候选仍可用时优先复用，减少同模型请求的节点抖动；生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关接入访问密钥授权：从 Worker 环境收集 `AIG_ACCESS_KEY_*` 与 `AIG_ACCESS_MODELS_*`，在路由规划前按 Bearer 凭证与模型白名单拒绝未授权请求；生产 TypeScript 请求路径不变。
 - 修复: Rust 候选网关在节点选择时跳过冷却中的节点，允许探测态节点，避免把请求派发到已被熔断隔离的候选；生产 TypeScript 请求路径不变。
