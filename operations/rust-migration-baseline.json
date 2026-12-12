@@ -436,6 +436,14 @@
         ],
         "verification": "cargo test 59 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 247747 bytes; gateway_node_availability C-ABI export covered; central naming rules pass; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "d8399712b30a0cddb738ddf48f72baa64687e1d8",
+        "items": [
+          "rust-tier1-affinity"
+        ],
+        "verification": "cargo test 63 passed; cargo build --release --target wasm32-unknown-unknown passed; wasm 249657 bytes; affinity reuse regression covered; central naming rules pass; production_path_unchanged true",
+        "production_path_unchanged": true
       }
     ],
     "remaining": []
