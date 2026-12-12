@@ -121,11 +121,6 @@ thread_local! {
 }
 
 thread_local! {
-    static TIER1_AFFINITY: RefCell<crate::reliability::tier1_affinity::Tier1Affinity> =
-        RefCell::new(crate::reliability::tier1_affinity::Tier1Affinity::default());
-}
-
-thread_local! {
     static ACCESS_KEYS: RefCell<Vec<AccessKeyEntry>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -468,21 +463,8 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                     .then(a.priority.cmp(&b.priority))
                     .then(a.id.cmp(&b.id))
             });
-
-            let key = crate::reliability::tier1_affinity::affinity_key("gateway", &desc.model);
-            let ids: Vec<String> = candidates.iter().map(|node| node.id.clone()).collect();
-            if let Some(preferred) = TIER1_AFFINITY.with(|affinity| {
-                affinity.borrow().select(&key, &ids).map(str::to_string)
-            }) {
-                if let Some(position) = candidates.iter().position(|node| node.id == preferred) {
-                    let node = candidates.remove(position);
-                    candidates.insert(0, node);
-                }
-            }
-
             let node = candidates.first()?;
             let credential = cfg.credentials.get(&node.id)?.clone();
-            TIER1_AFFINITY.with(|affinity| affinity.borrow_mut().remember(&key, &node.id));
             Some(((*node).clone(), credential))
         })
     });
@@ -1136,39 +1118,6 @@ mod tests {
             }
             _ => panic!("expected forward plan"),
         }
-    }
-
-    #[test]
-    fn test_tier1_affinity_prefers_remembered_node() {
-        TIER1_AFFINITY.with(|affinity| affinity.borrow_mut().clear());
-        install_config(
-            vec![
-                make_node("a-first", NodeTier::Tier1, "openai", "https://a.example/v1", "m", "p"),
-                make_node("b-second", NodeTier::Tier1, "openai", "https://b.example/v1", "m", "p"),
-            ],
-            HashMap::from([
-                ("a-first".to_string(), "k".to_string()),
-                ("b-second".to_string(), "k".to_string()),
-            ]),
-        );
-        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
-            RoutePlan::Forward { upstream_url, .. } => {
-                assert!(upstream_url.starts_with("https://a.example/v1"));
-            }
-            _ => panic!("expected forward plan"),
-        }
-        TIER1_AFFINITY.with(|affinity| {
-            affinity
-                .borrow_mut()
-                .remember("gateway|m", "b-second".to_string().as_str());
-        });
-        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
-            RoutePlan::Forward { upstream_url, .. } => {
-                assert!(upstream_url.starts_with("https://b.example/v1"));
-            }
-            _ => panic!("expected forward plan"),
-        }
-        TIER1_AFFINITY.with(|affinity| affinity.borrow_mut().clear());
     }
 
     #[test]
