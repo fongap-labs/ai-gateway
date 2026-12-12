@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增: Rust 候选网关接入访问密钥授权：从 Worker 环境收集 `AIG_ACCESS_KEY_*` 与 `AIG_ACCESS_MODELS_*`，在路由规划前按 Bearer 凭证与模型白名单拒绝未授权请求；生产 TypeScript 请求路径不变。
+- 修复: Rust 候选网关在节点选择时跳过冷却中的节点，允许探测态节点，避免把请求派发到已被熔断隔离的候选；生产 TypeScript 请求路径不变。
 - 维护: notify-action-worker 工作流同步为中央批准模板，补充 `merge_group` 与 `edited` 触发，使合并队列证据可被中央治理识别；不修改产品运行时代码。
 - 新增: Rust 候选网关实现动态重试预算核心：按失败压力、空闲容量、截止时间与派发放大收敛重试上限，并支持独立凭证域的有界扩展；通过 C-ABI 导出，生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关增加节点状态核心：冷却抖动、熔断三态与可用槽位判定，并通过 C-ABI 导出；生产 TypeScript 请求路径不变。
