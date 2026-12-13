@@ -153,6 +153,92 @@ pub fn anthropic_to_openai_response(body: &Value, model: &str, request_id: &str,
     })
 }
 
+fn estimate_text_tokens(text: &str) -> f64 {
+    let mut cjk = 0u64;
+    let mut other = 0u64;
+    for character in text.chars() {
+        let code = character as u32;
+        let is_cjk = (0x1100..=0x11ff).contains(&code)
+            || (0x2e80..=0x31ff).contains(&code)
+            || (0x3400..=0x4dbf).contains(&code)
+            || (0x4e00..=0x9fff).contains(&code)
+            || (0xa960..=0xa97f).contains(&code)
+            || (0xac00..=0xd7af).contains(&code)
+            || (0xf900..=0xfaff).contains(&code)
+            || (0xff66..=0xff9f).contains(&code);
+        if is_cjk {
+            cjk += 1;
+        } else {
+            other += 1;
+        }
+    }
+    cjk as f64 + other as f64 / 4.0
+}
+
+fn count_content(content: Option<&Value>, tokens: &mut f64) {
+    match content {
+        Some(Value::String(text)) => *tokens += estimate_text_tokens(text),
+        Some(Value::Array(blocks)) => {
+            for block in blocks {
+                match block.get("type").and_then(|t| t.as_str()) {
+                    Some("text") => {
+                        *tokens += estimate_text_tokens(
+                            block.get("text").and_then(|t| t.as_str()).unwrap_or(""),
+                        );
+                    }
+                    Some("tool_use") => {
+                        *tokens += estimate_text_tokens(
+                            &block
+                                .get("input")
+                                .cloned()
+                                .unwrap_or(Value::Null)
+                                .to_string(),
+                        );
+                    }
+                    Some("tool_result") => {
+                        if block.get("is_error").and_then(|v| v.as_bool()).unwrap_or(false) {
+                            *tokens += estimate_text_tokens("[Tool execution error]\n");
+                        }
+                        count_content(block.get("content"), tokens);
+                    }
+                    Some("image") => *tokens += 1_600.0,
+                    _ => *tokens += estimate_text_tokens(&block.to_string()),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Local Anthropic-compatible input estimate. It never calls an upstream and never estimates a
+/// provider-reported usage value; it only answers the count_tokens compatibility surface.
+pub fn estimate_anthropic_input_tokens(body: &Value) -> u64 {
+    let mut tokens = 0.0;
+    match body.get("system") {
+        Some(Value::String(text)) => tokens += estimate_text_tokens(text),
+        Some(Value::Array(parts)) => {
+            for part in parts {
+                if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
+                    tokens += estimate_text_tokens(text);
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(messages) = body.get("messages").and_then(|m| m.as_array()) {
+        for message in messages {
+            tokens += 2.0;
+            count_content(message.get("content"), &mut tokens);
+        }
+    }
+    if let Some(tools) = body.get("tools").and_then(|t| t.as_array()) {
+        tokens += tools.len() as f64 * 64.0;
+        let serialized = serde_json::to_string(tools).map(|s| s.len()).unwrap_or(0);
+        tokens += serialized as f64 / 3.0;
+    }
+    tokens.max(1.0).ceil() as u64
+}
+
 pub fn map_finish_reason(stop_reason: &str) -> &'static str {
     match stop_reason {
         "end_turn" | "stop_sequence" => "stop",
@@ -359,6 +445,32 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\"finish_reason\":\"stop\""));
         assert!(text.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_count_tokens_estimates_messages_and_tools() {
+        let empty = json!({"model": "m", "messages": []});
+        assert_eq!(estimate_anthropic_input_tokens(&empty), 1);
+
+        let text = json!({
+            "model": "m",
+            "system": "be helpful",
+            "messages": [{"role": "user", "content": "hello world"}],
+        });
+        assert!(estimate_anthropic_input_tokens(&text) > 1);
+
+        let with_tools = json!({
+            "model": "m",
+            "messages": [{"role": "user", "content": "hello"}],
+            "tools": [{"name": "lookup", "description": "x", "input_schema": {"type": "object"}}],
+        });
+        assert!(estimate_anthropic_input_tokens(&with_tools) > estimate_anthropic_input_tokens(&text));
+
+        let image = json!({
+            "model": "m",
+            "messages": [{"role": "user", "content": [{"type": "image", "source": {}}]}],
+        });
+        assert!(estimate_anthropic_input_tokens(&image) >= 1_600);
     }
 
     #[test]

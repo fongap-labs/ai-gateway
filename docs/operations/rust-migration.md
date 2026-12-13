@@ -18,6 +18,8 @@
 | 节点冷却与熔断回写 | `gateway_record_node_status` | Rust 测试与 workerd 端到端测试 |
 | 等价节点轮换 | `rust/src/lib.rs` | 2 个 Rust 轮换测试，保持 Tier/优先级顺序 |
 | 运行时 limits 注入 | `AIG_UPSTREAM_HEADER_TIMEOUT_MS` 等 | Rust 边界收敛测试、dry-run |
+| 就绪检查与模型目录 | `readiness_plan`、`models_list_plan` | Rust 测试与 workerd 端到端检查 |
+| 本地 Token 计数 | `estimate_anthropic_input_tokens` | Rust 测试与 workerd 端到端检查 |
 | WASM i64 时钟桥接 | `gateway_now_ms` / `BigInt` | workerd 端到端测试发现的回归已修复 |
 
 候选排序仍严格遵守 Tier 与 priority；同一 Tier/priority 内按请求轮换起点。上游 401/403 只隔离当前节点，允许其他凭据候选继续；400/404/413/422 等客户端或端点错误立即停止重试；408/429/5xx 和网络错误在剩余尝试预算与墙钟预算内轮换。请求体上限、冷却时间、故障转移预算和上游头部超时从 Worker 环境读取，并在 Rust 侧按中央边界收敛。
@@ -30,11 +32,11 @@ npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷�
 npm run typecheck         # 生产 TypeScript 类型检查
 ```
 
-2026-12-13 本地结果：Rust 75 个测试通过，WASM 上传 294.03 KiB / gzip 107.24 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
+2026-12-13 本地结果：Rust 81 个测试通过，WASM 上传 317.52 KiB / gzip 115.54 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。本批已由 PR #678 合并为 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`，main CI run `49126596283` 成功。
 
 ## 尚未完成
 
-- P04：Responses/图片/工具调用转换、`/v1/models`、`/metrics`、就绪检查、认证接口、D1 用量与缓存。
+- P04：Responses/图片/工具调用转换、`/metrics`、完整诊断接口、D1 用量与缓存。
 - P05：固定 SHA 的 TypeScript 与 Rust 配对 CPU/内存/流式测量及优化。
 - P06：功能、安全、并发、故障恢复和资源预算全面对照。
 - P07：依据实测选择最终架构并删除重复实现。
@@ -42,6 +44,6 @@ npm run typecheck         # 生产 TypeScript 类型检查
 
 ## 已知限制
 
-- 中央 CI 当前不为本仓库安装 Rust 工具链，`cargo test` 与 WASM 构建是本地门禁；不能把本地结果表述为中央 CI 证据。
+- 中央 CI 当前未执行 Rust 候选的 `cargo test` 与 WASM dry-run，二者仍是本地门禁；不能把本地结果表述为中央 CI 证据。
 - 本地 workerd 的兼容日期落后于 `wrangler.toml` 的生产兼容日期，`check:rust-e2e` 只对本地运行覆盖到受支持的日期；生产打包仍使用原配置。
 - 路线规划会把候选 JSON 序列化到 Worker 胶水层；大请求体和多候选场景的 CPU/内存开销必须在 P05 实测，当前没有性能收益结论。

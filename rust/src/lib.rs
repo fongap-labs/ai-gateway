@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUEST_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -78,6 +78,10 @@ struct GatewayConfigInput {
     access_keys: Vec<AccessKeyEntry>,
     #[serde(default)]
     limits: LimitsInput,
+    #[serde(default)]
+    build_sha: String,
+    #[serde(default)]
+    count_mode: String,
 }
 
 fn clamp_u32(value: Option<u32>, min: u32, max: u32, fallback: u32) -> u32 {
@@ -534,6 +538,188 @@ fn provider_qualifies(node: &RuntimeNode, desc: &RequestDescriptor, cfg: &Gatewa
     native || conversion
 }
 
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let mut diff = left.len() ^ right.len();
+    let max_len = left.len().max(right.len());
+    for index in 0..max_len {
+        diff |= usize::from(left.get(index).copied().unwrap_or(0) ^ right.get(index).copied().unwrap_or(0));
+    }
+    diff == 0
+}
+
+fn access_key_for(input: &RequestInput) -> Option<AccessKeyEntry> {
+    let secret = bearer_secret(input.headers.get("authorization").map(String::as_str))?;
+    ACCESS_KEYS.with(|keys| {
+        keys.borrow()
+            .iter()
+            .find(|entry| constant_time_eq(&entry.secret, secret))
+            .cloned()
+    })
+}
+
+fn readiness_plan() -> RoutePlan {
+    let (build, total, usable, tier1, tier2) = CONFIG.with(|config| {
+        config
+            .borrow()
+            .as_ref()
+            .map(|cfg| {
+                let usable = cfg
+                    .nodes
+                    .iter()
+                    .filter(|node| {
+                        !node.models.is_empty()
+                            && cfg
+                                .credentials
+                                .get(&node.id)
+                                .map(|secret| !secret.is_empty())
+                                .unwrap_or(false)
+                    })
+                    .count();
+                (
+                    cfg.build_sha.clone(),
+                    cfg.nodes.len(),
+                    usable,
+                    cfg.nodes.iter().filter(|node| node.tier == NodeTier::Tier1).count(),
+                    cfg.nodes.iter().filter(|node| node.tier == NodeTier::Tier2).count(),
+                )
+            })
+            .unwrap_or_default()
+    });
+    let status = if usable == 0 {
+        "unconfigured"
+    } else if usable < total {
+        "degraded"
+    } else {
+        "ready"
+    };
+    direct_json(
+        if usable == 0 { 503 } else { 200 },
+        serde_json::json!({
+            "build": build,
+            "status": status,
+            "ready": usable > 0,
+            "degraded": status == "degraded",
+            "nodes_total": total,
+            "nodes_usable": usable,
+            "single_point_of_failure": usable == 1,
+            "tiers": { "tier-1": tier1, "tier-2": tier2 },
+        }),
+    )
+}
+
+fn models_list_plan(input: &RequestInput) -> RoutePlan {
+    #[derive(Default)]
+    struct ModelView {
+        providers: BTreeSet<String>,
+        protocols: BTreeSet<String>,
+        capabilities: Option<HashMap<String, bool>>,
+        visibility: Option<String>,
+    }
+
+    let now = clock::now_ms();
+    let authorized = access_key_for(input);
+    let data = CONFIG.with(|config| {
+        let borrowed = config.borrow();
+        let cfg = borrowed.as_ref()?;
+        let mut views: BTreeMap<String, ModelView> = BTreeMap::new();
+        for (name, model) in &cfg.models {
+            let view = views.entry(name.clone()).or_default();
+            view.capabilities = model.capabilities.clone();
+            view.visibility = model.visibility.clone();
+        }
+        for node in &cfg.nodes {
+            let builtin = ProviderWire::builtin(&node.provider);
+            let profile = cfg
+                .provider_profiles
+                .get(&node.provider)
+                .unwrap_or(&builtin);
+            for model in node.models.keys() {
+                let view = views.entry(model.clone()).or_default();
+                view.providers.insert(node.provider.clone());
+                for surface in &profile.surfaces {
+                    view.protocols.insert(surface.clone());
+                }
+            }
+        }
+        let mut data = Vec::new();
+        for (name, view) in views {
+            if view.providers.is_empty() || view.visibility.as_deref() == Some("internal") {
+                continue;
+            }
+            if let Some(key) = &authorized {
+                let allowed = key.allow_all
+                    || key.allowlist.iter().any(|model| model == &name);
+                if !allowed {
+                    continue;
+                }
+            }
+            let capabilities = view.capabilities.unwrap_or_default();
+            let capability = |name: &str, fallback: bool| {
+                capabilities.get(name).copied().unwrap_or(fallback)
+            };
+            let providers: Vec<&String> = view.providers.iter().collect();
+            data.push(serde_json::json!({
+                "id": name,
+                "object": "model",
+                "created": 0,
+                "owned_by": "ai-gateway",
+                "apiBackend": if providers.len() == 1 { providers[0].as_str() } else { "mixed" },
+                "api_backends": providers,
+                "protocols": view.protocols,
+                "supports_tools": capability("tools", false),
+                "supports_reasoning": capability("reasoning", false),
+                "supports_vision": capability("vision", false),
+                "supports_ocr": capability("ocr", false),
+                "supports_stream": capability("stream", true),
+                "ui_visible": true,
+            }));
+        }
+        Some(data)
+    })
+    .unwrap_or_default();
+    direct_json(
+        200,
+        serde_json::json!({
+            "object": "list",
+            "data": data,
+            "observed_at": iso8601_from_ms(now),
+        }),
+    )
+}
+
+fn iso8601_from_ms(ms: u64) -> String {
+    let seconds = ms / 1_000;
+    let days = (seconds / 86_400) as i64;
+    let remainder = seconds % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        year,
+        month,
+        day,
+        remainder / 3_600,
+        (remainder % 3_600) / 60,
+        remainder % 60
+    )
+}
+
+/// Howard Hinnant's civil-from-days algorithm for UTC timestamps.
+fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    (year, month as u32, day as u32)
+}
+
 fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()> {
     #[cfg(test)]
     ROUTE_PLAN_BUILDS.fetch_add(1, Ordering::Relaxed);
@@ -547,11 +733,13 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
 
     let route = Route::detect(&input.method, &input.pathname);
     match route {
-        Route::Health | Route::Readiness => {
+        Route::Health => {
             let health = HealthResponse { ok: true, service: "ai-gateway", version: "0.1.0" };
             return Ok(direct_json(200, serde_json::to_value(&health).map_err(|_| ())?));
         }
-        Route::Other | Route::Metrics | Route::Models => {
+        Route::Readiness => return Ok(readiness_plan()),
+        Route::Models => return Ok(models_list_plan(&input)),
+        Route::Other | Route::Metrics => {
             return Ok(direct_error(404, "not_found"));
         }
         _ => {}
@@ -586,18 +774,35 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     });
     let has_access_keys = ACCESS_KEYS.with(|keys| !keys.borrow().is_empty());
     if has_access_keys {
-        let is_authorized = ACCESS_KEYS.with(|keys| {
-            let entries = keys.borrow();
-            let Some(secret) = bearer_secret(input.headers.get("authorization").map(String::as_str)) else {
-                return false;
-            };
-            let entry = entries.iter().find(|entry| entry.secret == secret);
-            let catalog = if known_models.is_empty() { None } else { Some(&known_models) };
-            key_allows_model(entry, &logical_model, catalog)
-        });
-        if !is_authorized {
+        let entry = access_key_for(&input);
+        let catalog = if known_models.is_empty() { None } else { Some(&known_models) };
+        if !key_allows_model(entry.as_ref(), &logical_model, catalog) {
             return Ok(direct_error(401, "unauthorized"));
         }
+    }
+
+    if route == Route::AnthropicCountTokens {
+        let mode = CONFIG.with(|config| {
+            config
+                .borrow()
+                .as_ref()
+                .map(|cfg| cfg.count_mode.trim().to_ascii_lowercase())
+                .unwrap_or_else(|| "approximate".to_string())
+        });
+        match mode.as_str() {
+            "" | "approximate" => {}
+            "disabled" => return Ok(direct_error(404, "token_count_disabled")),
+            _ => return Ok(direct_error(500, "invalid_count_mode")),
+        }
+        if body_json.get("messages").and_then(|m| m.as_array()).is_none() {
+            return Ok(direct_error(400, "invalid_request"));
+        }
+        return Ok(direct_json(
+            200,
+            serde_json::json!({
+                "input_tokens": conversion::estimate_anthropic_input_tokens(&body_json),
+            }),
+        ));
     }
 
     let now = clock::now_ms();
@@ -1021,6 +1226,125 @@ mod tests {
     }
 
     #[test]
+    fn test_iso8601_timestamp() {
+        assert_eq!(iso8601_from_ms(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso8601_from_ms(1_700_000_000_000), "2023-11-14T22:13:20Z");
+    }
+
+    #[test]
+    fn test_readiness_reports_unconfigured_and_ready() {
+        let empty = serde_json::to_vec(&serde_json::json!({ "build_sha": "build-empty" })).unwrap();
+        assert!(gateway_init(empty.as_ptr(), empty.len()));
+        match route_for("GET", "/health/ready", None) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 503);
+                let parsed: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(parsed["build"], "build-empty");
+                assert_eq!(parsed["status"], "unconfigured");
+                assert_eq!(parsed["ready"], false);
+            }
+            _ => panic!("expected direct readiness response"),
+        }
+
+        let configured = serde_json::to_vec(&serde_json::json!({
+            "build_sha": "build-ready",
+            "nodes": [make_node("n1", NodeTier::Tier1, "openai", "https://n1.example/v1", "m", "m")],
+            "credentials": { "n1": "k" },
+        }))
+        .unwrap();
+        assert!(gateway_init(configured.as_ptr(), configured.len()));
+        match route_for("GET", "/health/ready", None) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 200);
+                let parsed: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(parsed["build"], "build-ready");
+                assert_eq!(parsed["status"], "ready");
+                assert_eq!(parsed["ready"], true);
+                assert_eq!(parsed["nodes_usable"], 1);
+                assert_eq!(parsed["single_point_of_failure"], true);
+            }
+            _ => panic!("expected direct readiness response"),
+        }
+    }
+
+    #[test]
+    fn test_models_list_respects_visibility_and_access_key_allowlist() {
+        reset_runtime_state();
+        let config = serde_json::to_vec(&serde_json::json!({
+            "nodes": [
+                make_node("a1", NodeTier::Tier1, "anthropic", "https://a.example/v1", "claude-x", "claude-x"),
+                make_node("o1", NodeTier::Tier1, "openai", "https://o.example/v1", "gpt-x", "gpt-x"),
+                make_node("i1", NodeTier::Tier1, "openai", "https://i.example/v1", "internal-x", "internal-x"),
+            ],
+            "credentials": { "a1": "k", "o1": "k", "i1": "k" },
+            "models": {
+                "claude-x": { "capabilities": { "tools": true } },
+                "gpt-x": { "capabilities": { "vision": true } },
+                "internal-x": { "visibility": "internal" },
+            },
+            "access_keys": [{
+                "group": "AIR",
+                "secret": "air-key",
+                "allow_all": false,
+                "allowlist": ["claude-x"],
+            }],
+        }))
+        .unwrap();
+        assert!(gateway_init(config.as_ptr(), config.len()));
+
+        let request = |authorization: Option<&str>| RequestInput {
+            method: "GET".to_string(),
+            pathname: "/v1/models".to_string(),
+            headers: authorization
+                .map(|value| HashMap::from([("authorization".to_string(), value.to_string())]))
+                .unwrap_or_default(),
+            body: None,
+        };
+
+        let anonymous = serde_json::to_vec(&request(None)).unwrap();
+        reset_route_cache();
+        let parsed = match build_route_plan(anonymous.as_ptr(), anonymous.len()).unwrap() {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 200);
+                serde_json::from_str::<Value>(&body).unwrap()
+            }
+            _ => panic!("expected models list"),
+        };
+        let ids: Vec<&str> = parsed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["claude-x", "gpt-x"]);
+        assert_eq!(parsed["data"][0]["supports_tools"], true);
+        assert_eq!(parsed["data"][1]["supports_vision"], true);
+
+        let authorized = serde_json::to_vec(&request(Some("Bearer air-key"))).unwrap();
+        reset_route_cache();
+        let parsed = match build_route_plan(authorized.as_ptr(), authorized.len()).unwrap() {
+            RoutePlan::Direct { body, .. } => serde_json::from_str::<Value>(&body).unwrap(),
+            _ => panic!("expected models list"),
+        };
+        let ids: Vec<&str> = parsed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["claude-x"]);
+        assert_eq!(parsed["object"], "list");
+        assert!(parsed["observed_at"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[test]
+    fn test_access_key_comparison_is_length_independent() {
+        assert!(constant_time_eq("same", "same"));
+        assert!(!constant_time_eq("same", "same-longer"));
+        assert!(!constant_time_eq("same", "diff"));
+    }
+
+    #[test]
     fn test_openai_forward_uses_node_config() {
         install_config(
             vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "gpt-x", "physical-x")],
@@ -1398,27 +1722,49 @@ mod tests {
     }
 
     #[test]
-    fn test_count_tokens_qualifies_only_anthropic_nodes() {
-        install_config(
-            vec![
-                make_node("a0", NodeTier::Tier1, "openai", "https://openai.example/v1", "m", "p"),
-                make_node("a1", NodeTier::Tier1, "anthropic", "https://anthropic.example/v1", "m", "p"),
-            ],
-            HashMap::from([
-                ("a0".to_string(), "k0".to_string()),
-                ("a1".to_string(), "k1".to_string()),
-            ]),
-        );
+    fn test_count_tokens_returns_local_estimate() {
+        install_config(vec![], HashMap::new());
+        match route_for(
+            "POST",
+            "/v1/messages/count_tokens",
+            Some(r#"{"model":"m","messages":[{"role":"user","content":"hello"}]}"#),
+        ) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 200);
+                let parsed: Value = serde_json::from_str(&body).unwrap();
+                assert!(parsed["input_tokens"].as_u64().unwrap_or(0) >= 1);
+            }
+            _ => panic!("expected local count response"),
+        }
+
+        match route_for(
+            "POST",
+            "/v1/messages/count_tokens",
+            Some(r#"{"model":"m"}"#),
+        ) {
+            RoutePlan::Direct { status, .. } => assert_eq!(status, 400),
+            _ => panic!("expected validation failure"),
+        }
+    }
+
+    #[test]
+    fn test_count_tokens_can_be_disabled() {
+        reset_runtime_state();
+        let config = serde_json::to_vec(&serde_json::json!({
+            "count_mode": "disabled",
+        }))
+        .unwrap();
+        assert!(gateway_init(config.as_ptr(), config.len()));
         match route_for(
             "POST",
             "/v1/messages/count_tokens",
             Some(r#"{"model":"m","messages":[]}"#),
         ) {
-            RoutePlan::Forward { upstream_url, headers, .. } => {
-                assert_eq!(upstream_url, "https://anthropic.example/v1/messages/count_tokens");
-                assert!(headers.contains_key("x-api-key"));
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 404);
+                assert!(body.contains("token_count_disabled"));
             }
-            _ => panic!("expected forward plan"),
+            _ => panic!("expected disabled response"),
         }
     }
 
