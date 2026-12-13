@@ -332,6 +332,49 @@
       "follow_ups": ["P05-PERF", "P06-PARITY"]
     },
     {
+      "id": "P04-PROTOCOLS-05",
+      "phase": "P04",
+      "description": "Complete OpenAI Chat to Anthropic tool and vision request conversion plus Anthropic tool_use response mapping.",
+      "depends_on": ["P04-PROTOCOLS-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "acceptance": [
+        "OpenAI function tools and tool_choice map to Anthropic tools and tool_choice.",
+        "OpenAI text, data-URL or remote image parts map to Anthropic text and image blocks.",
+        "Assistant tool_calls and tool messages map to Anthropic tool_use and tool_result blocks.",
+        "Anthropic tool_use responses map back to OpenAI tool_calls, finish_reason and cache-aware usage.",
+        "Invalid tool arguments fail closed instead of silently dropping tool semantics."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 513.79,
+        "observed_gzip_kib": 158.25
+      },
+      "ci": {
+        "local_rust_tests": "105 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 105 passed, 0 failed.",
+        "npm run check:rust-wasm: wrangler dry-run upload 513.79 KiB / gzip 158.25 KiB.",
+        "Unit tests cover tools, tool_choice, data-URL images, tool_use, tool_result, invalid arguments and cache-aware usage.",
+        "npm run check:rust-e2e: an OpenAI Chat tool/vision request routed to the Anthropic node and returned OpenAI tool_calls with prompt_tokens 8 and total_tokens 10."
+      ],
+      "open_issues": [
+        "Remote image URLs are passed through without fetching or content-type validation.",
+        "Responses clients still convert through Chat rather than directly to Anthropic."
+      ],
+      "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
+    },
+    {
       "id": "P04-PROTOCOLS-04",
       "phase": "P04",
       "description": "Convert OpenAI Chat SSE to OpenAI Responses SSE for non-native Responses clients.",
@@ -606,11 +649,11 @@
       "phase": "P04",
       "description": "Add opt-in edge cache reads and writes with canonical v3 keys, caller scoping and JSON safety checks.",
       "depends_on": ["P04-STORAGE-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
-      "implementation_sha": "5a73569",
-      "last_accepted_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "implementation_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "last_accepted_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
       "acceptance": [
         "Cache is opt-in through x-gateway-cache: true and disabled without a strong AIG_EDGE_CACHE_HMAC_KEY.",
         "Canonical v3 keys include route, logical model, caller scope, stream mode and normalized body.",
@@ -631,14 +674,16 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #693 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49163957765 on 89d7ca42bff4919cda508f9defbc892ced7ae329"
       },
       "verification_evidence": [
         "cargo test: 102 passed, 0 failed.",
         "npm run check:rust-wasm: wrangler dry-run upload 497.92 KiB / gzip 154.06 KiB.",
         "npm run check:rust-edge-cache: opt-in, HMAC scope, canonical key, MISS/HIT, credential separation, unsafe tool JSON and zero TTL checks passed.",
         "npm run check:rust-e2e: the workerd harness stored one Chat response, served the second identical request from cache with status HIT and made exactly one upstream call.",
-        "The usage SQL validator and existing failover checks continue to pass."
+        "The usage SQL validator and existing failover checks continue to pass.",
+        "PR #693 merged through the required queue as 89d7ca42bff4919cda508f9defbc892ced7ae329; main CI run 49163957765 succeeded."
       ],
       "open_issues": [
         "Streaming SSE responses are marked MISS but not stored; SSE cache replay remains on the TypeScript path.",
@@ -788,14 +833,16 @@
       "depends_on": [
         "P03-ROUTING-01"
       ],
-      "status": "pending",
+      "status": "accepted",
       "acceptance": [
         "Usage capture preserves model, token, request outcome, and retry amplification semantics.",
         "D1 writes stay within the documented free-tier budget and failure behavior.",
         "Cache reads and writes are explicit and opt-in."
       ],
       "open_issues": [
-        "Rust only detects the D1 binding; it does not persist usage yet."
+        "SSE responses are not replayed from edge cache.",
+        "Daily/weekly aggregation and subscription usage remain on the TypeScript store.",
+        "No local Worker run with a real D1 binding exists; Node SQLite validates the schema contract."
       ],
       "follow_ups": [
         "P05-PERF",

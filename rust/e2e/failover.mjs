@@ -85,6 +85,24 @@ const mock = http.createServer((req, res) => {
       res.end("data: [DONE]\n\n");
       return;
     }
+    if (req.url.startsWith("/anthropic/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: "msg-tool",
+          type: "message",
+          role: "assistant",
+          model: "claude-tool",
+          content: [
+            { type: "text", text: "calling" },
+            { type: "tool_use", id: "toolu_1", name: "lookup", input: { q: "x" } },
+          ],
+          stop_reason: "tool_use",
+          usage: { input_tokens: 5, output_tokens: 2, cache_read_input_tokens: 3 },
+        }),
+      );
+      return;
+    }
     if (req.url.startsWith("/n8/")) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
@@ -176,7 +194,7 @@ const nodes = [
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
-    models: { m: "m" },
+    models: { m: "m", "tool-model": "claude-tool" },
     priority: 0,
   },
 ];
@@ -484,6 +502,56 @@ try {
   if (cacheCalls.length !== 1) failures.push(`cache upstream calls ${cacheCalls.length}`);
   if (calls[9]?.url !== "/n8/v1/chat/completions") failures.push(`cache call ${calls[9]?.url}`);
 
+  const toolResponse = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "tool-model",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "inspect" },
+            { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+          ],
+        },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "lookup",
+            description: "find",
+            parameters: { type: "object", properties: { q: { type: "string" } } },
+          },
+        },
+      ],
+      tool_choice: { type: "function", function: { name: "lookup" } },
+    }),
+  });
+  const toolBody = await toolResponse.json();
+  if (toolResponse.status !== 200) failures.push(`tool status ${toolResponse.status}`);
+  if (toolBody.choices?.[0]?.message?.tool_calls?.[0]?.function?.name !== "lookup") {
+    failures.push(`tool response ${JSON.stringify(toolBody)}`);
+  }
+  if (toolBody.choices?.[0]?.finish_reason !== "tool_calls") {
+    failures.push(`tool finish ${toolBody.choices?.[0]?.finish_reason}`);
+  }
+  if (toolBody.usage?.prompt_tokens !== 8 || toolBody.usage?.total_tokens !== 10) {
+    failures.push(`tool usage ${JSON.stringify(toolBody.usage)}`);
+  }
+  if (calls[10]?.url !== "/anthropic/v1/messages") failures.push(`tool call ${calls[10]?.url}`);
+  const anthropicRequest = JSON.parse(calls[10]?.body || "{}");
+  if (anthropicRequest.tools?.[0]?.name !== "lookup") {
+    failures.push(`tool request definitions ${JSON.stringify(anthropicRequest.tools)}`);
+  }
+  if (anthropicRequest.tool_choice?.type !== "tool" || anthropicRequest.tool_choice?.name !== "lookup") {
+    failures.push(`tool request choice ${JSON.stringify(anthropicRequest.tool_choice)}`);
+  }
+  if (anthropicRequest.messages?.[0]?.content?.[1]?.type !== "image") {
+    failures.push(`tool request image ${JSON.stringify(anthropicRequest.messages?.[0]?.content)}`);
+  }
+
   const prepared = [];
   const fakeDb = {
     prepare(sql) {
@@ -665,10 +733,10 @@ try {
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 10")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 11")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 10")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 11")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
   if (!metricsAfterBody.includes("gateway_client_failures_total 0")) {

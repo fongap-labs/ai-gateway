@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "87429b184446e3327a331b275d19a8b311a9e014",
-    "note": "P04 usage parity merge via PR #692: cache tokens, TTFT buckets, streaming usage and upstream attempts. Main CI run 49160675561 succeeded. Production remains on the TypeScript path."
+    "sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+    "note": "P04 opt-in edge cache merge via PR #693: v3 keys, HMAC scoping and workerd MISS/HIT replay. Main CI run 49163957765 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -579,11 +579,20 @@
         "status": "merged"
       },
       {
-        "sha": "5a73569",
+        "sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
         "items": [
           "opt-in-edge-cache"
         ],
         "verification": "cargo test 102 passed; wrangler deploy --dry-run upload 497.92 KiB / gzip 154.06 KiB; edge cache unit checks and workerd MISS/HIT replay passed; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "openai-anthropic-tools-vision"
+        ],
+        "verification": "cargo test 105 passed; wrangler deploy --dry-run upload 513.79 KiB / gzip 158.25 KiB; OpenAI tool/vision request and Anthropic tool_use response passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -679,14 +688,20 @@
     {
       "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
       "branch": "feat/rust-edge-cache",
-      "implementation_sha": "5a73569",
+      "merged_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "status": "merged"
+    },
+    {
+      "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "branch": "feat/rust-openai-anthropic-tools",
+      "implementation_sha": "pending_merge",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
-    "branch": "feat/rust-edge-cache",
-    "implementation_sha": "5a73569",
+    "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+    "branch": "feat/rust-openai-anthropic-tools",
+    "implementation_sha": "pending_merge",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

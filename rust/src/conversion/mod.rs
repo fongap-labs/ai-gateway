@@ -49,6 +49,61 @@ pub fn openai_to_anthropic_request(body: &mut Value) -> Result<(), String> {
         }
     }
 
+    // Convert OpenAI function tools into Anthropic tool definitions.
+    if let Some(tools) = obj.remove("tools") {
+        let tools = tools
+            .as_array()
+            .ok_or("tools must be an array")?
+            .iter()
+            .map(|tool| {
+                if tool.get("type").and_then(|value| value.as_str()) != Some("function") {
+                    return Err("only function tools are convertible".to_string());
+                }
+                let function = tool
+                    .get("function")
+                    .ok_or_else(|| "function tool definition is required".to_string())?;
+                let name = function
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .ok_or_else(|| "function tool name is required".to_string())?;
+                let mut converted = Map::new();
+                converted.insert("name".to_string(), json!(name));
+                if let Some(description) = function.get("description") {
+                    converted.insert("description".to_string(), description.clone());
+                }
+                if let Some(parameters) = function.get("parameters") {
+                    converted.insert("input_schema".to_string(), parameters.clone());
+                } else {
+                    converted.insert("input_schema".to_string(), json!({"type": "object"}));
+                }
+                Ok(Value::Object(converted))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        obj.insert("tools".to_string(), Value::Array(tools));
+    }
+
+    // Convert OpenAI tool_choice values into Anthropic tool_choice values.
+    if let Some(choice) = obj.remove("tool_choice") {
+        let mapped = match &choice {
+            Value::String(value) => match value.as_str() {
+                "auto" => json!({"type": "auto"}),
+                "required" => json!({"type": "any"}),
+                "none" => json!({"type": "none"}),
+                _ => return Err("unsupported tool_choice".to_string()),
+            },
+            Value::Object(record) => {
+                let name = record
+                    .get("function")
+                    .and_then(|function| function.get("name"))
+                    .and_then(|value| value.as_str())
+                    .ok_or("tool_choice function name is required")?;
+                json!({"type": "tool", "name": name})
+            }
+            _ => return Err("tool_choice must be a string or object".to_string()),
+        };
+        obj.insert("tool_choice".to_string(), mapped);
+    }
+
     // Drop OpenAI-only fields that Anthropic rejects.
     for key in [
         "frequency_penalty",
@@ -61,6 +116,7 @@ pub fn openai_to_anthropic_request(body: &mut Value) -> Result<(), String> {
         "user",
         "logit_bias",
         "parallel_tool_calls",
+        "stream_options",
     ] {
         obj.remove(key);
     }
@@ -702,25 +758,122 @@ fn extract_text(content: Option<&Value>) -> Option<String> {
     }
 }
 
-fn convert_message(message: &Value) -> Result<Value, String> {
-    let role = message.get("role").and_then(|r| r.as_str()).unwrap_or("user");
-    let anthropic_role = match role {
-        "assistant" => "assistant",
-        _ => "user",
+fn openai_image_source(part: &Value) -> Result<Value, String> {
+    let url = match part.get("image_url") {
+        Some(Value::String(url)) => url.clone(),
+        Some(Value::Object(record)) => record
+            .get("url")
+            .and_then(|value| value.as_str())
+            .ok_or("image_url.url is required")?
+            .to_string(),
+        _ => return Err("image_url is required".to_string()),
     };
-    let content = match message.get("content") {
-        Some(Value::String(s)) => Value::String(s.clone()),
+    if let Some(rest) = url.strip_prefix("data:") {
+        let (metadata, data) = rest
+            .split_once(',')
+            .ok_or("data URL is malformed")?;
+        let media_type = metadata
+            .strip_suffix(";base64")
+            .ok_or("only base64 data URLs are supported")?;
+        if data.is_empty() {
+            return Err("data URL payload is empty".to_string());
+        }
+        return Ok(json!({
+            "type": "image",
+            "source": { "type": "base64", "media_type": media_type, "data": data },
+        }));
+    }
+    Ok(json!({
+        "type": "image",
+        "source": { "type": "url", "url": url },
+    }))
+}
+
+fn openai_content_blocks(content: Option<&Value>, allow_images: bool) -> Result<Vec<Value>, String> {
+    let mut blocks = Vec::new();
+    match content {
+        Some(Value::String(text)) => {
+            if !text.is_empty() {
+                blocks.push(json!({"type": "text", "text": text}));
+            }
+        }
         Some(Value::Array(parts)) => {
-            let mut converted: Vec<Value> = Vec::new();
             for part in parts {
-                match part.get("type").and_then(|t| t.as_str()) {
-                    Some("text") => converted.push(json!({"type": "text", "text": part.get("text").cloned().unwrap_or(Value::String(String::new()))})),
-                    _ => {} // image and other parts are not yet supported in conversion
+                match part.get("type").and_then(|value| value.as_str()) {
+                    Some("text" | "input_text" | "output_text") => blocks.push(json!({
+                        "type": "text",
+                        "text": part.get("text").and_then(|value| value.as_str()).unwrap_or(""),
+                    })),
+                    Some("image_url") if allow_images => blocks.push(openai_image_source(part)?),
+                    Some("image_url") => return Err("images are not valid in this message".to_string()),
+                    Some(_) => return Err("unsupported OpenAI content part".to_string()),
+                    None => return Err("OpenAI content part type is required".to_string()),
                 }
             }
-            Value::Array(converted)
         }
-        _ => Value::String(String::new()),
+        Some(Value::Null) | None => {}
+        _ => return Err("message content must be a string or array".to_string()),
+    }
+    Ok(blocks)
+}
+
+fn openai_tool_arguments(call: &Value) -> Result<Value, String> {
+    let raw = call
+        .get("function")
+        .and_then(|function| function.get("arguments"))
+        .and_then(|value| value.as_str())
+        .unwrap_or("{}");
+    if raw.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_str(raw).map_err(|_| "tool arguments must be valid JSON".to_string())
+}
+
+fn convert_message(message: &Value) -> Result<Value, String> {
+    let role = message.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+    if role == "tool" {
+        let tool_use_id = message
+            .get("tool_call_id")
+            .and_then(|value| value.as_str())
+            .ok_or("tool message tool_call_id is required")?;
+        let content = extract_text(message.get("content")).unwrap_or_default();
+        return Ok(json!({
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": tool_use_id,
+                "content": content,
+            }],
+        }));
+    }
+
+    let anthropic_role = if role == "assistant" { "assistant" } else { "user" };
+    let mut content = openai_content_blocks(message.get("content"), role != "assistant")?;
+    if role == "assistant" {
+        if let Some(tool_calls) = message.get("tool_calls").and_then(|value| value.as_array()) {
+            for call in tool_calls {
+                let id = call
+                    .get("id")
+                    .and_then(|value| value.as_str())
+                    .ok_or("tool call id is required")?;
+                let name = call
+                    .get("function")
+                    .and_then(|function| function.get("name"))
+                    .and_then(|value| value.as_str())
+                    .ok_or("tool call name is required")?;
+                content.push(json!({
+                    "type": "tool_use",
+                    "id": id,
+                    "name": name,
+                    "input": openai_tool_arguments(call)?,
+                }));
+            }
+        }
+    }
+    let content = if content.is_empty() {
+        Value::String(String::new())
+    } else {
+        Value::Array(content)
     };
     let mut out = Map::new();
     out.insert("role".to_string(), Value::String(anthropic_role.to_string()));
@@ -730,26 +883,67 @@ fn convert_message(message: &Value) -> Result<Value, String> {
 
 /// Convert an Anthropic messages JSON response into an OpenAI chat.completion JSON response.
 pub fn anthropic_to_openai_response(body: &Value, model: &str, request_id: &str, created: u64) -> Value {
-    let content: String = body
+    let parts = body
         .get("content")
         .and_then(|c| c.as_array())
-        .map(|parts| {
-            parts.iter()
-                .filter_map(|p| {
-                    if p.get("type").and_then(|t| t.as_str()) == Some("text") {
-                        p.get("text").and_then(|t| t.as_str())
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<&str>>()
-                .join("")
-        })
+        .cloned()
         .unwrap_or_default();
+    let text = parts
+        .iter()
+        .filter_map(|part| {
+            if part.get("type").and_then(|value| value.as_str()) == Some("text") {
+                part.get("text").and_then(|value| value.as_str())
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<&str>>()
+        .join("");
+    let tool_calls: Vec<Value> = parts
+        .iter()
+        .filter(|part| part.get("type").and_then(|value| value.as_str()) == Some("tool_use"))
+        .filter_map(|part| {
+            let id = part.get("id").and_then(|value| value.as_str())?;
+            let name = part.get("name").and_then(|value| value.as_str())?;
+            let arguments = part
+                .get("input")
+                .cloned()
+                .unwrap_or_else(|| json!({}))
+                .to_string();
+            Some(json!({
+                "id": id,
+                "type": "function",
+                "function": { "name": name, "arguments": arguments },
+            }))
+        })
+        .collect();
     let stop_reason = body.get("stop_reason").and_then(|s| s.as_str()).unwrap_or("end_turn");
     let usage = body.get("usage").cloned().unwrap_or(json!({}));
     let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
     let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cache_creation = usage
+        .get("cache_creation_input_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let cache_read = usage
+        .get("cache_read_input_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let prompt_tokens = input_tokens + cache_creation + cache_read;
+    let mut message = Map::new();
+    message.insert("role".to_string(), json!("assistant"));
+    message.insert("content".to_string(), json!(text));
+    if !tool_calls.is_empty() {
+        message.insert("tool_calls".to_string(), Value::Array(tool_calls));
+    }
+    let mut usage_json = json!({
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": output_tokens,
+        "total_tokens": prompt_tokens + output_tokens,
+    });
+    if cache_read > 0 {
+        usage_json["prompt_tokens_details"] = json!({ "cached_tokens": cache_read });
+    }
     json!({
         "id": request_id,
         "object": "chat.completion",
@@ -757,14 +951,10 @@ pub fn anthropic_to_openai_response(body: &Value, model: &str, request_id: &str,
         "model": model,
         "choices": [{
             "index": 0,
-            "message": { "role": "assistant", "content": content },
+            "message": Value::Object(message),
             "finish_reason": map_finish_reason(stop_reason),
         }],
-        "usage": {
-            "prompt_tokens": input_tokens,
-            "completion_tokens": output_tokens,
-            "total_tokens": input_tokens + output_tokens,
-        },
+        "usage": usage_json,
     })
 }
 
@@ -1726,6 +1916,85 @@ mod tests {
         let mut body = json!({"model": "m", "messages": [], "stop": "END"});
         openai_to_anthropic_request(&mut body).unwrap();
         assert_eq!(body["stop_sequences"], json!(["END"]));
+    }
+
+    #[test]
+    fn test_request_conversion_openai_tools_and_vision() {
+        let mut body = json!({
+            "model": "gpt-x",
+            "messages": [
+                {"role": "system", "content": "be helpful"},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "what is this?"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+                ]},
+                {"role": "assistant", "content": [{"type": "text", "text": "checking"}], "tool_calls": [
+                    {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{\"q\":\"x\"}"}}
+                ]},
+                {"role": "tool", "tool_call_id": "call_1", "content": "result"}
+            ],
+            "tools": [{"type": "function", "function": {
+                "name": "lookup", "description": "find", "parameters": {"type": "object"}
+            }}],
+            "tool_choice": {"type": "function", "function": {"name": "lookup"}},
+            "max_tokens": 64,
+        });
+        openai_to_anthropic_request(&mut body).unwrap();
+        assert_eq!(body["system"], "be helpful");
+        assert_eq!(body["messages"][0]["content"][0]["type"], "text");
+        assert_eq!(body["messages"][0]["content"][1]["type"], "image");
+        assert_eq!(body["messages"][0]["content"][1]["source"]["type"], "base64");
+        assert_eq!(body["messages"][0]["content"][1]["source"]["media_type"], "image/png");
+        assert_eq!(body["messages"][1]["content"][0]["type"], "text");
+        assert_eq!(body["messages"][1]["content"][1]["type"], "tool_use");
+        assert_eq!(body["messages"][1]["content"][1]["input"]["q"], "x");
+        assert_eq!(body["messages"][2]["content"][0]["type"], "tool_result");
+        assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call_1");
+        assert_eq!(body["tools"][0]["name"], "lookup");
+        assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
+        assert_eq!(body["tool_choice"]["type"], "tool");
+        assert_eq!(body["tool_choice"]["name"], "lookup");
+    }
+
+    #[test]
+    fn test_request_conversion_rejects_invalid_tool_arguments() {
+        let mut body = json!({
+            "model": "gpt-x",
+            "messages": [
+                {"role": "assistant", "tool_calls": [
+                    {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "not-json"}}
+                ]}
+            ]
+        });
+        assert!(openai_to_anthropic_request(&mut body).is_err());
+    }
+
+    #[test]
+    fn test_response_conversion_tool_calls_and_cache_usage() {
+        let anthropic = json!({
+            "content": [
+                {"type": "text", "text": "calling"},
+                {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {"q": "x"}}
+            ],
+            "stop_reason": "tool_use",
+            "usage": {
+                "input_tokens": 3,
+                "output_tokens": 2,
+                "cache_creation_input_tokens": 2,
+                "cache_read_input_tokens": 4
+            },
+        });
+        let openai = anthropic_to_openai_response(&anthropic, "m", "req-1", 100);
+        assert_eq!(openai["choices"][0]["message"]["content"], "calling");
+        assert_eq!(openai["choices"][0]["message"]["tool_calls"][0]["id"], "toolu_1");
+        assert_eq!(
+            openai["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"],
+            "{\"q\":\"x\"}"
+        );
+        assert_eq!(openai["choices"][0]["finish_reason"], "tool_calls");
+        assert_eq!(openai["usage"]["prompt_tokens"], 9);
+        assert_eq!(openai["usage"]["prompt_tokens_details"]["cached_tokens"], 4);
+        assert_eq!(openai["usage"]["total_tokens"], 11);
     }
 
     #[test]
