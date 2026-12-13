@@ -615,7 +615,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "e246cc5",
         "items": [
           "image-generation-e2e"
         ],
@@ -739,14 +739,14 @@
     {
       "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
       "branch": "feat/rust-image-e2e",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "e246cc5",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
     "branch": "feat/rust-image-e2e",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "e246cc5",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

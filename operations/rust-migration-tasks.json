@@ -520,7 +520,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "e246cc5",
       "last_accepted_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
       "acceptance": [
         "POST /v1/images/generations routes to an image-capable node and returns its JSON payload.",
