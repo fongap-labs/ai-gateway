@@ -570,16 +570,17 @@ async function dispatchRequest(request, env) {
         if (conversion === "anthropic_to_openai") {
           if (!upstreamResponse.ok) {
             await upstreamResponse.body?.cancel().catch(() => {});
+            const errorCode = "upstream_error";
             return new Response(
               JSON.stringify({
                 type: "error",
-                error: { type: "api_error", message: "upstream_error" },
+                error: { type: "api_error", message: errorCode },
               }),
               {
                 status: upstreamResponse.status,
                 headers: {
                   "content-type": "application/json",
-                  "x-gateway-error-code": "upstream_error",
+                  "x-gateway-error-code": errorCode,
                 },
               },
             );
