@@ -1039,9 +1039,6 @@ fn build_candidate(
         conversion = Some("responses_to_chat".to_string());
         Some(converted.to_string())
     } else if needs_openai_conversion {
-        if body_json.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
-            return Err(());
-        }
         let mut converted = body_json.clone();
         converted["model"] = Value::String(physical.to_string());
         conversion::anthropic_messages_to_openai_chat_request(&mut converted).map_err(|_| ())?;
@@ -1519,7 +1516,27 @@ mod tests {
     }
 
     #[test]
-    fn test_anthropic_stream_conversion_fails_closed() {
+    fn test_anthropic_stream_conversion_specific_model() {
+        install_config(
+            vec![make_node("n6", NodeTier::Tier1, "openai", "https://n6.example/v1", "stream-cross", "stream-cross")],
+            HashMap::from([("n6".to_string(), "k6".to_string())]),
+        );
+        match route_for(
+            "POST",
+            "/v1/messages",
+            Some(r#"{"model":"stream-cross","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}"#),
+        ) {
+            RoutePlan::Forward { conversion, body, .. } => {
+                assert_eq!(conversion, Some("anthropic_to_openai".to_string()));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["stream"], true);
+            }
+            _ => panic!("expected stream conversion plan"),
+        }
+    }
+
+    #[test]
+    fn test_anthropic_stream_conversion_plan() {
         install_config(
             vec![make_node("o1", NodeTier::Tier1, "openai", "https://openai.example/v1", "m", "m")],
             HashMap::from([("o1".to_string(), "k".to_string())]),
@@ -1529,11 +1546,12 @@ mod tests {
             "/v1/messages",
             Some(r#"{"model":"m","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}"#),
         ) {
-            RoutePlan::Direct { status, body, .. } => {
-                assert_eq!(status, 503);
-                assert!(body.contains("conversion_failed"));
+            RoutePlan::Forward { conversion, body, .. } => {
+                assert_eq!(conversion, Some("anthropic_to_openai".to_string()));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["stream"], true);
             }
-            _ => panic!("expected conversion failure"),
+            _ => panic!("expected stream conversion plan"),
         }
     }
 
@@ -2282,11 +2300,12 @@ mod tests {
     }
 }
 
-use crate::conversion::AnthropicSseToOpenAiChat;
+use crate::conversion::{AnthropicSseToOpenAiChat, OpenAiChatSseToAnthropic};
 use std::sync::atomic::AtomicU32;
 
 thread_local! {
     static STREAMS: RefCell<HashMap<u32, AnthropicSseToOpenAiChat>> = RefCell::new(HashMap::new());
+    static ANTHROPIC_STREAMS: RefCell<HashMap<u32, OpenAiChatSseToAnthropic>> = RefCell::new(HashMap::new());
 }
 static STREAM_ID_COUNTER: AtomicU32 = AtomicU32::new(1);
 
@@ -2376,6 +2395,59 @@ pub extern "C" fn gateway_stream_close(id: u32) -> u64 {
         let mut streams = s.borrow_mut();
         match streams.remove(&id) {
             Some(mut conv) => write_output(conv.close()),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_anthropic_new(init_ptr: *const u8, init_len: usize) -> u32 {
+    let slice = unsafe {
+        if init_ptr.is_null() || init_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(init_ptr, init_len)
+    };
+    let init: StreamInit = match serde_json::from_slice(slice) {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    let converter = OpenAiChatSseToAnthropic::new(init.model, init.request_id);
+    let id = STREAM_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    ANTHROPIC_STREAMS.with(|streams| {
+        streams.borrow_mut().insert(id, converter);
+    });
+    id
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_anthropic_feed(
+    id: u32,
+    chunk_ptr: *const u8,
+    chunk_len: usize,
+) -> u64 {
+    let chunk = unsafe {
+        if chunk_ptr.is_null() || chunk_len == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(chunk_ptr, chunk_len)
+        }
+    };
+    ANTHROPIC_STREAMS.with(|streams| {
+        let mut streams = streams.borrow_mut();
+        match streams.get_mut(&id) {
+            Some(converter) => write_output(converter.feed(chunk)),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_anthropic_close(id: u32) -> u64 {
+    ANTHROPIC_STREAMS.with(|streams| {
+        let mut streams = streams.borrow_mut();
+        match streams.remove(&id) {
+            Some(mut converter) => write_output(converter.close()),
             None => 0,
         }
     })
@@ -2476,6 +2548,27 @@ mod stream_tests {
         let ptr = gateway_stream_close(id);
         let out = String::from_utf8(read_output(ptr)).unwrap();
         assert!(out.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_anthropic_stream_export_roundtrip() {
+        let init = serde_json::json!({
+            "model": "m",
+            "request_id": "req-1",
+            "created": 1,
+        });
+        let init_bytes = serde_json::to_vec(&init).unwrap();
+        let id = gateway_stream_anthropic_new(init_bytes.as_ptr(), init_bytes.len());
+        assert!(id > 0);
+        let chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"hey\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        let ptr = gateway_stream_anthropic_feed(id, chunk.as_ptr(), chunk.len());
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(out.contains("message_start"));
+        assert!(out.contains("\"text\":\"hey\""));
+        assert!(out.contains("message_stop"));
+        let ptr = gateway_stream_anthropic_close(id);
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(!out.contains("[DONE]"));
     }
 
     #[test]

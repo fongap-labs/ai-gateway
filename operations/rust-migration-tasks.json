@@ -332,6 +332,49 @@
       "follow_ups": ["P05-PERF", "P06-PARITY"]
     },
     {
+      "id": "P04-PROTOCOLS-03",
+      "phase": "P04",
+      "description": "Convert OpenAI Chat SSE to Anthropic Messages SSE for non-native Anthropic clients.",
+      "depends_on": ["P04-PROTOCOLS-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+      "acceptance": [
+        "OpenAI Chat SSE text deltas map to Anthropic content_block_delta text events.",
+        "OpenAI tool_call deltas map to Anthropic tool_use content blocks and input_json_delta events.",
+        "Finish reasons and usage map to Anthropic message_delta and message_stop.",
+        "The upstream first-event guard uses the OpenAI protocol for this conversion.",
+        "The production TypeScript stream adapter is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 428.87,
+        "observed_gzip_kib": 142.8
+      },
+      "ci": {
+        "local_rust_tests": "99 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 99 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 99 tests, wrangler dry-run upload 428.87 KiB / gzip 142.80 KiB.",
+        "npm run check:rust-e2e: an Anthropic Messages stream request routed to an OpenAI node and returned message_start, streamed text and message_stop without [DONE].",
+        "Converter unit tests cover text deltas and tool-call input_json_delta events."
+      ],
+      "open_issues": [
+        "Interleaved multiple tool calls and malformed SSE events are not fuzzed.",
+        "Usage in SSE is only carried when the upstream includes a usage chunk."
+      ],
+      "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
       "id": "P04-PROTOCOLS-01",
       "phase": "P04",
       "description": "Convert non-streaming Anthropic Messages requests to OpenAI Chat Completions and convert the upstream response back to the Anthropic envelope.",
@@ -516,11 +559,11 @@
       "phase": "P04",
       "description": "Capture core delivered and upstream token usage from Rust candidate responses and buffer compatible D1 upserts.",
       "depends_on": ["P03-ROUTING-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
-      "implementation_sha": "b030805",
-      "last_accepted_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+      "implementation_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+      "last_accepted_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
       "acceptance": [
         "Successful JSON responses extract OpenAI, Responses or Anthropic usage and upsert hourly, model-hourly and totals rows.",
         "Failed or streaming responses record an upstream or missing usage event without fabricating tokens.",
@@ -541,12 +584,14 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #689 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49152829057 on 2e9d4c5f62aafdc54015f3b3d218892cba1b98fe"
       },
       "verification_evidence": [
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 95 tests, wrangler dry-run upload 403.90 KiB / gzip 137.44 KiB.",
         "npm run check:rust-e2e: a fake D1 recorded six SQL statements; delivered rows carried input=3, output=2, total=5 and the normalized model key; upstream missing rows were separate.",
-        "Worker request paths capture usage for chat, messages, responses and image routes while skipping count_tokens and model catalog."
+        "Worker request paths capture usage for chat, messages, responses and image routes while skipping count_tokens and model catalog.",
+        "PR #689 merged through the required queue as 2e9d4c5f62aafdc54015f3b3d218892cba1b98fe; main CI run 49152829057 succeeded."
       ],
       "open_issues": [
         "Cache creation/read token columns are not populated from provider usage.",

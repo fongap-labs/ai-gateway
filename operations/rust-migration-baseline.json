@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
-    "note": "PR #688 final state sync merged after PR #687 CORS. Main CI run 49150074204 succeeded. Production remains on the TypeScript path."
+    "sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+    "note": "P04 core D1 usage capture merged via PR #689: delivered/upstream hourly, model and totals rows. Main CI run 49152829057 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -543,11 +543,20 @@
         "status": "merged"
       },
       {
-        "sha": "b030805",
+        "sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
         "items": [
           "core-d1-usage-capture"
         ],
         "verification": "cargo test 95 passed; wrangler deploy --dry-run upload 403.90 KiB / gzip 137.44 KiB; fake D1 delivered/upstream SQL assertions passed in workerd harness; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "anthropic-stream-to-openai-chat"
+        ],
+        "verification": "cargo test 99 passed; wrangler deploy --dry-run upload 428.87 KiB / gzip 142.80 KiB; Anthropic SSE stream conversion passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -619,14 +628,20 @@
     {
       "start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
       "branch": "feat/rust-d1-usage",
-      "implementation_sha": "b030805",
+      "merged_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+      "status": "merged"
+    },
+    {
+      "start_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+      "branch": "feat/rust-anthropic-openai-stream",
+      "implementation_sha": "pending_merge",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
-    "branch": "feat/rust-d1-usage",
-    "implementation_sha": "b030805",
+    "start_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
+    "branch": "feat/rust-anthropic-openai-stream",
+    "implementation_sha": "pending_merge",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

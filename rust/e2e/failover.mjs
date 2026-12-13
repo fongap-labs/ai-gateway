@@ -69,6 +69,14 @@ const mock = http.createServer((req, res) => {
       );
       return;
     }
+    if (req.url.startsWith("/n6/")) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"content":"stream-cross-ok"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\n');
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "from-n2", choices: [{ message: { content: "ok" } }] }));
   });
@@ -120,6 +128,13 @@ const nodes = [
     priority: 0,
   },
   {
+    id: "n6",
+    provider: "openai",
+    base_url: `http://127.0.0.1:${mockPort}/n6/v1`,
+    models: { "stream-cross": "stream-cross" },
+    priority: 0,
+  },
+  {
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
@@ -134,6 +149,7 @@ const credentials = {
   n3: "k3",
   n4: "k4",
   n5: "k5",
+  n6: "k6",
   "a-anthropic": "ka",
 };
 
@@ -224,7 +240,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 7) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 8) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -339,21 +355,28 @@ try {
   if (crossBody.usage?.input_tokens !== 3) failures.push(`cross usage ${JSON.stringify(crossBody.usage)}`);
   if (calls[5]?.url !== "/n4/v1/chat/completions") failures.push(`cross call ${calls[5]?.url}`);
 
-  const crossStream = await fetch(`${base}/v1/messages`, {
+  const crossSse = await fetch(`${base}/v1/messages`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      model: "cross",
+      model: "stream-cross",
       max_tokens: 16,
       stream: true,
       messages: [{ role: "user", content: "hi" }],
     }),
   });
-  if (crossStream.status !== 503) failures.push(`cross stream status ${crossStream.status}`);
-  if (crossStream.headers.get("x-gateway-error-code") !== "conversion_failed") {
-    failures.push(`cross stream code ${crossStream.headers.get("x-gateway-error-code")}`);
+  const crossSseBody = await crossSse.text();
+  if (crossSse.status !== 200) failures.push(`cross sse status ${crossSse.status}`);
+  if (!(crossSse.headers.get("content-type") || "").includes("text/event-stream")) {
+    failures.push(`cross sse content-type ${crossSse.headers.get("content-type")}`);
   }
-  if (calls.length !== 6) failures.push(`stream conversion dispatched upstream: ${calls.length}`);
+  if (!crossSseBody.includes("message_start") || !crossSseBody.includes("stream-cross-ok")) {
+    failures.push(`cross sse body ${crossSseBody}`);
+  }
+  if (!crossSseBody.includes("message_stop") || crossSseBody.includes("[DONE]")) {
+    failures.push(`cross sse terminal ${crossSseBody}`);
+  }
+  if (calls[6]?.url !== "/n6/v1/chat/completions") failures.push(`cross sse call ${calls[6]?.url}`);
 
   const responses = await fetch(`${base}/v1/responses`, {
     method: "POST",
@@ -369,7 +392,7 @@ try {
   if (responsesBody.usage?.total_tokens !== 7) {
     failures.push(`responses usage ${JSON.stringify(responsesBody.usage)}`);
   }
-  if (calls[6]?.url !== "/n5/v1/chat/completions") failures.push(`responses call ${calls[6]?.url}`);
+  if (calls[7]?.url !== "/n5/v1/chat/completions") failures.push(`responses call ${calls[7]?.url}`);
 
   const responsesStream = await fetch(`${base}/v1/responses`, {
     method: "POST",
@@ -377,7 +400,7 @@ try {
     body: JSON.stringify({ model: "resp", input: "hi", stream: true }),
   });
   if (responsesStream.status !== 503) failures.push(`responses stream ${responsesStream.status}`);
-  if (calls.length !== 7) failures.push(`responses stream dispatched upstream: ${calls.length}`);
+  if (calls.length !== 8) failures.push(`responses stream dispatched upstream: ${calls.length}`);
 
   const prepared = [];
   const fakeDb = {
@@ -443,10 +466,10 @@ try {
   if (!metricsAfterBody.includes("gateway_client_requests_total 8")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 6")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 7")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_failures_total 2")) {
+  if (!metricsAfterBody.includes("gateway_client_failures_total 1")) {
     failures.push(`failure metrics ${metricsAfterBody.slice(0, 300)}`);
   }
 } finally {

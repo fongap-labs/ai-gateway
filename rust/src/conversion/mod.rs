@@ -998,6 +998,312 @@ impl AnthropicSseToOpenAiChat {
     }
 }
 
+/// Incremental converter: OpenAI Chat SSE -> Anthropic Messages SSE.
+pub struct OpenAiChatSseToAnthropic {
+    buffer: Vec<u8>,
+    data_lines: Vec<String>,
+    model: String,
+    request_id: String,
+    started: bool,
+    text_open: bool,
+    block_index: u32,
+    tool_blocks: std::collections::HashMap<u64, u32>,
+    input_tokens: u64,
+    output_tokens: u64,
+    stopped: bool,
+}
+
+impl OpenAiChatSseToAnthropic {
+    pub fn new(model: String, request_id: String) -> Self {
+        Self {
+            buffer: Vec::new(),
+            data_lines: Vec::new(),
+            model,
+            request_id,
+            started: false,
+            text_open: false,
+            block_index: 0,
+            tool_blocks: std::collections::HashMap::new(),
+            input_tokens: 0,
+            output_tokens: 0,
+            stopped: false,
+        }
+    }
+
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.buffer.extend_from_slice(chunk);
+        let mut output = Vec::new();
+        while let Some(position) = self.buffer.iter().position(|&byte| byte == b'\n') {
+            let line: Vec<u8> = self.buffer.drain(..=position).collect();
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim_end_matches(['\n', '\r']);
+            if line.is_empty() {
+                self.flush_event(&mut output);
+            } else if let Some(rest) = line.strip_prefix("data:") {
+                self.data_lines
+                    .push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+            }
+        }
+        output
+    }
+
+    pub fn close(&mut self) -> Vec<u8> {
+        let mut output = Vec::new();
+        if !self.buffer.is_empty() {
+            let leftover = std::mem::take(&mut self.buffer);
+            let line = String::from_utf8_lossy(&leftover);
+            let line = line.trim_end_matches(['\n', '\r']);
+            if let Some(rest) = line.strip_prefix("data:") {
+                self.data_lines
+                    .push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+            }
+            self.flush_event(&mut output);
+        }
+        self.finish(&mut output);
+        output
+    }
+
+    fn flush_event(&mut self, output: &mut Vec<u8>) {
+        if self.data_lines.is_empty() {
+            return;
+        }
+        let data = self.data_lines.join("\n");
+        self.data_lines.clear();
+        if data == "[DONE]" {
+            self.finish(output);
+            return;
+        }
+        let parsed: Value = match serde_json::from_str(&data) {
+            Ok(value) => value,
+            Err(_) => return,
+        };
+        if parsed.get("error").is_some() {
+            self.start(output);
+            let error = parsed.get("error").cloned().unwrap_or_else(|| json!({"type": "api_error"}));
+            push_event(
+                output,
+                "error",
+                json!({"type": "error", "error": error}),
+            );
+            self.stopped = true;
+            return;
+        }
+        self.start(output);
+        if let Some(usage) = parsed.get("usage") {
+            self.input_tokens = usage
+                .get("prompt_tokens")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(self.input_tokens);
+            self.output_tokens = usage
+                .get("completion_tokens")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(self.output_tokens);
+        }
+        let Some(choice) = parsed
+            .get("choices")
+            .and_then(|value| value.as_array())
+            .and_then(|value| value.first())
+        else {
+            return;
+        };
+        if let Some(delta) = choice.get("delta") {
+            if let Some(text) = delta.get("content").and_then(|value| value.as_str()) {
+                if !text.is_empty() {
+                    self.start_text_block(output);
+                    push_event(
+                        output,
+                        "content_block_delta",
+                        json!({
+                            "type": "content_block_delta",
+                            "index": self.block_index,
+                            "delta": { "type": "text_delta", "text": text },
+                        }),
+                    );
+                }
+            }
+            if let Some(reasoning) = delta
+                .get("reasoning_content")
+                .and_then(|value| value.as_str())
+            {
+                if !reasoning.is_empty() {
+                    self.start_text_block(output);
+                    push_event(
+                        output,
+                        "content_block_delta",
+                        json!({
+                            "type": "content_block_delta",
+                            "index": self.block_index,
+                            "delta": { "type": "text_delta", "text": reasoning },
+                        }),
+                    );
+                }
+            }
+            if let Some(tool_calls) = delta.get("tool_calls").and_then(|value| value.as_array()) {
+                for call in tool_calls {
+                    let tool_index = call.get("index").and_then(|value| value.as_u64()).unwrap_or(0);
+                    let block_index = if let Some(index) = self.tool_blocks.get(&tool_index) {
+                        *index
+                    } else {
+                        self.close_text_block(output);
+                        let index = self.block_index;
+                        self.block_index += 1;
+                        self.tool_blocks.insert(tool_index, index);
+                        let id = call
+                            .get("id")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("toolu_call");
+                        let name = call
+                            .get("function")
+                            .and_then(|function| function.get("name"))
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("tool");
+                        push_event(
+                            output,
+                            "content_block_start",
+                            json!({
+                                "type": "content_block_start",
+                                "index": index,
+                                "content_block": {
+                                    "type": "tool_use",
+                                    "id": id,
+                                    "name": name,
+                                    "input": {},
+                                },
+                            }),
+                        );
+                        index
+                    };
+                    if let Some(arguments) = call
+                        .get("function")
+                        .and_then(|function| function.get("arguments"))
+                        .and_then(|value| value.as_str())
+                    {
+                        if !arguments.is_empty() {
+                            push_event(
+                                output,
+                                "content_block_delta",
+                                json!({
+                                    "type": "content_block_delta",
+                                    "index": block_index,
+                                    "delta": {
+                                        "type": "input_json_delta",
+                                        "partial_json": arguments,
+                                    },
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(reason) = choice.get("finish_reason").and_then(|value| value.as_str()) {
+            let stop_reason = match reason {
+                "length" => "max_tokens",
+                "tool_calls" => "tool_use",
+                _ => "end_turn",
+            };
+            self.finish_with_reason(output, stop_reason);
+        }
+    }
+
+    fn start(&mut self, output: &mut Vec<u8>) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        push_event(
+            output,
+            "message_start",
+            json!({
+                "type": "message_start",
+                "message": {
+                    "id": self.request_id.clone(),
+                    "type": "message",
+                    "role": "assistant",
+                    "model": self.model.clone(),
+                    "content": [],
+                    "stop_reason": null,
+                    "stop_sequence": null,
+                    "usage": { "input_tokens": 0, "output_tokens": 0 },
+                },
+            }),
+        );
+    }
+
+    fn start_text_block(&mut self, output: &mut Vec<u8>) {
+        if self.text_open {
+            return;
+        }
+        self.text_open = true;
+        push_event(
+            output,
+            "content_block_start",
+            json!({
+                "type": "content_block_start",
+                "index": self.block_index,
+                "content_block": { "type": "text", "text": "" },
+            }),
+        );
+    }
+
+    fn close_text_block(&mut self, output: &mut Vec<u8>) {
+        if !self.text_open {
+            return;
+        }
+        push_event(
+            output,
+            "content_block_stop",
+            json!({ "type": "content_block_stop", "index": self.block_index }),
+        );
+        self.text_open = false;
+        self.block_index += 1;
+    }
+
+    fn finish(&mut self, output: &mut Vec<u8>) {
+        if !self.stopped {
+            self.finish_with_reason(output, "end_turn");
+        }
+    }
+
+    fn finish_with_reason(&mut self, output: &mut Vec<u8>, stop_reason: &str) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
+        self.start(output);
+        self.close_text_block(output);
+        for index in self.tool_blocks.values() {
+            push_event(
+                output,
+                "content_block_stop",
+                json!({ "type": "content_block_stop", "index": index }),
+            );
+        }
+        push_event(
+            output,
+            "message_delta",
+            json!({
+                "type": "message_delta",
+                "delta": { "stop_reason": stop_reason, "stop_sequence": null },
+                "usage": {
+                    "input_tokens": self.input_tokens,
+                    "output_tokens": self.output_tokens,
+                },
+            }),
+        );
+        push_event(
+            output,
+            "message_stop",
+            json!({ "type": "message_stop" }),
+        );
+    }
+}
+
+fn push_event(output: &mut Vec<u8>, event: &str, data: Value) {
+    output.extend_from_slice(format!("event: {}\n", event).as_bytes());
+    output.extend_from_slice(format!("data: {}\n\n", data).as_bytes());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1217,6 +1523,35 @@ mod tests {
         let converted = chat_response_to_responses(&body, "m", "resp-1", 0);
         assert_eq!(converted["status"], "incomplete");
         assert_eq!(converted["incomplete_details"]["reason"], "max_output_tokens");
+    }
+
+    #[test]
+    fn test_openai_sse_to_anthropic_text() {
+        let mut conv = OpenAiChatSseToAnthropic::new("m".to_string(), "req-1".to_string());
+        let first = conv.feed(b"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n");
+        assert!(String::from_utf8(first).unwrap().contains("message_start"));
+        let second = conv.feed(
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        );
+        let text = String::from_utf8(second).unwrap();
+        assert!(text.contains("\"text_delta\""));
+        assert!(text.contains("\"text\":\"hello\""));
+        assert!(text.contains("\"stop_reason\":\"end_turn\""));
+        assert!(text.contains("message_stop"));
+        assert!(!text.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_openai_sse_to_anthropic_tool_call() {
+        let mut conv = OpenAiChatSseToAnthropic::new("m".to_string(), "req-1".to_string());
+        let output = conv.feed(
+            b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"x\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        );
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("\"type\":\"tool_use\""));
+        assert!(text.contains("\"name\":\"lookup\""));
+        assert!(text.contains("\"type\":\"input_json_delta\""));
+        assert!(text.contains("\"stop_reason\":\"tool_use\""));
     }
 
     #[test]
