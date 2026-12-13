@@ -204,6 +204,48 @@
       "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
     },
     {
+      "id": "P04-INTERFACES-02",
+      "phase": "P04",
+      "description": "Expose isolate-local Prometheus request counters through /metrics with diagnostics-group authorization.",
+      "depends_on": ["P04-INTERFACES-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "acceptance": [
+        "/metrics returns Prometheus text with request, success, failure, active and cancellation counters.",
+        "Diagnostics groups default to MAX,ULTRA and can be opened with AIG_DIAGNOSTICS_GROUPS=*.",
+        "A key outside the allowed diagnostics groups receives 403.",
+        "Counters cover inference POST routes only and do not count health, readiness, models or metrics.",
+        "The production TypeScript metrics path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 328.92,
+        "observed_gzip_kib": 118.5
+      },
+      "ci": {
+        "local_rust_tests": "81 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 328.92 KiB / gzip 118.50 KiB.",
+        "npm run check:rust-e2e: initial metrics were zero, then four inference requests produced requests_total=4 and successes_total=4.",
+        "Diagnostics authorization uses a length-independent comparison against configured access keys."
+      ],
+      "open_issues": [
+        "Active and success counters close when the response is returned, not when a stream body finishes.",
+        "Only the core client counters are exported; retry, stream and Tier 1 diagnostics remain on the TypeScript path."
+      ],
+      "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
       "id": "P04-INTERFACES-01",
       "phase": "P04",
       "description": "Add readiness, model catalog, and local Anthropic token counting to the Rust candidate.",

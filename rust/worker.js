@@ -1,4 +1,11 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
+import {
+  beginRequest,
+  canReadDiagnostics,
+  endRequest,
+  isCountedRoute,
+  renderMetrics,
+} from "./metrics.js";
 import { requestIdFromHeaders } from "./request-id.js";
 import { ensureFirstSseEvent, isRealOutputFor } from "./sse-guard.js";
 
@@ -535,8 +542,7 @@ async function streamSseResponse(upstreamResponse, requestSignal) {
   });
 }
 
-export default {
-  async fetch(request, env, ctx) {
+async function dispatchRequest(request, env) {
     try {
       await initWasm(env);
       installConfig(env);
@@ -680,6 +686,40 @@ export default {
       }
       console.error("Worker error:", err);
       return jsonError(500, "internal_error");
+    }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && (url.pathname === "/metrics" || url.pathname === "/metrics/")) {
+      if (!canReadDiagnostics(env, request.headers.get("authorization"))) {
+        return jsonError(403, "diagnostics_forbidden");
+      }
+      return new Response(renderMetrics(), {
+        headers: {
+          "content-type": "text/plain; version=0.0.4; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      });
+    }
+    const counted = isCountedRoute(request.method, url.pathname);
+    beginRequest(counted);
+    let status = 500;
+    try {
+      const response = await dispatchRequest(request, env);
+      status = response.status;
+      return response;
+    } catch (err) {
+      if (request.signal?.aborted) {
+        status = 499;
+        return jsonError(499, "client_abort");
+      }
+      console.error("Worker error:", err);
+      status = 500;
+      return jsonError(500, "internal_error");
+    } finally {
+      endRequest(counted, status, request.signal?.aborted);
     }
   },
 };
