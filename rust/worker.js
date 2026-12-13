@@ -1,5 +1,6 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
 import { optionsResponse, withCors } from "./cors.js";
+import { matchEdgeCache, resolveEdgeCachePlan, storeEdgeCacheResponse } from "./edge-cache.js";
 import {
   beginRequest,
   canReadDiagnostics,
@@ -762,9 +763,12 @@ async function dispatchRequest(request, env, ctx, usageContext) {
         return jsonError(413, "request_too_large");
       }
       const bodyText = bodyResult.body;
+      let requestedBody = null;
       try {
-        const requested = bodyText ? JSON.parse(bodyText) : null;
-        if (requested && typeof requested.model === "string") usageContext.model = requested.model;
+        requestedBody = bodyText ? JSON.parse(bodyText) : null;
+        if (requestedBody && typeof requestedBody.model === "string") {
+          usageContext.model = requestedBody.model;
+        }
       } catch {
         // Usage capture is best-effort; malformed bodies are rejected by the planner.
       }
@@ -778,6 +782,21 @@ async function dispatchRequest(request, env, ctx, usageContext) {
       }
       if (plan.type === "forward") {
         if (plan.model) usageContext.model = plan.model;
+        const cachePlan = await resolveEdgeCachePlan(
+          request,
+          env,
+          plan,
+          requestedBody,
+          bodyText?.length ?? 0,
+        );
+        if (cachePlan) {
+          const cached = await matchEdgeCache(cachePlan);
+          if (cached) {
+            usageContext.cacheHit = true;
+            return cached;
+          }
+          usageContext.edgeCache = cachePlan;
+        }
         const dispatched = await dispatchWithFallback(request, plan, bodyText, env, ctx, usageContext);
         const upstreamResponse = dispatched.response;
         const conversion = dispatched.candidate?.conversion || null;
@@ -1082,11 +1101,15 @@ export default {
     const usageContext = { model: null };
     let status = 500;
     try {
-      const response = await dispatchRequest(request, env, ctx, usageContext);
+      let response = await dispatchRequest(request, env, ctx, usageContext);
       status = response.status;
+      if (usageContext.edgeCache && response.status === 200) {
+        response = await storeEdgeCacheResponse(ctx, usageContext.edgeCache, response);
+      }
       if (
         counted &&
         usageContext.model &&
+        !usageContext.cacheHit &&
         !url.pathname.includes("count_tokens") &&
         !url.pathname.startsWith("/v1/models")
       ) {

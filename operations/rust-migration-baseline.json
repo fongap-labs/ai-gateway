@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
-    "note": "P04 Responses-to-Chat SSE merge via PR #691: text/function-call conversion, 102 Rust tests. Main CI run 49157365207 succeeded. Production remains on the TypeScript path."
+    "sha": "87429b184446e3327a331b275d19a8b311a9e014",
+    "note": "P04 usage parity merge via PR #692: cache tokens, TTFT buckets, streaming usage and upstream attempts. Main CI run 49160675561 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -570,11 +570,20 @@
         "status": "merged"
       },
       {
-        "sha": "cc7956d",
+        "sha": "87429b184446e3327a331b275d19a8b311a9e014",
         "items": [
           "usage-cache-ttft-stream-attempts"
         ],
         "verification": "cargo test 102 passed; wrangler deploy --dry-run upload 488.26 KiB / gzip 151.61 KiB; Node SQLite migrations 0001-0010 validation passed; Chat/Anthropic SSE usage and TTFT checks passed in workerd harness; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "opt-in-edge-cache"
+        ],
+        "verification": "cargo test 102 passed; wrangler deploy --dry-run upload 497.92 KiB / gzip 154.06 KiB; edge cache unit checks and workerd MISS/HIT replay passed; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -664,14 +673,20 @@
     {
       "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
       "branch": "feat/rust-usage-parity",
-      "implementation_sha": "cc7956d",
+      "merged_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "status": "merged"
+    },
+    {
+      "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "branch": "feat/rust-edge-cache",
+      "implementation_sha": "pending_merge",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
-    "branch": "feat/rust-usage-parity",
-    "implementation_sha": "cc7956d",
+    "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+    "branch": "feat/rust-edge-cache",
+    "implementation_sha": "pending_merge",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
