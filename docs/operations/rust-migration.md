@@ -21,6 +21,7 @@
 | 就绪检查与模型目录 | `readiness_plan`、`models_list_plan` | Rust 测试与 workerd 端到端检查 |
 | 本地 Token 计数 | `estimate_anthropic_input_tokens` | Rust 测试与 workerd 端到端检查 |
 | 首事件守卫 | `rust/sse-guard.js` | 空 SSE 回退与成功 SSE 回放经 workerd 端到端验证 |
+| 指标接口 | `rust/metrics.js` | 请求计数、成功率与诊断授权经 workerd 端到端验证 |
 | WASM i64 时钟桥接 | `gateway_now_ms` / `BigInt` | workerd 端到端测试发现的回归已修复 |
 
 候选排序仍严格遵守 Tier 与 priority；同一 Tier/priority 内按请求轮换起点。上游 401/403 只隔离当前节点，允许其他凭据候选继续；400/404/413/422 等客户端或端点错误立即停止重试；408/429/5xx 和网络错误在剩余尝试预算与墙钟预算内轮换。请求体上限、冷却时间、故障转移预算和上游头部超时从 Worker 环境读取，并在 Rust 侧按中央边界收敛。
@@ -33,7 +34,7 @@ npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷�
 npm run typecheck         # 生产 TypeScript 类型检查
 ```
 
-2026-12-13 本地结果：Rust 81 个测试通过，WASM 上传 324.62 KiB / gzip 117.27 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）与 `5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）已合并，main CI run `49126596283` 与 `49129981794` 成功；生产仍由 TypeScript 路径提供服务。
+2026-12-13 本地结果：Rust 81 个测试通过，WASM 上传 328.92 KiB / gzip 118.50 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）与 `e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）已合并，对应 main CI run `49126596283`、`49129981794` 与 `49132962605` 成功；生产仍由 TypeScript 路径提供服务。
 
 ## 尚未完成
 

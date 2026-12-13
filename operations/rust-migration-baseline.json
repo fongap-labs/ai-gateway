@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
-    "note": "P04 interface batch merged via PR #679: readiness, model catalog, local token counting, 81 Rust tests, workerd checks. Main CI run 49129981794 succeeded. Production remains on the TypeScript path."
+    "sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+    "note": "P03 stream guard merged via PR #680: first meaningful SSE event, empty-stream retry and replay, 81 Rust tests, workerd checks. Main CI run 49132962605 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -480,11 +480,20 @@
         "status": "merged"
       },
       {
-        "sha": "1ec2a68",
+        "sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
         "items": [
           "first-meaningful-sse-event-guard"
         ],
         "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 324.62 KiB / gzip 117.27 KiB; empty SSE retry and successful SSE replay passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "a71d59b",
+        "items": [
+          "isolate-request-metrics"
+        ],
+        "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 328.92 KiB / gzip 118.50 KiB; metrics zero baseline and four inference counters passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -514,14 +523,20 @@
     {
       "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
       "branch": "feat/rust-first-event-guard",
-      "implementation_sha": "1ec2a68",
+      "merged_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "status": "merged"
+    },
+    {
+      "start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "branch": "feat/rust-metrics",
+      "implementation_sha": "a71d59b",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
-    "branch": "feat/rust-first-event-guard",
-    "implementation_sha": "1ec2a68",
+    "start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+    "branch": "feat/rust-metrics",
+    "implementation_sha": "a71d59b",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

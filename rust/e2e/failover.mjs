@@ -104,6 +104,8 @@ const args = [
   "AIG_MODELS_CONFIG:{}",
   "--var",
   "AIG_BUILD_SHA:e2e-build",
+  "--var",
+  "AIG_DIAGNOSTICS_GROUPS:*",
 ];
 
 const child = spawn(command, args, {
@@ -166,6 +168,13 @@ try {
   if (models.status !== 200) failures.push(`models status ${models.status}`);
   if (!modelIds.includes("m")) failures.push(`models list ${JSON.stringify(modelIds)}`);
 
+  const metricsBefore = await fetch(`${base}/metrics`);
+  const metricsBeforeBody = await metricsBefore.text();
+  if (metricsBefore.status !== 200) failures.push(`metrics status ${metricsBefore.status}`);
+  if (!metricsBeforeBody.includes("gateway_client_requests_total 0")) {
+    failures.push(`initial metrics ${metricsBeforeBody.slice(0, 200)}`);
+  }
+
   const requestBody = JSON.stringify({
     model: "m",
     messages: [{ role: "user", content: "hi" }],
@@ -224,6 +233,15 @@ try {
   if (!secondBody.includes("from-n2")) failures.push(`second body ${secondBody}`);
   if (calls[4]?.url !== "/n2/v1/chat/completions") {
     failures.push(`cooling node was reused: ${calls[4]?.url}`);
+  }
+
+  const metricsAfter = await fetch(`${base}/metrics`);
+  const metricsAfterBody = await metricsAfter.text();
+  if (!metricsAfterBody.includes("gateway_client_requests_total 4")) {
+    failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
+  }
+  if (!metricsAfterBody.includes("gateway_client_successes_total 4")) {
+    failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
 } finally {
   if (failures.length > 0) {

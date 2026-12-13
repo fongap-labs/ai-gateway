@@ -58,7 +58,7 @@
       "name": "Full feature migration",
       "status": "in_progress",
       "open_issues": [
-        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, metrics, and full diagnostics are not yet migrated.",
+        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, and full diagnostics are not yet migrated.",
         "The full supplier and interface inventory still needs parity checks against the TypeScript implementation."
       ]
     },
@@ -165,11 +165,11 @@
       "phase": "P03",
       "description": "Guard SSE success until the first meaningful event so empty or malformed streams can fail over before client commit.",
       "depends_on": ["P03-ROUTING-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
-      "implementation_sha": "1ec2a68",
-      "last_accepted_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "implementation_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
       "acceptance": [
         "A 200 SSE response is not committed until a meaningful OpenAI, Responses or Anthropic event arrives.",
         "Empty streams, error envelopes, malformed data, done-only streams and first-event timeouts rotate to the next candidate.",
@@ -190,18 +190,62 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #680 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49132962605 on e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a"
       },
       "verification_evidence": [
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 324.62 KiB / gzip 117.27 KiB.",
         "npm run check:rust-e2e: an empty 200 SSE candidate was retried, then the next healthy candidate returned JSON; a successful SSE response was replayed with content and [DONE].",
-        "The guard supports OpenAI Chat, Responses and Anthropic event shapes and is applied to conversion upstream streams using the upstream protocol."
+        "The guard supports OpenAI Chat, Responses and Anthropic event shapes and is applied to conversion upstream streams using the upstream protocol.",
+        "PR #680 merged through the required queue as e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a; main CI run 49132962605 succeeded."
       ],
       "open_issues": [
         "The dedicated first-event timeout branch is not covered by the short local e2e run.",
         "No real Cloudflare Worker stream timing evidence exists."
       ],
       "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
+    },
+    {
+      "id": "P04-INTERFACES-02",
+      "phase": "P04",
+      "description": "Expose isolate-local Prometheus request counters through /metrics with diagnostics-group authorization.",
+      "depends_on": ["P04-INTERFACES-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "implementation_sha": "a71d59b",
+      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "acceptance": [
+        "/metrics returns Prometheus text with request, success, failure, active and cancellation counters.",
+        "Diagnostics groups default to MAX,ULTRA and can be opened with AIG_DIAGNOSTICS_GROUPS=*.",
+        "A key outside the allowed diagnostics groups receives 403.",
+        "Counters cover inference POST routes only and do not count health, readiness, models or metrics.",
+        "The production TypeScript metrics path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 328.92,
+        "observed_gzip_kib": 118.5
+      },
+      "ci": {
+        "local_rust_tests": "81 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 328.92 KiB / gzip 118.50 KiB.",
+        "npm run check:rust-e2e: initial metrics were zero, then four inference requests produced requests_total=4 and successes_total=4.",
+        "Diagnostics authorization uses a length-independent comparison against configured access keys."
+      ],
+      "open_issues": [
+        "Active and success counters close when the response is returned, not when a stream body finishes.",
+        "Only the core client counters are exported; retry, stream and Tier 1 diagnostics remain on the TypeScript path."
+      ],
+      "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
     },
     {
       "id": "P04-INTERFACES-01",
