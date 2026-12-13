@@ -606,7 +606,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "3f0938c",
         "items": [
           "sse-cache-replay"
         ],
@@ -724,14 +724,14 @@
     {
       "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
       "branch": "feat/rust-sse-cache",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "3f0938c",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
     "branch": "feat/rust-sse-cache",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "3f0938c",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

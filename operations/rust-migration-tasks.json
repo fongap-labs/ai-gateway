@@ -654,7 +654,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "3f0938c",
       "last_accepted_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
       "acceptance": [
         "Safe SSE streams with a terminal event are stored under the stream cache key.",
