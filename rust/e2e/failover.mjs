@@ -174,7 +174,7 @@ const nodes = [
     id: "n6",
     provider: "openai",
     base_url: `http://127.0.0.1:${mockPort}/n6/v1`,
-    models: { "stream-cross": "stream-cross" },
+    models: { "stream-cross": "stream-cross", "cache-stream": "stream-cross" },
     priority: 0,
   },
   {
@@ -553,6 +553,37 @@ try {
     failures.push(`tool request image ${JSON.stringify(anthropicRequest.messages?.[0]?.content)}`);
   }
 
+  const cacheStreamRequest = {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-gateway-cache": "true" },
+    body: JSON.stringify({
+      model: "cache-stream",
+      stream: true,
+      messages: [{ role: "user", content: `cache-stream-${Date.now()}` }],
+    }),
+  };
+  const cacheStreamMiss = await fetch(`${base}/v1/chat/completions`, cacheStreamRequest);
+  const cacheStreamMissBody = await cacheStreamMiss.text();
+  if (cacheStreamMiss.status !== 200) failures.push(`cache stream miss ${cacheStreamMiss.status}`);
+  if (cacheStreamMiss.headers.get("x-gateway-cache-status") !== "MISS") {
+    failures.push(`cache stream miss header ${cacheStreamMiss.headers.get("x-gateway-cache-status")}`);
+  }
+  if (!cacheStreamMissBody.includes("stream-cross-ok") || !cacheStreamMissBody.includes("[DONE]")) {
+    failures.push(`cache stream miss body ${cacheStreamMissBody}`);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const cacheStreamHit = await fetch(`${base}/v1/chat/completions`, cacheStreamRequest);
+  const cacheStreamHitBody = await cacheStreamHit.text();
+  if (cacheStreamHit.status !== 200) failures.push(`cache stream hit ${cacheStreamHit.status}`);
+  if (cacheStreamHit.headers.get("x-gateway-cache-status") !== "HIT") {
+    failures.push(`cache stream hit header ${cacheStreamHit.headers.get("x-gateway-cache-status")}`);
+  }
+  if (!cacheStreamHitBody.includes("stream-cross-ok") || !cacheStreamHitBody.includes("[DONE]")) {
+    failures.push(`cache stream hit body ${cacheStreamHitBody}`);
+  }
+  const cacheStreamCalls = calls.filter((call) => call.url.startsWith("/n6/"));
+  if (cacheStreamCalls.length !== 2) failures.push(`cache stream upstream calls ${cacheStreamCalls.length}`);
+
   const prepared = [];
   const fakeDb = {
     prepare(sql) {
@@ -734,10 +765,10 @@ try {
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 11")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 13")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 11")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 13")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
   if (!metricsAfterBody.includes("gateway_client_failures_total 0")) {
