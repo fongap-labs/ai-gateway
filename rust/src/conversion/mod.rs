@@ -789,7 +789,7 @@ fn openai_image_source(part: &Value) -> Result<Value, String> {
     }))
 }
 
-fn openai_content_blocks(content: Option<&Value>, allow_images: bool) -> Result<Vec<Value>, String> {
+fn openai_content_blocks(content: Option<&Value>, is_images_allowed: bool) -> Result<Vec<Value>, String> {
     let mut blocks = Vec::new();
     match content {
         Some(Value::String(text)) => {
@@ -804,7 +804,7 @@ fn openai_content_blocks(content: Option<&Value>, allow_images: bool) -> Result<
                         "type": "text",
                         "text": part.get("text").and_then(|value| value.as_str()).unwrap_or(""),
                     })),
-                    Some("image_url") if allow_images => blocks.push(openai_image_source(part)?),
+                    Some("image_url") if is_images_allowed => blocks.push(openai_image_source(part)?),
                     Some("image_url") => return Err("images are not valid in this message".to_string()),
                     Some(_) => return Err("unsupported OpenAI content part".to_string()),
                     None => return Err("OpenAI content part type is required".to_string()),
