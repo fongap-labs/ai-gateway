@@ -72,8 +72,15 @@ const nodes = [
     models: { sse: "sse" },
     priority: 0,
   },
+  {
+    id: "a-anthropic",
+    provider: "anthropic",
+    base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
+    models: { m: "m" },
+    priority: 0,
+  },
 ];
-const credentials = { n0: "k0", n1: "k1", n2: "k2", n3: "k3" };
+const credentials = { n0: "k0", n1: "k1", n2: "k2", n3: "k3", "a-anthropic": "ka" };
 
 const isWindows = process.platform === "win32";
 const command = isWindows ? "cmd.exe" : "npx";
@@ -160,7 +167,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 4) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 5) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();

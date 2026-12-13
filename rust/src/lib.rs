@@ -302,15 +302,18 @@ thread_local! {
 
 /// Rotate only the leading tier/priority group. Sequential requests therefore spread across
 /// equivalent nodes while lower tiers stay behind higher-priority candidates.
-fn rotate_equivalent_candidates(candidates: &mut [&RuntimeNode], key: &str) {
+fn candidate_rank(node: &RuntimeNode, is_native: bool) -> (u8, u8, u32) {
+    (if is_native { 0 } else { 1 }, tier_rank(node.tier), node.priority)
+}
+
+fn rotate_equivalent_candidates(candidates: &mut [(&RuntimeNode, bool)], key: &str) {
     if candidates.len() < 2 {
         return;
     }
-    let best_tier = tier_rank(candidates[0].tier);
-    let best_priority = candidates[0].priority;
+    let head_rank = candidate_rank(candidates[0].0, candidates[0].1);
     let group_len = candidates
         .iter()
-        .take_while(|node| tier_rank(node.tier) == best_tier && node.priority == best_priority)
+        .take_while(|(node, is_native)| candidate_rank(node, *is_native) == head_rank)
         .count();
     if group_len < 2 {
         return;
@@ -518,10 +521,14 @@ fn upstream_suffix(route: Route) -> Option<&'static str> {
     }
 }
 
-fn provider_qualifies(node: &RuntimeNode, desc: &RequestDescriptor, cfg: &GatewayConfigInput) -> bool {
+fn provider_native_qualifies(
+    node: &RuntimeNode,
+    desc: &RequestDescriptor,
+    cfg: &GatewayConfigInput,
+) -> bool {
     let builtin = ProviderWire::builtin(&node.provider);
     let profile = cfg.provider_profiles.get(&node.provider).unwrap_or(&builtin);
-    let native = match (desc.protocol, desc.surface) {
+    match (desc.protocol, desc.surface) {
         (Protocol::OpenAI, Surface::ChatCompletions) => {
             profile.supports("openai", "chat_completions")
         }
@@ -533,12 +540,14 @@ fn provider_qualifies(node: &RuntimeNode, desc: &RequestDescriptor, cfg: &Gatewa
             profile.supports("anthropic", "messages")
         }
         _ => false,
-    };
-    // Anthropic wire nodes can also serve OpenAI Chat through the conversion path.
-    let conversion = desc.protocol == Protocol::OpenAI
+    }
+}
+
+fn provider_converts(node: &RuntimeNode, desc: &RequestDescriptor) -> bool {
+    // Anthropic wire nodes can serve OpenAI Chat through the conversion path.
+    desc.protocol == Protocol::OpenAI
         && desc.surface == Surface::ChatCompletions
-        && node.provider.eq_ignore_ascii_case("anthropic");
-    native || conversion
+        && node.provider.eq_ignore_ascii_case("anthropic")
 }
 
 fn constant_time_eq(left: &str, right: &str) -> bool {
@@ -816,23 +825,31 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             let index = index.borrow();
             let empty = Vec::new();
             let positions = index.by_model.get(&desc.model).unwrap_or(&empty);
-            let mut candidates: Vec<&RuntimeNode> = positions
+            let mut candidates: Vec<(&RuntimeNode, bool)> = positions
                 .iter()
-                .filter_map(|&position| cfg.nodes.get(position))
-                .filter(|n| cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false))
-                .filter(|n| provider_qualifies(n, &desc, cfg))
-                .filter(|n| {
+                .filter_map(|&position| {
+                    let node = cfg.nodes.get(position)?;
+                    let is_native = provider_native_qualifies(node, &desc, cfg);
+                    let eligible = is_native || provider_converts(node, &desc);
+                    eligible.then_some((node, is_native))
+                })
+                .filter(|(node, _)| {
+                    cfg.credentials
+                        .get(&node.id)
+                        .map(|secret| !secret.is_empty())
+                        .unwrap_or(false)
+                })
+                .filter(|(node, _)| {
                     matches!(
-                        NODE_STATES.with(|states| states.borrow().availability(&n.id, now)),
+                        NODE_STATES.with(|states| states.borrow().availability(&node.id, now)),
                         Availability::Available | Availability::Probe
                     )
                 })
                 .collect();
 
-            candidates.sort_by(|a, b| {
-                tier_rank(a.tier)
-                    .cmp(&tier_rank(b.tier))
-                    .then(a.priority.cmp(&b.priority))
+            candidates.sort_by(|(a, a_native), (b, b_native)| {
+                candidate_rank(a, *a_native)
+                    .cmp(&candidate_rank(b, *b_native))
                     .then(a.id.cmp(&b.id))
             });
             rotate_equivalent_candidates(
@@ -840,7 +857,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                 &format!("{}:{}", desc.model, route_suffix),
             );
             let mut selected = Vec::new();
-            for node in candidates.into_iter().take(MAX_PLANNED_CANDIDATES) {
+            for (node, _) in candidates.into_iter().take(MAX_PLANNED_CANDIDATES) {
                 if let Some(credential) = cfg.credentials.get(&node.id) {
                     selected.push((node.clone(), credential.clone()));
                 }
@@ -1494,6 +1511,28 @@ mod tests {
                 assert_eq!(node_id, "t1a");
                 let ids: Vec<&str> = alternates.iter().map(|c| c.node_id.as_str()).collect();
                 assert_eq!(ids, vec!["t1b", "t2"]);
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_native_candidates_precede_conversion_candidates() {
+        install_config(
+            vec![
+                make_node("a-anthropic", NodeTier::Tier1, "anthropic", "https://a.example/v1", "m", "p"),
+                make_node("z-openai", NodeTier::Tier1, "openai", "https://z.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("a-anthropic".to_string(), "ka".to_string()),
+                ("z-openai".to_string(), "kz".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { node_id, alternates, .. } => {
+                assert_eq!(node_id, "z-openai");
+                assert_eq!(alternates[0].node_id, "a-anthropic");
+                assert_eq!(alternates[0].conversion.as_deref(), Some("openai_to_anthropic"));
             }
             _ => panic!("expected forward plan"),
         }

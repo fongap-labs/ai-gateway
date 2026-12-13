@@ -34,7 +34,7 @@ npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷�
 npm run typecheck         # 生产 TypeScript 类型检查
 ```
 
-2026-12-13 本地结果：Rust 81 个测试通过，WASM 上传 328.92 KiB / gzip 118.50 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）与 `e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）已合并，对应 main CI run `49126596283`、`49129981794` 与 `49132962605` 成功；生产仍由 TypeScript 路径提供服务。
+2026-12-13 本地结果：Rust 82 个测试通过，WASM 上传 326.54 KiB / gzip 117.93 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）与 `099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605` 与 `49135238736` 成功；生产仍由 TypeScript 路径提供服务。
 
 ## 尚未完成
 

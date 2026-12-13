@@ -161,6 +161,45 @@
       ]
     },
     {
+      "id": "P03-ROUTING-02",
+      "phase": "P03",
+      "description": "Order native protocol candidates before conversion candidates, then apply tier, priority, id and equivalent-group rotation.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "implementation_sha": "5edc678",
+      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "acceptance": [
+        "Native protocol candidates sort before conversion candidates at the same tier and priority.",
+        "Conversion candidates remain eligible when no native candidate is available.",
+        "Equivalent-group rotation never moves a conversion candidate ahead of a native candidate.",
+        "The production TypeScript routing path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 326.54,
+        "observed_gzip_kib": 117.93
+      },
+      "ci": {
+        "local_rust_tests": "82 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 82 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 82 tests, wrangler dry-run upload 326.54 KiB / gzip 117.93 KiB.",
+        "The new routing test places an OpenAI native node after an Anthropic conversion node by id and still selects the native node first.",
+        "npm run check:rust-e2e passed with an Anthropic conversion candidate present; the native-first call order remained unchanged."
+      ],
+      "open_issues": [],
+      "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
+    },
+    {
       "id": "P03-STREAM-01",
       "phase": "P03",
       "description": "Guard SSE success until the first meaningful event so empty or malformed streams can fail over before client commit.",
@@ -210,11 +249,11 @@
       "phase": "P04",
       "description": "Expose isolate-local Prometheus request counters through /metrics with diagnostics-group authorization.",
       "depends_on": ["P04-INTERFACES-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
-      "implementation_sha": "a71d59b",
-      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "implementation_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
+      "last_accepted_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
       "acceptance": [
         "/metrics returns Prometheus text with request, success, failure, active and cancellation counters.",
         "Diagnostics groups default to MAX,ULTRA and can be opened with AIG_DIAGNOSTICS_GROUPS=*.",
@@ -234,12 +273,14 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #681 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49135238736 on 099663f495f22324cea27de1c64b4c9d658848c4"
       },
       "verification_evidence": [
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 328.92 KiB / gzip 118.50 KiB.",
         "npm run check:rust-e2e: initial metrics were zero, then four inference requests produced requests_total=4 and successes_total=4.",
-        "Diagnostics authorization uses a length-independent comparison against configured access keys."
+        "Diagnostics authorization uses a length-independent comparison against configured access keys.",
+        "PR #681 merged through the required queue as 099663f495f22324cea27de1c64b4c9d658848c4; main CI run 49135238736 succeeded."
       ],
       "open_issues": [
         "Active and success counters close when the response is returned, not when a stream body finishes.",
