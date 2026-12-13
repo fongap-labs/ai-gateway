@@ -609,7 +609,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "cc7956d",
       "last_accepted_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
       "acceptance": [
         "Cache creation/read tokens, effective input and observation columns follow the TypeScript normalization rules.",

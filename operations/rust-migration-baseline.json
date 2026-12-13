@@ -189,7 +189,7 @@
       "Request body reading: DONE",
       "Env/secrets binding: DONE",
       "SSE streaming passthrough: DONE",
-      "SSE protocol conversion: DONE (OpenAI Chat → Anthropic Messages SSE)",
+      "SSE protocol conversion: DONE (OpenAI Chat →Anthropic Messages SSE)",
       "Configuration completeness: DONE (policies/models/failover/limits via env shards)",
       "D1 bindings: DONE (env.TOKEN_STATS_DB binding injected by controlled deploy; no hard-coded database id)",
       "Web Crypto: DONE (crypto.randomUUID for cross-isolate request ids)",
@@ -570,7 +570,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "cc7956d",
         "items": [
           "usage-cache-ttft-stream-attempts"
         ],
@@ -664,14 +664,14 @@
     {
       "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
       "branch": "feat/rust-usage-parity",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "cc7956d",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
     "branch": "feat/rust-usage-parity",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "cc7956d",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
