@@ -556,7 +556,14 @@ fn provider_converts(node: &RuntimeNode, desc: &RequestDescriptor, cfg: &Gateway
             let profile = cfg.provider_profiles.get(&node.provider).unwrap_or(&builtin);
             profile.supports("openai", "chat_completions")
         };
-    to_anthropic || to_openai
+    let to_chat = desc.protocol == Protocol::OpenAI
+        && desc.surface == Surface::Responses
+        && {
+            let builtin = ProviderWire::builtin(&node.provider);
+            let profile = cfg.provider_profiles.get(&node.provider).unwrap_or(&builtin);
+            profile.supports("openai", "chat_completions")
+        };
+    to_anthropic || to_openai || to_chat
 }
 
 fn constant_time_eq(left: &str, right: &str) -> bool {
@@ -1015,10 +1022,23 @@ fn build_candidate(
     let needs_openai_conversion = is_conversion_candidate
         && desc.protocol == Protocol::Anthropic
         && desc.surface == Surface::Messages;
+    let needs_responses_conversion = is_conversion_candidate
+        && desc.protocol == Protocol::OpenAI
+        && desc.surface == Surface::Responses;
 
     let mut suffix = route_suffix;
     let mut conversion = None;
-    let body_override = if needs_openai_conversion {
+    let body_override = if needs_responses_conversion {
+        if body_json.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
+            return Err(());
+        }
+        let mut converted = body_json.clone();
+        converted["model"] = Value::String(physical.to_string());
+        conversion::responses_to_chat_request(&mut converted).map_err(|_| ())?;
+        suffix = "/chat/completions";
+        conversion = Some("responses_to_chat".to_string());
+        Some(converted.to_string())
+    } else if needs_openai_conversion {
         if body_json.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
             return Err(());
         }
@@ -1538,6 +1558,74 @@ mod tests {
                 assert_eq!(node_id, "a-anthropic");
                 assert_eq!(alternates[0].node_id, "z-openai");
                 assert_eq!(alternates[0].conversion.as_deref(), Some("anthropic_to_openai"));
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_responses_to_chat_conversion_plan() {
+        install_config(
+            vec![make_node("g1", NodeTier::Tier1, "generic", "https://generic.example/v1", "m", "physical")],
+            HashMap::from([("g1".to_string(), "sk-test".to_string())]),
+        );
+        match route_for(
+            "POST",
+            "/v1/responses",
+            Some(r#"{"model":"m","input":"hi","max_output_tokens":32}"#),
+        ) {
+            RoutePlan::Forward { upstream_url, headers, conversion, body, .. } => {
+                assert_eq!(upstream_url, "https://generic.example/v1/chat/completions");
+                assert_eq!(headers.get("authorization").unwrap(), "Bearer sk-test");
+                assert_eq!(conversion, Some("responses_to_chat".to_string()));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["messages"][0]["content"], "hi");
+                assert_eq!(parsed["max_tokens"], 32);
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_responses_stream_conversion_fails_closed() {
+        install_config(
+            vec![make_node("g1", NodeTier::Tier1, "generic", "https://generic.example/v1", "m", "m")],
+            HashMap::from([("g1".to_string(), "k".to_string())]),
+        );
+        match route_for(
+            "POST",
+            "/v1/responses",
+            Some(r#"{"model":"m","input":"hi","stream":true}"#),
+        ) {
+            RoutePlan::Direct { status, body, .. } => {
+                assert_eq!(status, 503);
+                assert!(body.contains("conversion_failed"));
+            }
+            _ => panic!("expected conversion failure"),
+        }
+    }
+
+    #[test]
+    fn test_native_responses_precedes_chat_conversion() {
+        install_config(
+            vec![
+                make_node("a-generic", NodeTier::Tier1, "generic", "https://a.example/v1", "m", "m"),
+                make_node("z-openai", NodeTier::Tier1, "openai", "https://z.example/v1", "m", "m"),
+            ],
+            HashMap::from([
+                ("a-generic".to_string(), "kg".to_string()),
+                ("z-openai".to_string(), "ko".to_string()),
+            ]),
+        );
+        match route_for(
+            "POST",
+            "/v1/responses",
+            Some(r#"{"model":"m","input":"hi"}"#),
+        ) {
+            RoutePlan::Forward { node_id, alternates, .. } => {
+                assert_eq!(node_id, "z-openai");
+                assert_eq!(alternates[0].node_id, "a-generic");
+                assert_eq!(alternates[0].conversion.as_deref(), Some("responses_to_chat"));
             }
             _ => panic!("expected forward plan"),
         }
@@ -2307,6 +2395,30 @@ pub extern "C" fn gateway_convert_openai_anthropic(input_ptr: *const u8, input_l
     };
     let converted =
         conversion::openai_chat_response_to_anthropic(&input.body, &input.model, &input.request_id);
+    match serde_json::to_vec(&converted) {
+        Ok(bytes) => write_output(bytes),
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_convert_chat_responses(input_ptr: *const u8, input_len: usize) -> u64 {
+    let slice = unsafe {
+        if input_ptr.is_null() || input_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(input_ptr, input_len)
+    };
+    let input: ConvertInput = match serde_json::from_slice(slice) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let converted = conversion::chat_response_to_responses(
+        &input.body,
+        &input.model,
+        &input.request_id,
+        input.created,
+    );
     match serde_json::to_vec(&converted) {
         Ok(bytes) => write_output(bytes),
         Err(_) => 0,

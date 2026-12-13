@@ -247,6 +247,49 @@
       "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
     },
     {
+      "id": "P04-PROTOCOLS-02",
+      "phase": "P04",
+      "description": "Convert non-streaming OpenAI Responses requests to OpenAI Chat Completions and convert the upstream response back to the Responses envelope.",
+      "depends_on": ["P03-ROUTING-02"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "acceptance": [
+        "Responses requests route to OpenAI Chat nodes only when no native Responses candidate is available.",
+        "Instructions, text and image input, function calls, function outputs, tools, tool choice, max_output_tokens and structured output formats are converted.",
+        "Chat responses map text, tool calls, finish reasons and usage back to the Responses envelope.",
+        "Streaming Responses to Chat conversion fails closed without dispatching upstream.",
+        "The production TypeScript conversion matrix is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 386.2,
+        "observed_gzip_kib": 133.83
+      },
+      "ci": {
+        "local_rust_tests": "95 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 95 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 95 tests, wrangler dry-run upload 386.20 KiB / gzip 133.83 KiB.",
+        "npm run check:rust-e2e: an OpenAI Responses request routed to a generic chat node, converted text and usage back to the Responses envelope, and rejected streaming conversion without dispatching upstream.",
+        "Route tests cover Responses to Chat conversion, native Responses preference and streaming fail-closed behavior."
+      ],
+      "open_issues": [
+        "Streaming Responses to Chat conversion is intentionally unsupported and returns a stable 503.",
+        "Reasoning items, file inputs and provider-native tools are not converted."
+      ],
+      "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
       "id": "P04-PROTOCOLS-01",
       "phase": "P04",
       "description": "Convert non-streaming Anthropic Messages requests to OpenAI Chat Completions and convert the upstream response back to the Anthropic envelope.",

@@ -52,6 +52,22 @@ const mock = http.createServer((req, res) => {
       );
       return;
     }
+    if (req.url.startsWith("/n5/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: "cmpl-resp",
+          choices: [
+            {
+              message: { role: "assistant", content: "resp-ok" },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 4, completion_tokens: 3 },
+        }),
+      );
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "from-n2", choices: [{ message: { content: "ok" } }] }));
   });
@@ -96,6 +112,13 @@ const nodes = [
     priority: 0,
   },
   {
+    id: "n5",
+    provider: "generic",
+    base_url: `http://127.0.0.1:${mockPort}/n5/v1`,
+    models: { resp: "resp" },
+    priority: 0,
+  },
+  {
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
@@ -109,6 +132,7 @@ const credentials = {
   n2: "k2",
   n3: "k3",
   n4: "k4",
+  n5: "k5",
   "a-anthropic": "ka",
 };
 
@@ -197,7 +221,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 6) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 7) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -307,15 +331,39 @@ try {
   }
   if (calls.length !== 6) failures.push(`stream conversion dispatched upstream: ${calls.length}`);
 
+  const responses = await fetch(`${base}/v1/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "resp", input: "hi", max_output_tokens: 16 }),
+  });
+  const responsesBody = await responses.json();
+  if (responses.status !== 200) failures.push(`responses status ${responses.status}`);
+  if (responsesBody.object !== "response") failures.push(`responses object ${responsesBody.object}`);
+  if (responsesBody.output_text !== "resp-ok") {
+    failures.push(`responses output ${JSON.stringify(responsesBody)}`);
+  }
+  if (responsesBody.usage?.total_tokens !== 7) {
+    failures.push(`responses usage ${JSON.stringify(responsesBody.usage)}`);
+  }
+  if (calls[6]?.url !== "/n5/v1/chat/completions") failures.push(`responses call ${calls[6]?.url}`);
+
+  const responsesStream = await fetch(`${base}/v1/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "resp", input: "hi", stream: true }),
+  });
+  if (responsesStream.status !== 503) failures.push(`responses stream ${responsesStream.status}`);
+  if (calls.length !== 7) failures.push(`responses stream dispatched upstream: ${calls.length}`);
+
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 6")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 8")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 5")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 6")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_failures_total 1")) {
+  if (!metricsAfterBody.includes("gateway_client_failures_total 2")) {
     failures.push(`failure metrics ${metricsAfterBody.slice(0, 300)}`);
   }
 } finally {
