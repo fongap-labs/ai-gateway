@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
-    "note": "P04 opt-in edge cache merge via PR #693: v3 keys, HMAC scoping and workerd MISS/HIT replay. Main CI run 49163957765 succeeded. Production remains on the TypeScript path."
+    "sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+    "note": "P04 OpenAI tools/vision to Anthropic merge via PR #694: tool_choice, images and tool_use responses. Main CI run 49166305667 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -588,11 +588,20 @@
         "status": "merged"
       },
       {
-        "sha": "9a3b018",
+        "sha": "35405e6f65b17d1257bad089c9097e690adbd757",
         "items": [
           "openai-anthropic-tools-vision"
         ],
         "verification": "cargo test 105 passed; wrangler deploy --dry-run upload 513.79 KiB / gzip 158.25 KiB; OpenAI tool/vision request and Anthropic tool_use response passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "80ffd1e",
+        "items": [
+          "parity-matrix"
+        ],
+        "verification": "Rust parity matrix lists 22 contracts with 14 matched, 4 partial and 4 gap; local validator checks ids, evidence and summary counts; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -694,14 +703,20 @@
     {
       "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
       "branch": "feat/rust-openai-anthropic-tools",
-      "implementation_sha": "9a3b018",
+      "merged_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+      "status": "merged"
+    },
+    {
+      "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+      "branch": "feat/rust-parity-matrix",
+      "implementation_sha": "80ffd1e",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
-    "branch": "feat/rust-openai-anthropic-tools",
-    "implementation_sha": "9a3b018",
+    "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+    "branch": "feat/rust-parity-matrix",
+    "implementation_sha": "80ffd1e",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
