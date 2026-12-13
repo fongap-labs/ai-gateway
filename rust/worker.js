@@ -277,6 +277,9 @@ async function initWasm(env) {
     "gateway_convert_anthropic_chat",
     "gateway_convert_openai_anthropic",
     "gateway_convert_chat_responses",
+    "gateway_stream_anthropic_new",
+    "gateway_stream_anthropic_feed",
+    "gateway_stream_anthropic_close",
     "gateway_output_len",
     "allocate",
     "deallocate",
@@ -459,9 +462,17 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
         if (contentType.includes("text/event-stream")) {
           try {
             const upstreamProtocol =
-              candidate.conversion === "openai_to_anthropic" ? "anthropic" : plan.protocol;
+              candidate.conversion === "openai_to_anthropic"
+                ? "anthropic"
+                : candidate.conversion
+                  ? "openai"
+                  : plan.protocol;
             const upstreamSurface =
-              candidate.conversion === "openai_to_anthropic" ? "messages" : plan.surface;
+              candidate.conversion === "openai_to_anthropic"
+                ? "messages"
+                : candidate.conversion
+                  ? "chat_completions"
+                  : plan.surface;
             const guarded = await ensureFirstSseEvent(
               response,
               plan.first_event_timeout_ms || 30_000,
@@ -503,6 +514,74 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
     attempts,
     exhausted: true,
   };
+}
+
+async function streamAnthropicFromOpenAi(upstreamResponse, plan, request) {
+  const init = JSON.stringify({
+    model: plan.model,
+    request_id: plan.request_id,
+    created: plan.created,
+  });
+  const { ptr: initPtr, len: initLen } = writeString(init);
+  const streamId = wasmExports.gateway_stream_anthropic_new(initPtr, initLen);
+  freeMemory(initPtr, initLen);
+  if (!streamId) return jsonError(500, "stream_init_failed");
+
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const reader = upstreamResponse.body.getReader();
+  const decoder = new TextDecoder();
+
+  const pump = async () => {
+    let closed = false;
+    const closeStream = async (flush) => {
+      if (closed) return;
+      closed = true;
+      const packed = wasmExports.gateway_stream_anthropic_close(streamId);
+      if (flush) await flushWasmOutput(writer, packed);
+      else discardWasmOutput(packed);
+    };
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const { ptr: chunkPtr, len: chunkLen } = writeString(decoder.decode(value, { stream: true }));
+        const packed = wasmExports.gateway_stream_anthropic_feed(streamId, chunkPtr, chunkLen);
+        freeMemory(chunkPtr, chunkLen);
+        await flushWasmOutput(writer, packed);
+        if (request.signal?.aborted) {
+          await closeStream(false);
+          await writer.abort(new DOMException("Client aborted", "AbortError"));
+          break;
+        }
+      }
+      await closeStream(true);
+      await writer.close();
+    } catch (error) {
+      try {
+        await closeStream(false);
+      } catch (cleanupError) {
+        console.error("Anthropic stream cleanup failed:", cleanupError.message);
+      }
+      await writer.abort(error);
+    }
+  };
+  pump();
+
+  if (request.signal) {
+    request.signal.addEventListener("abort", () => {
+      reader.cancel(new DOMException("Client aborted", "AbortError")).catch(() => {});
+    });
+  }
+
+  return new Response(readable, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+    },
+  });
 }
 
 // Pipe an upstream SSE stream to the client with proper headers and abort propagation.
@@ -651,8 +730,7 @@ async function dispatchRequest(request, env, usageContext) {
           }
           const contentType = upstreamResponse.headers.get("content-type") || "";
           if (contentType.includes("text/event-stream")) {
-            await upstreamResponse.body?.cancel().catch(() => {});
-            return jsonError(502, "conversion_failed");
+            return streamAnthropicFromOpenAi(upstreamResponse, plan, request);
           }
           let upstreamBody;
           try {
