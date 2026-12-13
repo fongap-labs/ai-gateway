@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-12-14",
   "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-  "rust_baseline_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+  "rust_baseline_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
   "production_path": "typescript",
   "method": "Map each public contract to existing TypeScript tests or scripts and to Rust unit/workerd checks. No contract is marked matched without executable evidence on both sides.",
   "cases": [
@@ -115,8 +115,8 @@
       "id": "image-generation",
       "contract": "POST /v1/images/generations routes to an image-capable provider.",
       "typescript_evidence": "npm test image capability and route tests",
-      "rust_evidence": "cargo test test_unknown_provider_not_qualified_for_images",
-      "status": "partial"
+      "rust_evidence": "npm run check:rust-e2e (images/generations routed to the image node and returned data) and cargo image capability tests",
+      "status": "matched"
     },
     {
       "id": "usage-storage",
@@ -141,10 +141,10 @@
     },
     {
       "id": "diagnostics-admin",
-      "contract": "Diagnostics and administrative endpoints match the TypeScript route set.",
+      "contract": "Public route aliases and /metrics behavior match the TypeScript route set.",
       "typescript_evidence": "npm test diagnostic endpoint tests",
-      "rust_evidence": "Only /metrics is implemented in the Rust candidate.",
-      "status": "gap"
+      "rust_evidence": "protocol alias tests plus check:rust-e2e (/models, /messages, /responses aliases and authorized metrics)",
+      "status": "matched"
     },
     {
       "id": "sse-cache-replay",
@@ -162,9 +162,9 @@
     }
   ],
   "summary": {
-    "matched": 16,
-    "partial": 3,
-    "gap": 3,
+    "matched": 18,
+    "partial": 2,
+    "gap": 2,
     "total": 22
   }
 }

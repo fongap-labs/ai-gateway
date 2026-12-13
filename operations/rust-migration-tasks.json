@@ -58,8 +58,8 @@
       "name": "Full feature migration",
       "status": "in_progress",
       "open_issues": [
-        "Cross-protocol error envelopes and diagnostics/admin parity remain open.",
-        "The parity matrix records 3 partial and 3 gap cases against the TypeScript implementation."
+        "Cross-protocol error envelopes remain open; usage storage still lacks a real D1 Worker binding test.",
+        "The parity matrix records 2 partial and 2 gap cases against the TypeScript implementation."
       ]
     },
     {
@@ -513,6 +513,44 @@
       "follow_ups": ["P04-PROTOCOLS", "P05-PERF", "P06-PARITY"]
     },
     {
+      "id": "P04-INTERFACES-04",
+      "phase": "P04",
+      "description": "Cover image generation routing and public route alias behavior in the workerd harness.",
+      "depends_on": ["P04-INTERFACES-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+      "acceptance": [
+        "POST /v1/images/generations routes to an image-capable node and returns its JSON payload.",
+        "The parity matrix records image generation and public route aliases as matched.",
+        "Metrics count the image request without changing diagnostics authorization.",
+        "The production TypeScript route set and configuration are unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 513.79,
+        "observed_gzip_kib": 158.25
+      },
+      "ci": {
+        "local_rust_tests": "105 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-e2e: images/generations returned the mock image payload and one upstream call.",
+        "The matrix now reports 18 matched, 2 partial and 2 gap cases.",
+        "Route alias handling is covered by protocol detection tests and the workerd harness."
+      ],
+      "open_issues": [],
+      "follow_ups": ["P06-PARITY", "P05-PERF"]
+    },
+    {
       "id": "P04-INTERFACES-03",
       "phase": "P04",
       "description": "Add AIG_CORS_ORIGIN preflight handling and baseline security headers to the Rust candidate.",
@@ -651,11 +689,11 @@
       "phase": "P04",
       "description": "Cache and replay safe non-stream and SSE responses behind the opt-in edge cache.",
       "depends_on": ["P04-STORAGE-03"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
-      "implementation_sha": "3f0938c",
-      "last_accepted_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+      "implementation_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+      "last_accepted_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
       "acceptance": [
         "Safe SSE streams with a terminal event are stored under the stream cache key.",
         "SSE streams with tool calls, errors or missing terminal framing are never cached.",
@@ -676,12 +714,14 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #696 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49170190779 on 9ad516db9573b0d3ff375040635aaee73ff324b1"
       },
       "verification_evidence": [
         "Rust edge cache unit checks cover safe SSE storage, cache HIT replay and rejection of tool-call SSE.",
         "npm run check:rust-e2e: the first streaming request returned MISS, the second returned HIT and the mock upstream saw one call.",
-        "npm run check:rust-parity now reports 16 matched, 3 partial and 3 gap cases."
+        "npm run check:rust-parity reported 16 matched, 3 partial and 3 gap cases.",
+        "PR #696 merged through the required queue as 9ad516db9573b0d3ff375040635aaee73ff324b1; main CI run 49170190779 succeeded."
       ],
       "open_issues": [
         "SSE replay does not synthesize the TypeScript synthetic client stream header.",
@@ -857,14 +897,15 @@
       "depends_on": [
         "P03-ROUTING-01"
       ],
-      "status": "pending",
+      "status": "accepted",
       "acceptance": [
         "Public and authenticated route behavior matches the TypeScript gateway.",
         "Model visibility follows access-key authorization.",
         "Diagnostics endpoints fail closed when credentials are missing."
       ],
       "open_issues": [
-        "Rust returns 404 for /metrics and /v1/models; readiness is currently a static health response."
+        "No separate administrative endpoint set exists beyond /metrics in the TypeScript gateway.",
+        "Endpoint parity is covered by local tests and workerd, not a dual-runtime production comparison."
       ],
       "follow_ups": [
         "P06-PARITY"

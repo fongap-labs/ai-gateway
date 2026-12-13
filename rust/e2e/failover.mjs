@@ -120,6 +120,16 @@ const mock = http.createServer((req, res) => {
       );
       return;
     }
+    if (req.url.startsWith("/n9/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          created: 1,
+          data: [{ url: "https://example.com/image.png", revised_prompt: "image-ok" }],
+        }),
+      );
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "from-n2", choices: [{ message: { content: "ok" } }] }));
   });
@@ -192,6 +202,13 @@ const nodes = [
     priority: 0,
   },
   {
+    id: "n9",
+    provider: "openai-image",
+    base_url: `http://127.0.0.1:${mockPort}/n9/v1`,
+    models: { "image-model": "image-model" },
+    priority: 0,
+  },
+  {
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
@@ -209,6 +226,7 @@ const credentials = {
   n6: "k6",
   n7: "k7",
   n8: "k8",
+  n9: "k9",
   "a-anthropic": "ka",
 };
 
@@ -303,7 +321,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 10) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 11) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -584,6 +602,18 @@ try {
   const cacheStreamCalls = calls.filter((call) => call.url.startsWith("/n6/"));
   if (cacheStreamCalls.length !== 2) failures.push(`cache stream upstream calls ${cacheStreamCalls.length}`);
 
+  const imageResponse = await fetch(`${base}/v1/images/generations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "image-model", prompt: "a lighthouse" }),
+  });
+  const imageBody = await imageResponse.json();
+  if (imageResponse.status !== 200) failures.push(`image status ${imageResponse.status}`);
+  if (imageBody.data?.[0]?.url !== "https://example.com/image.png") {
+    failures.push(`image body ${JSON.stringify(imageBody)}`);
+  }
+  if (calls[12]?.url !== "/n9/v1/images/generations") failures.push(`image call ${calls[12]?.url}`);
+
   const prepared = [];
   const fakeDb = {
     prepare(sql) {
@@ -765,10 +795,10 @@ try {
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 13")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 14")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 13")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 14")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
   if (!metricsAfterBody.includes("gateway_client_failures_total 0")) {
