@@ -253,9 +253,9 @@
       "depends_on": ["P03-ROUTING-02"],
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-      "round_start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
-      "implementation_sha": "pending_merge",
-      "last_accepted_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "round_start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+      "implementation_sha": "14f6243",
+      "last_accepted_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
       "acceptance": [
         "Responses requests route to OpenAI Chat nodes only when no native Responses candidate is available.",
         "Instructions, text and image input, function calls, function outputs, tools, tool choice, max_output_tokens and structured output formats are converted.",
@@ -294,11 +294,11 @@
       "phase": "P04",
       "description": "Convert non-streaming Anthropic Messages requests to OpenAI Chat Completions and convert the upstream response back to the Anthropic envelope.",
       "depends_on": ["P03-ROUTING-02"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
-      "implementation_sha": "6686c89",
-      "last_accepted_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "implementation_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+      "last_accepted_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
       "acceptance": [
         "Anthropic Messages requests route to OpenAI-compatible nodes only when no native Anthropic candidate is available.",
         "System text, text and image content, assistant tool calls, tool results, function tools, tool choice, stop sequences and max_tokens are converted.",
@@ -318,14 +318,16 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #683 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49140106823 on e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345"
       },
       "verification_evidence": [
         "cargo test: 88 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 88 tests, wrangler dry-run upload 357.60 KiB / gzip 127.12 KiB.",
         "npm run check:rust-e2e: an Anthropic Messages request routed to an OpenAI node, converted the response to the Anthropic envelope, and rejected streaming conversion without dispatching upstream.",
         "Route tests cover Anthropic to OpenAI conversion, native Anthropic preference and streaming fail-closed behavior.",
-        "Conversion tests cover text, images, tools, tool results, tool choice, response text, response tool calls and usage."
+        "Conversion tests cover text, images, tools, tool results, tool choice, response text, response tool calls and usage.",
+        "PR #683 merged through the required queue as e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345; main CI run 49140106823 succeeded."
       ],
       "open_issues": [
         "Streaming Anthropic to OpenAI conversion is intentionally unsupported and returns a stable 503.",
