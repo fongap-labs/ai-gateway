@@ -36,6 +36,22 @@ const mock = http.createServer((req, res) => {
       res.end("data: [DONE]\n\n");
       return;
     }
+    if (req.url.startsWith("/n4/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: "cmpl-cross",
+          choices: [
+            {
+              message: { role: "assistant", content: "cross-ok" },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 2 },
+        }),
+      );
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "from-n2", choices: [{ message: { content: "ok" } }] }));
   });
@@ -73,6 +89,13 @@ const nodes = [
     priority: 0,
   },
   {
+    id: "n4",
+    provider: "openai",
+    base_url: `http://127.0.0.1:${mockPort}/n4/v1`,
+    models: { cross: "cross" },
+    priority: 0,
+  },
+  {
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
@@ -80,7 +103,14 @@ const nodes = [
     priority: 0,
   },
 ];
-const credentials = { n0: "k0", n1: "k1", n2: "k2", n3: "k3", "a-anthropic": "ka" };
+const credentials = {
+  n0: "k0",
+  n1: "k1",
+  n2: "k2",
+  n3: "k3",
+  n4: "k4",
+  "a-anthropic": "ka",
+};
 
 const isWindows = process.platform === "win32";
 const command = isWindows ? "cmd.exe" : "npx";
@@ -167,7 +197,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 5) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 6) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -242,13 +272,51 @@ try {
     failures.push(`cooling node was reused: ${calls[4]?.url}`);
   }
 
+  const cross = await fetch(`${base}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "cross",
+      max_tokens: 16,
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  });
+  const crossBody = await cross.json();
+  if (cross.status !== 200) failures.push(`cross status ${cross.status}`);
+  if (crossBody.type !== "message") failures.push(`cross type ${crossBody.type}`);
+  if (crossBody.content?.[0]?.text !== "cross-ok") {
+    failures.push(`cross content ${JSON.stringify(crossBody)}`);
+  }
+  if (crossBody.stop_reason !== "end_turn") failures.push(`cross stop ${crossBody.stop_reason}`);
+  if (crossBody.usage?.input_tokens !== 3) failures.push(`cross usage ${JSON.stringify(crossBody.usage)}`);
+  if (calls[5]?.url !== "/n4/v1/chat/completions") failures.push(`cross call ${calls[5]?.url}`);
+
+  const crossStream = await fetch(`${base}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "cross",
+      max_tokens: 16,
+      stream: true,
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  });
+  if (crossStream.status !== 503) failures.push(`cross stream status ${crossStream.status}`);
+  if (crossStream.headers.get("x-gateway-error-code") !== "conversion_failed") {
+    failures.push(`cross stream code ${crossStream.headers.get("x-gateway-error-code")}`);
+  }
+  if (calls.length !== 6) failures.push(`stream conversion dispatched upstream: ${calls.length}`);
+
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 4")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 6")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 4")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 5")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
+  }
+  if (!metricsAfterBody.includes("gateway_client_failures_total 1")) {
+    failures.push(`failure metrics ${metricsAfterBody.slice(0, 300)}`);
   }
 } finally {
   if (failures.length > 0) {
