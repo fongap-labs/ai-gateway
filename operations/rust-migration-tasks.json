@@ -1048,11 +1048,11 @@
       "phase": "P08",
       "description": "Prepare the cutover baseline, rollback artifacts and runbook without deploying production.",
       "depends_on": ["P07-DECISION"],
-      "status": "prepared_blocked_on_approval",
+      "status": "prepared_merged_pending_approval",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
-      "implementation_sha": "1fbf543",
-      "last_accepted_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+      "implementation_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+      "last_accepted_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
       "acceptance": [
         "The pre-cutover TypeScript and Rust SHAs are recorded.",
         "The WASM SHA-256, size and rebuild entry points are recorded.",
@@ -1071,12 +1071,14 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #698 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49174573652 on eb6e671895aafb59dddaa0c032e8efbe7fe97acd"
       },
       "verification_evidence": [
         "operations/rust-cutover-baseline.json records the TypeScript baseline, Rust candidate, WASM SHA-256 and rollback actions.",
         "operations/rust-cutover-runbook.md documents approvals, deployment checks, rollback triggers and verification.",
-        "A temporary preview deploy succeeded, but this environment could not reach the workers.dev URL, so no production or staging measurement is claimed."
+        "A temporary preview deploy succeeded, but this environment could not reach the workers.dev URL, so no production or staging measurement is claimed.",
+        "PR #698 merged through the required queue as eb6e671895aafb59dddaa0c032e8efbe7fe97acd; main CI run 49174573652 succeeded."
       ],
       "open_issues": [
         "Explicit production approval and Cloudflare credentials are still required.",

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-12-14",
   "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-  "rust_baseline_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+  "rust_baseline_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
   "production_path": "typescript",
   "method": "Map each public contract to existing TypeScript tests or scripts and to Rust unit/workerd checks. No contract is marked matched without executable evidence on both sides.",
   "cases": [
