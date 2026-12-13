@@ -9,6 +9,7 @@ import {
 } from "./metrics.js";
 import { requestIdFromHeaders } from "./request-id.js";
 import { ensureFirstSseEvent, isRealOutputFor } from "./sse-guard.js";
+import { missingUsage, recordUsage, usageFromBody } from "./usage.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
 // Workers fetch handler: serializes request to Rust route planner, executes upstream fetch.
@@ -545,7 +546,7 @@ async function streamSseResponse(upstreamResponse, requestSignal) {
   });
 }
 
-async function dispatchRequest(request, env) {
+async function dispatchRequest(request, env, usageContext) {
     try {
       await initWasm(env);
       installConfig(env);
@@ -555,6 +556,12 @@ async function dispatchRequest(request, env) {
         return jsonError(413, "request_too_large");
       }
       const bodyText = bodyResult.body;
+      try {
+        const requested = bodyText ? JSON.parse(bodyText) : null;
+        if (requested && typeof requested.model === "string") usageContext.model = requested.model;
+      } catch {
+        // Usage capture is best-effort; malformed bodies are rejected by the planner.
+      }
       const plan = await buildRoutePlan(request, null, bodyText);
       if (!plan) {
         return jsonError(500, "routing_failed");
@@ -564,6 +571,7 @@ async function dispatchRequest(request, env) {
         return new Response(plan.body, { status: plan.status, headers: plan.headers });
       }
       if (plan.type === "forward") {
+        if (plan.model) usageContext.model = plan.model;
         const dispatched = await dispatchWithFallback(request, plan, bodyText);
         const upstreamResponse = dispatched.response;
         const conversion = dispatched.candidate?.conversion || null;
@@ -802,8 +810,33 @@ async function dispatchRequest(request, env) {
     }
 }
 
+async function recordResponseUsage(env, response, model) {
+  try {
+    const isSuccess = response.status < 400;
+    let usage = missingUsage();
+    if (isSuccess) {
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        try {
+          usage = usageFromBody(await response.clone().json());
+        } catch {
+          usage = missingUsage();
+        }
+      }
+    }
+    await recordUsage(env, null, {
+      model,
+      usage,
+      now: Date.now(),
+      isSuccess,
+    });
+  } catch (error) {
+    console.error("usage capture failed:", error?.message || error);
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return optionsResponse(request, env);
     }
@@ -825,10 +858,21 @@ export default {
     }
     const counted = isCountedRoute(request.method, url.pathname);
     beginRequest(counted);
+    const usageContext = { model: null };
     let status = 500;
     try {
-      const response = await dispatchRequest(request, env);
+      const response = await dispatchRequest(request, env, usageContext);
       status = response.status;
+      if (
+        counted &&
+        usageContext.model &&
+        !url.pathname.includes("count_tokens") &&
+        !url.pathname.startsWith("/v1/models")
+      ) {
+        const usageTask = recordResponseUsage(env, response, usageContext.model);
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(usageTask);
+        else await usageTask;
+      }
       return withCors(response, request, env);
     } catch (err) {
       if (request.signal?.aborted) {
