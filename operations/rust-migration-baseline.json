@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
-    "note": "P04 Anthropic to Chat conversion merged via PR #683: 88 Rust tests, tool/image conversion, stream fail-closed, workerd checks. Main CI run 49140106823 succeeded. Production remains on the TypeScript path."
+    "sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+    "note": "P04 Responses to Chat conversion merged via PR #684: 95 Rust tests, tool/image/structured-output conversion, stream fail-closed, workerd checks. Main CI run 49141978183 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -516,11 +516,20 @@
         "status": "merged"
       },
       {
-        "sha": "14f6243",
+        "sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
         "items": [
           "responses-to-chat-conversion"
         ],
         "verification": "cargo test 95 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 386.20 KiB / gzip 133.83 KiB; non-stream Responses conversion and stream fail-closed passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "5402c05",
+        "items": [
+          "host-route-planning-microbenchmark"
+        ],
+        "verification": "host Node WASM benchmark on 7c7c274: 1 node p50 9.5 us, 32 nodes p50 36.7 us, 128 nodes p50 89.5 us; wasm 358376 bytes; caveat recorded in operations/rust-route-benchmark.json",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -574,14 +583,20 @@
     {
       "start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
       "branch": "feat/rust-responses-chat",
-      "implementation_sha": "14f6243",
+      "merged_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+      "status": "merged"
+    },
+    {
+      "start_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+      "branch": "perf/rust-route-benchmark",
+      "implementation_sha": "5402c05",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
-    "branch": "feat/rust-responses-chat",
-    "implementation_sha": "14f6243",
+    "start_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+    "branch": "perf/rust-route-benchmark",
+    "implementation_sha": "5402c05",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

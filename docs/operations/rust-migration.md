@@ -35,9 +35,22 @@
 npm run check:rust-wasm   # cargo build (wasm32), cargo test, wrangler dry-run
 npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷却节点不再复用
 npm run typecheck         # 生产 TypeScript 类型检查
+npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU 结论）
 ```
 
 2026-12-13 本地结果：Rust 95 个测试通过，WASM 上传 386.20 KiB / gzip 133.83 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）与 `f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736` 与 `49137347400` 成功；生产仍由 TypeScript 路径提供服务。
+
+## 本机路由微基准
+
+`npm run bench:rust-route -- --nodes <N> --iterations <N>` 在 Node 中直接调用 WASM 路由规划与 JSON 序列化，固定请求、4 个逻辑模型，预热后采样。2026-12-13 在提交 `7c7c2743e5c683539e077da6d8557dc3a49ef25d` 上测得：
+
+| 节点数 | 迭代 | p50 | p95 | 吞吐 | 初始化 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 20,000 | 9.5 µs | 12.2 µs | 113,914 次/秒 | 5.8 ms |
+| 32 | 20,000 | 36.7 µs | 42.6 µs | 27,406 次/秒 | 6.2 ms |
+| 128 | 10,000 | 89.5 µs | 96.8 µs | 12,479 次/秒 | 6.5 ms |
+
+固定请求的 WASM 内存约 1.12 MiB，二进制 358,376 字节。数据与机器可读记录见 [rust-route-benchmark.json](../../operations/rust-route-benchmark.json)。这是主机 Node 的微基准，不包含 Worker 网络、调度、流式传输或真实 CPU 配额，不能作为 Cloudflare 生产收益或 P07 决策的唯一依据。
 
 ## 尚未完成
 

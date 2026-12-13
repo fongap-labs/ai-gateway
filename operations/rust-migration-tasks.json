@@ -251,11 +251,11 @@
       "phase": "P04",
       "description": "Convert non-streaming OpenAI Responses requests to OpenAI Chat Completions and convert the upstream response back to the Responses envelope.",
       "depends_on": ["P03-ROUTING-02"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
-      "implementation_sha": "14f6243",
-      "last_accepted_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+      "implementation_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+      "last_accepted_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
       "acceptance": [
         "Responses requests route to OpenAI Chat nodes only when no native Responses candidate is available.",
         "Instructions, text and image input, function calls, function outputs, tools, tool choice, max_output_tokens and structured output formats are converted.",
@@ -275,19 +275,59 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #684 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49141978183 on 7c7c2743e5c683539e077da6d8557dc3a49ef25d"
       },
       "verification_evidence": [
         "cargo test: 95 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 95 tests, wrangler dry-run upload 386.20 KiB / gzip 133.83 KiB.",
         "npm run check:rust-e2e: an OpenAI Responses request routed to a generic chat node, converted text and usage back to the Responses envelope, and rejected streaming conversion without dispatching upstream.",
-        "Route tests cover Responses to Chat conversion, native Responses preference and streaming fail-closed behavior."
+        "Route tests cover Responses to Chat conversion, native Responses preference and streaming fail-closed behavior.",
+        "PR #684 merged through the required queue as 7c7c2743e5c683539e077da6d8557dc3a49ef25d; main CI run 49141978183 succeeded."
       ],
       "open_issues": [
         "Streaming Responses to Chat conversion is intentionally unsupported and returns a stable 503.",
         "Reasoning items, file inputs and provider-native tools are not converted."
       ],
       "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
+      "id": "P05-BENCH-01",
+      "phase": "P05",
+      "description": "Add a repeatable host microbenchmark for Rust WASM route planning and JSON serialization.",
+      "depends_on": ["P03-ROUTING-02"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+      "implementation_sha": "5402c05",
+      "last_accepted_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
+      "acceptance": [
+        "The benchmark instantiates the release WASM, initializes a generated node/model config and measures fixed requests.",
+        "The report includes iterations, p50/p95/p99, throughput, WASM size, memory and initialization time.",
+        "The report states that host Node measurements are not Cloudflare Worker CPU or production results."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_wasm_bytes": 358376,
+        "observed_wasm_memory_bytes": 1179648
+      },
+      "ci": {
+        "local_benchmark": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "1 node: p50 9.5 us, p95 12.2 us, 113914 ops/s over 20000 iterations.",
+        "32 nodes: p50 36.7 us, p95 42.6 us, 27406 ops/s over 20000 iterations.",
+        "128 nodes: p50 89.5 us, p95 96.8 us, 12479 ops/s over 10000 iterations.",
+        "Machine-readable report: operations/rust-route-benchmark.json."
+      ],
+      "open_issues": [
+        "No paired TypeScript route-planning measurement or real Worker CPU measurement exists yet.",
+        "The benchmark covers planning only, not upstream fetch, SSE, conversion or storage."
+      ],
+      "follow_ups": ["P05-PERF", "P06-PARITY"]
     },
     {
       "id": "P04-PROTOCOLS-01",
