@@ -2,7 +2,7 @@
   "metadata": {
     "created_at": "2026-12-10T03:13:04.103Z",
     "created_by": "ai-gateway-rust-migration",
-    "revision": "1.0.0"
+    "revision": "1.1.0"
   },
   "original_baseline": {
     "sha": "5fe97f605b029617cadef65b69237b83660d258b",
@@ -196,7 +196,10 @@
       "Request cancellation: DONE (abort propagated to upstream; conversion stream released exactly once on abort or error)",
       "current_time_ms: DONE (Worker Date.now imported into WASM for created fallback)",
       "WASM packaging: FIXED (CompiledWasm rule in wrangler.toml)",
-      "No wasm-bindgen: using manual C-ABI glue"
+      "No wasm-bindgen: using manual C-ABI glue",
+      "Candidate rotation and node-state feedback: DONE (retryable failures rotate same-model candidates; cooling nodes are excluded)",
+      "Runtime limits injection: DONE (Worker env values clamped to central bounds)",
+      "WASM i64 clock bridge: FIXED (BigInt boundary verified in workerd)"
     ],
     "wasm_compatibility": {
       "target": "wasm32-unknown-unknown",
@@ -208,11 +211,10 @@
     },
     "compilation": {
       "status": "success",
-      "wasm_size_bytes": 228629,
-      "wasm_gzip_kib": 88.92,
-      "upload_size_kib": 234.99,
-      "tests_passed": 16,
-      "warnings": 1,
+      "wasm_size_bytes": 274617,
+      "wasm_gzip_kib": 105.94,
+      "upload_size_kib": 290.59,
+      "tests_passed": 73,
       "target": "wasm32-unknown-unknown",
       "profile": "release",
       "opt_level": "s",
@@ -222,8 +224,8 @@
     },
     "wrangler_dry_run": {
       "status": "success",
-      "upload_kib": 234.99,
-      "gzip_kib": 88.92,
+      "upload_kib": 290.59,
+      "gzip_kib": 105.94,
       "bindings_found": false,
       "wasm_packaged": true
     }
@@ -452,8 +454,33 @@
         ],
         "verification": "cargo test 66 passed after rebase onto access key branch; cargo build --release --target wasm32-unknown-unknown passed; cooling nodes skipped while probe nodes remain eligible; production_path_unchanged true",
         "production_path_unchanged": true
+      },
+      {
+        "sha": "10d59120796eec895ad6848bda6721ce97529c16",
+        "items": [
+          "candidate-failover",
+          "node-state-feedback",
+          "in-flight-load-spreading",
+          "runtime-limits-injection",
+          "wasm-clock-bigint-fix"
+        ],
+        "verification": "cargo test 73 passed; node dispatch 4 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 290.59 KiB / gzip 105.94 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "implemented_pending_merge"
       }
     ],
-    "remaining": []
+    "remaining": [
+      "P04 protocol, interface and storage parity",
+      "P05 paired TypeScript/Rust performance measurements",
+      "P06 full functional and resource comparison",
+      "P07 measured architecture decision",
+      "P08 approved production cutover",
+      "central Rust/WASM gate"
+    ]
+  },
+  "current_round": {
+    "start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
+    "branch": "feat/rust-candidate-failover",
+    "task_record": "operations/rust-migration-tasks.json"
   }
 }

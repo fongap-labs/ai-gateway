@@ -102,11 +102,14 @@
       "id": "P03-ROUTING-01",
       "phase": "P03",
       "description": "Plan all eligible same-model candidates, rotate on retryable upstream failures, spread equivalent loads, and feed outcomes into node cooling and circuit state.",
-      "depends_on": ["P02", "P03"],
+      "depends_on": [
+        "P02",
+        "P03"
+      ],
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "10d59120796eec895ad6848bda6721ce97529c16",
       "last_accepted_sha": null,
       "acceptance": [
         "Route plans expose primary and alternate candidates with per-candidate physical model rewrites and conversion settings.",
@@ -148,97 +151,145 @@
         "Retry budget admission, hedged requests, per-tier attempt accounting, and usage accounting remain unimplemented.",
         "No real Worker CPU or memory comparison exists yet."
       ],
-      "follow_ups": ["P04-PROTOCOLS", "P04-INTERFACES", "P04-STORAGE", "P05-PERF", "P06-PARITY"]
+      "follow_ups": [
+        "P04-PROTOCOLS",
+        "P04-INTERFACES",
+        "P04-STORAGE",
+        "P05-PERF",
+        "P06-PARITY"
+      ]
     },
     {
       "id": "P04-PROTOCOLS",
       "phase": "P04",
       "description": "Migrate all effective protocol surfaces and conversions with compatibility tests.",
-      "depends_on": ["P03-ROUTING-01"],
+      "depends_on": [
+        "P03-ROUTING-01"
+      ],
       "status": "pending",
       "acceptance": [
         "OpenAI Chat, OpenAI Responses, Anthropic Messages, count_tokens, and image generation surfaces match the TypeScript contract.",
         "Streaming and non-streaming conversion cover tools, images, usage, finish reasons, and error envelopes.",
         "Conversion failures never commit a partial success response."
       ],
-      "open_issues": ["Tool/vision conversion and the Responses matrix are not implemented in Rust."],
-      "follow_ups": ["P04-INTERFACES", "P06-PARITY"]
+      "open_issues": [
+        "Tool/vision conversion and the Responses matrix are not implemented in Rust."
+      ],
+      "follow_ups": [
+        "P04-INTERFACES",
+        "P06-PARITY"
+      ]
     },
     {
       "id": "P04-INTERFACES",
       "phase": "P04",
       "description": "Migrate health, readiness, models, metrics, authentication, and administrative interfaces.",
-      "depends_on": ["P03-ROUTING-01"],
+      "depends_on": [
+        "P03-ROUTING-01"
+      ],
       "status": "pending",
       "acceptance": [
         "Public and authenticated route behavior matches the TypeScript gateway.",
         "Model visibility follows access-key authorization.",
         "Diagnostics endpoints fail closed when credentials are missing."
       ],
-      "open_issues": ["Rust returns 404 for /metrics and /v1/models; readiness is currently a static health response."],
-      "follow_ups": ["P06-PARITY"]
+      "open_issues": [
+        "Rust returns 404 for /metrics and /v1/models; readiness is currently a static health response."
+      ],
+      "follow_ups": [
+        "P06-PARITY"
+      ]
     },
     {
       "id": "P04-STORAGE",
       "phase": "P04",
       "description": "Migrate usage accounting, D1 batching, cache integration, and configuration management.",
-      "depends_on": ["P03-ROUTING-01"],
+      "depends_on": [
+        "P03-ROUTING-01"
+      ],
       "status": "pending",
       "acceptance": [
         "Usage capture preserves model, token, request outcome, and retry amplification semantics.",
         "D1 writes stay within the documented free-tier budget and failure behavior.",
         "Cache reads and writes are explicit and opt-in."
       ],
-      "open_issues": ["Rust only detects the D1 binding; it does not persist usage yet."],
-      "follow_ups": ["P05-PERF", "P06-PARITY"]
+      "open_issues": [
+        "Rust only detects the D1 binding; it does not persist usage yet."
+      ],
+      "follow_ups": [
+        "P05-PERF",
+        "P06-PARITY"
+      ]
     },
     {
       "id": "P05-PERF",
       "phase": "P05",
       "description": "Measure and optimize CPU, memory, WASM size, streaming, routing, and storage access.",
-      "depends_on": ["P04-PROTOCOLS", "P04-INTERFACES", "P04-STORAGE"],
+      "depends_on": [
+        "P04-PROTOCOLS",
+        "P04-INTERFACES",
+        "P04-STORAGE"
+      ],
       "status": "pending",
       "acceptance": [
         "Paired measurements use fixed SHAs and the same workload.",
         "Only observed, repeatable gains are claimed.",
         "WASM upload size remains below the free-tier limit with headroom."
       ],
-      "open_issues": ["No paired measurements exist yet."],
-      "follow_ups": ["P06-PARITY"]
+      "open_issues": [
+        "No paired measurements exist yet."
+      ],
+      "follow_ups": [
+        "P06-PARITY"
+      ]
     },
     {
       "id": "P06-PARITY",
       "phase": "P06",
       "description": "Run functional, security, performance, concurrency, recovery, and resource-budget comparisons against the original baseline.",
-      "depends_on": ["P05-PERF"],
+      "depends_on": [
+        "P05-PERF"
+      ],
       "status": "pending",
       "acceptance": [
         "Every public contract has a repeatable comparison case.",
         "Failures are reported and fixed rather than waived.",
         "Evidence is stored with fixed SHAs."
       ],
-      "open_issues": ["Comparison harness is not implemented."],
-      "follow_ups": ["P07-DECISION"]
+      "open_issues": [
+        "Comparison harness is not implemented."
+      ],
+      "follow_ups": [
+        "P07-DECISION"
+      ]
     },
     {
       "id": "P07-DECISION",
       "phase": "P07",
       "description": "Choose the final architecture from measured evidence and remove duplicate or unused implementations.",
-      "depends_on": ["P06-PARITY"],
+      "depends_on": [
+        "P06-PARITY"
+      ],
       "status": "pending",
       "acceptance": [
         "Decision record names the measured criteria and result.",
         "Losing candidate code, compatibility layers, and duplicate dependencies are removed.",
         "Rust is not assumed to win."
       ],
-      "open_issues": ["No measured decision input exists."],
-      "follow_ups": ["P08-CUTOVER"]
+      "open_issues": [
+        "No measured decision input exists."
+      ],
+      "follow_ups": [
+        "P08-CUTOVER"
+      ]
     },
     {
       "id": "P08-CUTOVER",
       "phase": "P08",
       "description": "Create rollback artifacts, migrate compatible state, deploy in a controlled manner, and verify production.",
-      "depends_on": ["P07-DECISION"],
+      "depends_on": [
+        "P07-DECISION"
+      ],
       "status": "blocked_on_approval",
       "acceptance": [
         "Pre-cutover SHA and rebuildable artifacts are recorded.",
