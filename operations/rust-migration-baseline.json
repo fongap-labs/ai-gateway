@@ -588,7 +588,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "9a3b018",
         "items": [
           "openai-anthropic-tools-vision"
         ],
@@ -694,14 +694,14 @@
     {
       "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
       "branch": "feat/rust-openai-anthropic-tools",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "9a3b018",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
     "branch": "feat/rust-openai-anthropic-tools",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "9a3b018",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

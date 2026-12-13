@@ -339,7 +339,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "9a3b018",
       "last_accepted_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
       "acceptance": [
         "OpenAI function tools and tool_choice map to Anthropic tools and tool_choice.",
