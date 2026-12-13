@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
-    "note": "P04 safe SSE cache replay merge via PR #696: terminal-safe storage, HIT replay and tool-call rejection. Main CI run 49170190779 succeeded. Production remains on the TypeScript path."
+    "sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+    "note": "P04 image generation routing merge via PR #697: workerd image endpoint and route alias parity. Main CI run 49171775783 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -615,13 +615,22 @@
         "status": "merged"
       },
       {
-        "sha": "e246cc5",
+        "sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
         "items": [
           "image-generation-e2e"
         ],
         "verification": "workerd routed images/generations to the image node and returned its payload; parity matrix moved to 18 matched, 2 partial and 2 gap; production_path_unchanged true",
         "production_path_unchanged": true,
-        "status": "implemented_pending_merge"
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "cutover-baseline-and-runbook"
+        ],
+        "verification": "cutover baseline records TypeScript/Rust SHAs, WASM SHA-256 and rollback; runbook documents approvals, staging checks and rollback; no production deployment executed; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "prepared_blocked_on_approval"
       }
     ],
     "remaining": [
@@ -739,15 +748,21 @@
     {
       "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
       "branch": "feat/rust-image-e2e",
-      "implementation_sha": "e246cc5",
-      "status": "implemented_pending_merge"
+      "merged_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+      "status": "merged"
+    },
+    {
+      "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+      "branch": "chore/rust-cutover-readiness",
+      "implementation_sha": "pending_merge",
+      "status": "prepared_blocked_on_approval"
     }
   ],
   "current_round": {
-    "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
-    "branch": "feat/rust-image-e2e",
-    "implementation_sha": "e246cc5",
-    "status": "implemented_pending_merge",
+    "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+    "branch": "chore/rust-cutover-readiness",
+    "implementation_sha": "pending_merge",
+    "status": "prepared_blocked_on_approval",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
