@@ -519,7 +519,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "b030805",
       "last_accepted_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
       "acceptance": [
         "Successful JSON responses extract OpenAI, Responses or Anthropic usage and upsert hourly, model-hourly and totals rows.",
