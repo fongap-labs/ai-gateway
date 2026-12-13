@@ -339,7 +339,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "1e823ed",
       "last_accepted_sha": "2e9d4c5f62aafdc54015f3b3d218892cba1b98fe",
       "acceptance": [
         "OpenAI Chat SSE text deltas map to Anthropic content_block_delta text events.",
