@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "f7c87dc341bf191979117118485413438ee29583",
-    "note": "P04 CORS and security headers merged via PR #687: OPTIONS preflight, allowed origin, security headers, 95 Rust tests, workerd checks. Main CI run 49148300247 succeeded. Production remains on the TypeScript path."
+    "sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+    "note": "PR #688 final state sync merged after PR #687 CORS. Main CI run 49150074204 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -541,6 +541,15 @@
         "verification": "cargo test 95 passed; wrangler deploy --dry-run upload 388.87 KiB / gzip 134.62 KiB; OPTIONS preflight and chat CORS headers passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "merged"
+      },
+      {
+        "sha": "b030805",
+        "items": [
+          "core-d1-usage-capture"
+        ],
+        "verification": "cargo test 95 passed; wrangler deploy --dry-run upload 403.90 KiB / gzip 137.44 KiB; fake D1 delivered/upstream SQL assertions passed in workerd harness; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "implemented_pending_merge"
       }
     ],
     "remaining": [
@@ -606,12 +615,19 @@
       "branch": "feat/rust-cors",
       "merged_sha": "f7c87dc341bf191979117118485413438ee29583",
       "status": "merged"
+    },
+    {
+      "start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+      "branch": "feat/rust-d1-usage",
+      "implementation_sha": "b030805",
+      "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "f7c87dc341bf191979117118485413438ee29583",
-    "branch": null,
-    "status": "accepted",
+    "start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+    "branch": "feat/rust-d1-usage",
+    "implementation_sha": "b030805",
+    "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }

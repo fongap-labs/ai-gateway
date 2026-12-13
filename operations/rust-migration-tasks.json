@@ -512,6 +512,50 @@
       "follow_ups": ["P04-PROTOCOLS", "P04-STORAGE", "P06-PARITY"]
     },
     {
+      "id": "P04-STORAGE-01",
+      "phase": "P04",
+      "description": "Capture core delivered and upstream token usage from Rust candidate responses and buffer compatible D1 upserts.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+      "implementation_sha": "b030805",
+      "last_accepted_sha": "3bee6dbaf1e9de8bab0d0377e4b16d9380e79dac",
+      "acceptance": [
+        "Successful JSON responses extract OpenAI, Responses or Anthropic usage and upsert hourly, model-hourly and totals rows.",
+        "Failed or streaming responses record an upstream or missing usage event without fabricating tokens.",
+        "The buffer is isolate-local, bounded and flushed on the first event or the five-minute interval.",
+        "The writer does not claim cache-token or TTFT parity with the TypeScript store.",
+        "The production TypeScript usage store is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 403.9,
+        "observed_gzip_kib": 137.44,
+        "max_pending_entries": 1000
+      },
+      "ci": {
+        "local_rust_tests": "95 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 95 tests, wrangler dry-run upload 403.90 KiB / gzip 137.44 KiB.",
+        "npm run check:rust-e2e: a fake D1 recorded six SQL statements; delivered rows carried input=3, output=2, total=5 and the normalized model key; upstream missing rows were separate.",
+        "Worker request paths capture usage for chat, messages, responses and image routes while skipping count_tokens and model catalog."
+      ],
+      "open_issues": [
+        "Cache creation/read token columns are not populated from provider usage.",
+        "TTFT buckets, cache observations and billing-grade flush/retry semantics remain on the TypeScript store.",
+        "No local end-to-end D1 binding test exists; the SQL contract is tested with a fake D1."
+      ],
+      "follow_ups": ["P05-PERF", "P06-PARITY"]
+    },
+    {
       "id": "P04-PROTOCOLS",
       "phase": "P04",
       "description": "Migrate all effective protocol surfaces and conversions with compatibility tests.",

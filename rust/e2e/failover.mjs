@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { flushUsage, recordUsage, resetUsageState, usageFromBody } from "../usage.js";
 
 const rustDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const repo = dirname(rustDir);
@@ -377,6 +378,65 @@ try {
   });
   if (responsesStream.status !== 503) failures.push(`responses stream ${responsesStream.status}`);
   if (calls.length !== 7) failures.push(`responses stream dispatched upstream: ${calls.length}`);
+
+  const prepared = [];
+  const fakeDb = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        args: [],
+        bind(...args) {
+          this.args = args;
+          return this;
+        },
+      };
+      prepared.push(statement);
+      return statement;
+    },
+    async batch(statements) {
+      return statements.map(() => ({ success: true, meta: { rows_written: 1 } }));
+    },
+  };
+  resetUsageState();
+  const usageNow = Date.UTC(2026, 0, 1, 0, 5);
+  recordUsage(
+    { TOKEN_STATS_DB: fakeDb },
+    null,
+    {
+      model: "M-1",
+      usage: usageFromBody({ usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }),
+      now: usageNow,
+      isSuccess: true,
+      flush: false,
+    },
+  );
+  recordUsage(
+    { TOKEN_STATS_DB: fakeDb },
+    null,
+    { model: "m-1", usage: { input: 0, output: 0, total: 0, requests: 1, reports: 0, missing: 1 }, now: usageNow, isSuccess: false, flush: false },
+  );
+  await flushUsage(fakeDb);
+  if (prepared.length !== 6) failures.push(`usage statements ${prepared.length}`);
+  const deliveredModel = prepared.find(
+    (statement) => statement.sql.includes("token_usage_model_hourly") && !statement.sql.includes("upstream_"),
+  );
+  const deliveredGlobal = prepared.find(
+    (statement) => statement.sql.includes("token_usage_hourly") && !statement.sql.includes("upstream_"),
+  );
+  const deliveredTotals = prepared.find(
+    (statement) => statement.sql.includes("token_usage_totals") && !statement.sql.includes("upstream_"),
+  );
+  const upstreamModel = prepared.find(
+    (statement) => statement.sql.includes("token_usage_model_hourly") && statement.sql.includes("upstream_"),
+  );
+  if (!deliveredModel) failures.push("usage model sql missing");
+  if (!deliveredGlobal) failures.push("usage global sql missing");
+  if (!deliveredTotals) failures.push("usage totals sql missing");
+  if (!upstreamModel) failures.push("usage upstream model sql missing");
+  if (deliveredGlobal?.args?.[1] !== 3 || deliveredGlobal?.args?.[2] !== 2 || deliveredGlobal?.args?.[5] !== 5) {
+    failures.push(`usage delivered args ${JSON.stringify(deliveredGlobal?.args)}`);
+  }
+  if (deliveredModel?.args?.[1] !== "m-1") failures.push(`usage model key ${deliveredModel?.args?.[1]}`);
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
