@@ -274,6 +274,7 @@ async function initWasm(env) {
     "gateway_stream_close",
     "gateway_convert_anthropic_chat",
     "gateway_convert_openai_anthropic",
+    "gateway_convert_chat_responses",
     "gateway_output_len",
     "allocate",
     "deallocate",
@@ -567,6 +568,60 @@ async function dispatchRequest(request, env) {
         const conversion = dispatched.candidate?.conversion || null;
 
         // Check if protocol conversion is needed (OpenAI Chat → Anthropic).
+        if (conversion === "responses_to_chat") {
+          if (!upstreamResponse.ok) {
+            await upstreamResponse.body?.cancel().catch(() => {});
+            const errorCode = "upstream_error";
+            return new Response(
+              JSON.stringify({
+                error: { message: errorCode, type: "api_error", code: errorCode },
+              }),
+              {
+                status: upstreamResponse.status,
+                headers: {
+                  "content-type": "application/json",
+                  "x-gateway-error-code": errorCode,
+                },
+              },
+            );
+          }
+          const contentType = upstreamResponse.headers.get("content-type") || "";
+          if (contentType.includes("text/event-stream")) {
+            await upstreamResponse.body?.cancel().catch(() => {});
+            return jsonError(502, "conversion_failed");
+          }
+          let upstreamBody;
+          try {
+            upstreamBody = await upstreamResponse.json();
+          } catch (err) {
+            return jsonError(502, "conversion_failed");
+          }
+          const convertInput = JSON.stringify({
+            body: upstreamBody,
+            model: plan.model,
+            request_id: plan.request_id,
+            created: plan.created,
+          });
+          const { ptr: convertPtr, len: convertLen } = writeString(convertInput);
+          const packed = wasmExports.gateway_convert_chat_responses(convertPtr, convertLen);
+          freeMemory(convertPtr, convertLen);
+          const ptr = Number(packed);
+          if (ptr === 0) {
+            return jsonError(502, "conversion_failed");
+          }
+          const outLen = wasmExports.gateway_output_len();
+          const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
+          const responsesBody = new TextDecoder().decode(outBytes);
+          wasmExports.deallocate(ptr, outLen);
+          return new Response(responsesBody, {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-request-id": plan.request_id,
+            },
+          });
+        }
+
         if (conversion === "anthropic_to_openai") {
           if (!upstreamResponse.ok) {
             await upstreamResponse.body?.cancel().catch(() => {});

@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
-    "note": "P03 native-first routing merged via PR #682: 82 Rust tests, native candidates before conversion, workerd checks. Main CI run 49137347400 succeeded. Production remains on the TypeScript path."
+    "sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+    "note": "P04 Anthropic to Chat conversion merged via PR #683: 88 Rust tests, tool/image conversion, stream fail-closed, workerd checks. Main CI run 49140106823 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -507,11 +507,20 @@
         "status": "merged"
       },
       {
-        "sha": "6686c89",
+        "sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
         "items": [
           "anthropic-messages-to-openai-chat-conversion"
         ],
         "verification": "cargo test 88 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 357.60 KiB / gzip 127.12 KiB; non-stream conversion and stream fail-closed passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "14f6243",
+        "items": [
+          "responses-to-chat-conversion"
+        ],
+        "verification": "cargo test 95 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 386.20 KiB / gzip 133.83 KiB; non-stream Responses conversion and stream fail-closed passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -559,14 +568,20 @@
     {
       "start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
       "branch": "feat/rust-anthropic-openai",
-      "implementation_sha": "6686c89",
+      "merged_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+      "status": "merged"
+    },
+    {
+      "start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+      "branch": "feat/rust-responses-chat",
+      "implementation_sha": "14f6243",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
-    "branch": "feat/rust-anthropic-openai",
-    "implementation_sha": "6686c89",
+    "start_sha": "e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345",
+    "branch": "feat/rust-responses-chat",
+    "implementation_sha": "14f6243",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
