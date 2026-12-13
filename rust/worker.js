@@ -573,7 +573,7 @@ async function dispatchRequest(request, env) {
             return new Response(
               JSON.stringify({
                 type: "error",
-                error: { type: "api_error", message: "Upstream request failed." },
+                error: { type: "api_error", message: "upstream_error" },
               }),
               {
                 status: upstreamResponse.status,
