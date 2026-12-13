@@ -602,15 +602,60 @@
       "follow_ups": ["P04-PROTOCOLS", "P04-STORAGE", "P06-PARITY"]
     },
     {
+      "id": "P04-STORAGE-03",
+      "phase": "P04",
+      "description": "Add opt-in edge cache reads and writes with canonical v3 keys, caller scoping and JSON safety checks.",
+      "depends_on": ["P04-STORAGE-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "implementation_sha": "5a73569",
+      "last_accepted_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "acceptance": [
+        "Cache is opt-in through x-gateway-cache: true and disabled without a strong AIG_EDGE_CACHE_HMAC_KEY.",
+        "Canonical v3 keys include route, logical model, caller scope, stream mode and normalized body.",
+        "Cache hits return x-gateway-cache-status HIT; eligible misses return MISS and never cache errors or tool-use JSON.",
+        "Cache scope changes when presented credentials change.",
+        "The production TypeScript edge cache is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 497.92,
+        "observed_gzip_kib": 154.06,
+        "max_cached_bytes": 262144
+      },
+      "ci": {
+        "local_rust_tests": "102 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 102 passed, 0 failed.",
+        "npm run check:rust-wasm: wrangler dry-run upload 497.92 KiB / gzip 154.06 KiB.",
+        "npm run check:rust-edge-cache: opt-in, HMAC scope, canonical key, MISS/HIT, credential separation, unsafe tool JSON and zero TTL checks passed.",
+        "npm run check:rust-e2e: the workerd harness stored one Chat response, served the second identical request from cache with status HIT and made exactly one upstream call.",
+        "The usage SQL validator and existing failover checks continue to pass."
+      ],
+      "open_issues": [
+        "Streaming SSE responses are marked MISS but not stored; SSE cache replay remains on the TypeScript path.",
+        "Cache keys use an empty auth group because the Rust candidate does not expose the access group to the Worker glue."
+      ],
+      "follow_ups": ["P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
       "id": "P04-STORAGE-02",
       "phase": "P04",
       "description": "Extend Rust candidate D1 usage parity with cache-token normalization, TTFT buckets, streaming usage and upstream attempt amplification.",
       "depends_on": ["P04-STORAGE-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
-      "implementation_sha": "cc7956d",
-      "last_accepted_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "implementation_sha": "87429b184446e3327a331b275d19a8b311a9e014",
+      "last_accepted_sha": "87429b184446e3327a331b275d19a8b311a9e014",
       "acceptance": [
         "Cache creation/read tokens, effective input and observation columns follow the TypeScript normalization rules.",
         "Delivered model rows accumulate successful TTFT counts in the seven schema buckets.",
@@ -631,14 +676,16 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #692 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49160675561 on 87429b184446e3327a331b275d19a8b311a9e014"
       },
       "verification_evidence": [
         "cargo test: 102 passed, 0 failed.",
         "npm run check:rust-wasm: wrangler dry-run upload 488.26 KiB / gzip 151.61 KiB.",
         "npm run check:rust-e2e: cache normalization, Chat/Anthropic SSE usage merging, TTFT buckets, upstream attempt columns and all six SQL statements passed.",
         "npm run check:rust-e2e: the committed Node SQLite validator applied migrations 0001-0010 and verified TTFT b1/b5, cache observations and upstream attempt totals; the workerd failover harness also passed.",
-        "Worker wiring captures the first visible SSE delta as TTFT and records discarded upstream attempts without double counting the delivered response."
+        "Worker wiring captures the first visible SSE delta as TTFT and records discarded upstream attempts without double counting the delivered response.",
+        "PR #692 merged through the required queue as 87429b184446e3327a331b275d19a8b311a9e014; main CI run 49160675561 succeeded."
       ],
       "open_issues": [
         "SSE usage capture consumes a second tee of the upstream stream; the CPU cost needs paired Worker measurement.",

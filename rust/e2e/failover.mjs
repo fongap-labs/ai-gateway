@@ -85,6 +85,22 @@ const mock = http.createServer((req, res) => {
       res.end("data: [DONE]\n\n");
       return;
     }
+    if (req.url.startsWith("/n8/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: "cmpl-cache",
+          choices: [
+            {
+              message: { role: "assistant", content: "cache-answer" },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+        }),
+      );
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "from-n2", choices: [{ message: { content: "ok" } }] }));
   });
@@ -150,6 +166,13 @@ const nodes = [
     priority: 0,
   },
   {
+    id: "n8",
+    provider: "generic",
+    base_url: `http://127.0.0.1:${mockPort}/n8/v1`,
+    models: { "cache-model": "cache-model" },
+    priority: 0,
+  },
+  {
     id: "a-anthropic",
     provider: "anthropic",
     base_url: `http://127.0.0.1:${mockPort}/anthropic/v1`,
@@ -166,6 +189,7 @@ const credentials = {
   n5: "k5",
   n6: "k6",
   n7: "k7",
+  n8: "k8",
   "a-anthropic": "ka",
 };
 
@@ -202,6 +226,10 @@ const args = [
   "AIG_DIAGNOSTICS_GROUPS:*",
   "--var",
   "AIG_CORS_ORIGIN:https://client.example",
+  "--var",
+  `AIG_EDGE_CACHE_HMAC_KEY:${crypto.randomUUID()}${crypto.randomUUID()}`,
+  "--var",
+  "AIG_EDGE_CACHE_TTL_SEC:60",
 ];
 
 const child = spawn(command, args, {
@@ -256,7 +284,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 9) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 10) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -427,6 +455,34 @@ try {
     failures.push(`responses stream terminal ${responsesStreamBody}`);
   }
   if (calls[8]?.url !== "/n7/v1/chat/completions") failures.push(`responses stream call ${calls[8]?.url}`);
+
+  const cacheMarker = `cache-${Date.now()}`;
+  const cacheRequest = {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-gateway-cache": "true" },
+    body: JSON.stringify({
+      model: "cache-model",
+      messages: [{ role: "user", content: cacheMarker }],
+    }),
+  };
+  const cacheMiss = await fetch(`${base}/v1/chat/completions`, cacheRequest);
+  const cacheMissBody = await cacheMiss.text();
+  if (cacheMiss.status !== 200) failures.push(`cache miss status ${cacheMiss.status}`);
+  if (cacheMiss.headers.get("x-gateway-cache-status") !== "MISS") {
+    failures.push(`cache miss header ${cacheMiss.headers.get("x-gateway-cache-status")}`);
+  }
+  if (!cacheMissBody.includes("cache-answer")) failures.push(`cache miss body ${cacheMissBody}`);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const cacheHit = await fetch(`${base}/v1/chat/completions`, cacheRequest);
+  const cacheHitBody = await cacheHit.text();
+  if (cacheHit.status !== 200) failures.push(`cache hit status ${cacheHit.status}`);
+  if (cacheHit.headers.get("x-gateway-cache-status") !== "HIT") {
+    failures.push(`cache hit header ${cacheHit.headers.get("x-gateway-cache-status")}`);
+  }
+  if (!cacheHitBody.includes("cache-answer")) failures.push(`cache hit body ${cacheHitBody}`);
+  const cacheCalls = calls.filter((call) => call.url.startsWith("/n8/"));
+  if (cacheCalls.length !== 1) failures.push(`cache upstream calls ${cacheCalls.length}`);
+  if (calls[9]?.url !== "/n8/v1/chat/completions") failures.push(`cache call ${calls[9]?.url}`);
 
   const prepared = [];
   const fakeDb = {
@@ -609,10 +665,10 @@ try {
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 8")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 10")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 8")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 10")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
   if (!metricsAfterBody.includes("gateway_client_failures_total 0")) {
@@ -623,7 +679,7 @@ try {
     console.error("Rust failover check failed:", failures);
     console.error(output.slice(-4000));
   } else {
-    console.log("Rust failover check passed: candidate rotation, node cooling and usage storage verified.");
+    console.log("Rust failover check passed: candidate rotation, node cooling, usage storage and edge cache verified.");
   }
   await shutdown(failures.length > 0 ? 1 : 0);
 }

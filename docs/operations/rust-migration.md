@@ -1,6 +1,6 @@
 # Rust/WASM 迁移状态与验收
 
-更新日期：2026-12-14。原始重构基线为 `5fe97f605b029617cadef65b69237b83660d258b`，本记录对应的 main 起始 SHA 为 `b291b2bb038bde7c35f5bb6541c82543f98241cb`。机器可读任务、依赖、资源预算和证据见 [rust-migration-tasks.json](../../operations/rust-migration-tasks.json)，历史基线与已合并批次见 [rust-migration-baseline.json](../../operations/rust-migration-baseline.json)。
+更新日期：2026-12-14。原始重构基线为 `5fe97f605b029617cadef65b69237b83660d258b`，本记录对应的 main 起始 SHA 为 `87429b184446e3327a331b275d19a8b311a9e014`。机器可读任务、依赖、资源预算和证据见 [rust-migration-tasks.json](../../operations/rust-migration-tasks.json)，历史基线与已合并批次见 [rust-migration-baseline.json](../../operations/rust-migration-baseline.json)。
 
 ## 当前边界
 
@@ -21,6 +21,7 @@
 | Responses 到 Chat 流式 | `OpenAiChatSseToResponses` | 文本/函数调用转换测试，workerd 端到端 SSE 检查 |
 | CORS 与安全头 | `rust/cors.js` | OPTIONS 预检、允许来源与安全头经 workerd 检查 |
 | D1 核心用量 | `rust/usage.js` | 假 D1 与 Node SQLite 校验缓存 Token、TTFT、流式 usage、上游尝试列 |
+| 边缘缓存 | `rust/edge-cache.js` | 单元检查 HMAC 作用域、规范键与 JSON 安全；workerd 验证 MISS/HIT 与单次上游调用 |
 | 候选级故障轮换 | `rust/worker.js`、`rust/src/lib.rs` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
 | 节点冷却与熔断回写 | `gateway_record_node_status` | Rust 测试与 workerd 端到端测试 |
 | 等价节点轮换 | `rust/src/lib.rs` | 2 个 Rust 轮换测试，保持 Tier/优先级顺序 |
@@ -35,17 +36,20 @@
 
 用量写入覆盖 delivered 与 upstream 两类行，包含缓存创建/读取、有效输入、观测缓存、TTFT 七桶与上游尝试计数。流式响应通过 SSE 克隆合并 usage，失败尝试单独计入 upstream，避免与成功交付重复。D1 语句已用 Node SQLite 按 `0001` 至 `0010` 迁移验证，但尚未在带真实 D1 绑定的本地 Worker 中执行。
 
+边缘缓存仅在请求带 `x-gateway-cache: true` 且 `AIG_EDGE_CACHE_HMAC_KEY` 足够强时启用。键按 v3 规范包含路由、逻辑模型、凭据作用域、流式标志与请求体；命中返回 `HIT`，可缓存响应返回 `MISS`，错误或工具调用 JSON 不入缓存。当前仅缓存非流式 JSON，SSE 回放仍在 TypeScript 路径。
+
 ## 验收命令
 
 ```text
 npm run check:rust-wasm   # cargo build (wasm32), cargo test, wrangler dry-run
-npm run check:rust-e2e    # Node SQLite 用量 SQL 校验 + 本地 workerd：候选轮换、冷却节点不再复用
+npm run check:rust-e2e    # Node SQLite 用量 SQL 校验 + 边缘缓存检查 + 本地 workerd 故障转移
 npm run check:rust-usage-sql  # 仅运行 D1 用量 SQL 与迁移列校验
+npm run check:rust-edge-cache # 仅运行边缘缓存键、作用域、命中与安全校验
 npm run typecheck         # 生产 TypeScript 类型检查
 npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU 结论）
 ```
 
-2026-12-14 本地结果（`feat/rust-usage-parity`）：Rust 102 个测试通过，WASM 上传 488.26 KiB / gzip 151.61 KiB，workerd 故障转移与用量检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）、`bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）与 `e1001f1cab09a37d6ff89963e1db4f25ad50243d`（PR #686）与 `f7c87dc341bf191979117118485413438ee29583`（PR #687）与 `2e9d4c5f62aafdc54015f3b3d218892cba1b98fe`（PR #689）与 `5dbc913f62a12bb2330a82484eabfd2496472b8e`（PR #690）与 `b291b2bb038bde7c35f5bb6541c82543f98241cb`（PR #691）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183`、`49144346204`、`49146505276`、`49148300247`、`49152829057`、`49155308613` 与 `49157365207` 成功；生产仍由 TypeScript 路径提供服务。
+2026-12-14 本地结果（`feat/rust-edge-cache`）：Rust 102 个测试通过，WASM 上传 497.92 KiB / gzip 154.06 KiB，workerd 故障转移、用量与缓存检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）、`bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）与 `e1001f1cab09a37d6ff89963e1db4f25ad50243d`（PR #686）与 `f7c87dc341bf191979117118485413438ee29583`（PR #687）与 `2e9d4c5f62aafdc54015f3b3d218892cba1b98fe`（PR #689）与 `5dbc913f62a12bb2330a82484eabfd2496472b8e`（PR #690）与 `b291b2bb038bde7c35f5bb6541c82543f98241cb`（PR #691）与 `87429b184446e3327a331b275d19a8b311a9e014`（PR #692）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183`、`49144346204`、`49146505276`、`49148300247`、`49152829057`、`49155308613`、`49157365207` 与 `49160675561` 成功；生产仍由 TypeScript 路径提供服务。
 
 ## 本机路由微基准
 
@@ -61,7 +65,7 @@ npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU �
 
 ## 尚未完成
 
-- P04：工具/视觉跨协议转换、缓存读写、完整诊断接口与订阅用量。
+- P04：工具/视觉跨协议转换、SSE 缓存回放、完整诊断接口与订阅用量。
 - P05：固定 SHA 的 TypeScript 与 Rust 配对 CPU/内存/流式测量及优化。
 - P06：功能、安全、并发、故障恢复和资源预算全面对照。
 - P07：依据实测选择最终架构并删除重复实现。
