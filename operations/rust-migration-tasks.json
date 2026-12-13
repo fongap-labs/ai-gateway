@@ -1051,7 +1051,7 @@
       "status": "prepared_blocked_on_approval",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "1fbf543",
       "last_accepted_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
       "acceptance": [
         "The pre-cutover TypeScript and Rust SHAs are recorded.",

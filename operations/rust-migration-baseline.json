@@ -624,7 +624,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "1fbf543",
         "items": [
           "cutover-baseline-and-runbook"
         ],
@@ -754,14 +754,14 @@
     {
       "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
       "branch": "chore/rust-cutover-readiness",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "1fbf543",
       "status": "prepared_blocked_on_approval"
     }
   ],
   "current_round": {
     "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
     "branch": "chore/rust-cutover-readiness",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "1fbf543",
     "status": "prepared_blocked_on_approval",
     "task_record": "operations/rust-migration-tasks.json"
   }
