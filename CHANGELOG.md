@@ -8,6 +8,7 @@
 - 新增: Rust 候选网关提供隔离实例内请求计数与 Prometheus /metrics，诊断组按访问密钥授权；生产路径不变。
 - 维护: 新增 Rust 路由规划本机微基准，记录 1/32/128 节点吞吐与延迟，明确不代表 Worker CPU；生产路径不变。
 - 修复: Rust 候选网关优先尝试原生协议候选，转换候选不会因节点 ID 排序或轮换越过原生节点；生产路径不变。
+- 新增: Rust 候选网关补齐缓存 Token、TTFT 直方图、流式 usage 与上游尝试用量写入；生产路径不变。
 - 新增: Rust 候选网关支持 OpenAI Responses 到 Chat 的 SSE 流式转换，覆盖文本、函数调用与完成事件；生产路径不变。
 - 新增: Rust 候选网关支持 Anthropic Messages 到 OpenAI Chat 的 SSE 流式转换，覆盖文本、推理文本和工具调用增量；生产路径不变。
 - 新增: Rust 候选网关按小时写入 D1 核心用量统计，覆盖 delivered/upstream Token、请求与缺失计数；缓存与 TTFT 仍未迁移；生产路径不变。

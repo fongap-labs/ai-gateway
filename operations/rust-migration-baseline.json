@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
-    "note": "P04 Anthropic-to-Chat streaming merged via PR #690: text, reasoning and tool-call SSE conversion, 99 Rust tests. Main CI run 49155308613 succeeded. Production remains on the TypeScript path."
+    "sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+    "note": "P04 Responses-to-Chat SSE merge via PR #691: text/function-call conversion, 102 Rust tests. Main CI run 49157365207 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -189,7 +189,7 @@
       "Request body reading: DONE",
       "Env/secrets binding: DONE",
       "SSE streaming passthrough: DONE",
-      "SSE protocol conversion: DONE (OpenAI Chat → Anthropic Messages SSE)",
+      "SSE protocol conversion: DONE (OpenAI Chat →Anthropic Messages SSE)",
       "Configuration completeness: DONE (policies/models/failover/limits via env shards)",
       "D1 bindings: DONE (env.TOKEN_STATS_DB binding injected by controlled deploy; no hard-coded database id)",
       "Web Crypto: DONE (crypto.randomUUID for cross-isolate request ids)",
@@ -561,11 +561,20 @@
         "status": "merged"
       },
       {
-        "sha": "534737e",
+        "sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
         "items": [
           "responses-stream-to-chat-sse"
         ],
         "verification": "cargo test 102 passed; wrangler deploy --dry-run upload 466.83 KiB / gzip 148.97 KiB; Responses SSE stream conversion passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "cc7956d",
+        "items": [
+          "usage-cache-ttft-stream-attempts"
+        ],
+        "verification": "cargo test 102 passed; wrangler deploy --dry-run upload 488.26 KiB / gzip 151.61 KiB; Node SQLite migrations 0001-0010 validation passed; Chat/Anthropic SSE usage and TTFT checks passed in workerd harness; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -649,14 +658,20 @@
     {
       "start_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
       "branch": "feat/rust-responses-stream",
-      "implementation_sha": "534737e",
+      "merged_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "status": "merged"
+    },
+    {
+      "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "branch": "feat/rust-usage-parity",
+      "implementation_sha": "cc7956d",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
-    "branch": "feat/rust-responses-stream",
-    "implementation_sha": "534737e",
+    "start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+    "branch": "feat/rust-usage-parity",
+    "implementation_sha": "cc7956d",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
