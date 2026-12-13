@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
-    "note": "P04 image generation routing merge via PR #697: workerd image endpoint and route alias parity. Main CI run 49171775783 succeeded. Production remains on the TypeScript path."
+    "sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+    "note": "P08 cutover readiness merge via PR #698: baseline, WASM checksum and rollback runbook prepared without production deployment. Main CI run 49174573652 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -624,13 +624,13 @@
         "status": "merged"
       },
       {
-        "sha": "1fbf543",
+        "sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
         "items": [
           "cutover-baseline-and-runbook"
         ],
         "verification": "cutover baseline records TypeScript/Rust SHAs, WASM SHA-256 and rollback; runbook documents approvals, staging checks and rollback; no production deployment executed; production_path_unchanged true",
         "production_path_unchanged": true,
-        "status": "prepared_blocked_on_approval"
+        "status": "merged"
       }
     ],
     "remaining": [
@@ -754,15 +754,15 @@
     {
       "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
       "branch": "chore/rust-cutover-readiness",
-      "implementation_sha": "1fbf543",
-      "status": "prepared_blocked_on_approval"
+      "merged_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+      "status": "merged"
     }
   ],
   "current_round": {
-    "start_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
-    "branch": "chore/rust-cutover-readiness",
-    "implementation_sha": "1fbf543",
-    "status": "prepared_blocked_on_approval",
+    "start_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+    "branch": "main",
+    "implementation_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+    "status": "merged",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
