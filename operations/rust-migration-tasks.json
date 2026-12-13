@@ -881,7 +881,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "80ffd1e",
       "last_accepted_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
       "acceptance": [
         "The matrix lists each public contract with TypeScript and Rust evidence.",

@@ -597,7 +597,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "80ffd1e",
         "items": [
           "parity-matrix"
         ],
@@ -709,14 +709,14 @@
     {
       "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
       "branch": "feat/rust-parity-matrix",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "80ffd1e",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
     "branch": "feat/rust-parity-matrix",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "80ffd1e",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
