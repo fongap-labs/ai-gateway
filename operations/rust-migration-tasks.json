@@ -265,18 +265,20 @@
         "free_plan_cpu_per_request_ms": 10,
         "free_plan_memory_mb": 128,
         "worker_upload_limit_kib": 3072,
-        "observed_upload_kib": null,
-        "observed_gzip_kib": null
+        "observed_upload_kib": 357.6,
+        "observed_gzip_kib": 127.12
       },
       "ci": {
         "local_rust_tests": "88 passed",
         "local_wasm_build": "passed",
-        "local_wrangler_dry_run": "pending",
-        "local_workerd_e2e": "pending",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
         "central_ci": "pending merge"
       },
       "verification_evidence": [
         "cargo test: 88 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 88 tests, wrangler dry-run upload 357.60 KiB / gzip 127.12 KiB.",
+        "npm run check:rust-e2e: an Anthropic Messages request routed to an OpenAI node, converted the response to the Anthropic envelope, and rejected streaming conversion without dispatching upstream.",
         "Route tests cover Anthropic to OpenAI conversion, native Anthropic preference and streaming fail-closed behavior.",
         "Conversion tests cover text, images, tools, tool results, tool choice, response text, response tool calls and usage."
       ],
