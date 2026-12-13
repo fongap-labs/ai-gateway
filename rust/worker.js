@@ -1,4 +1,5 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
+import { optionsResponse, withCors } from "./cors.js";
 import {
   beginRequest,
   canReadDiagnostics,
@@ -803,17 +804,24 @@ async function dispatchRequest(request, env) {
 
 export default {
   async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return optionsResponse(request, env);
+    }
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/metrics" || url.pathname === "/metrics/")) {
       if (!canReadDiagnostics(env, request.headers.get("authorization"))) {
-        return jsonError(403, "diagnostics_forbidden");
+        return withCors(jsonError(403, "diagnostics_forbidden"), request, env);
       }
-      return new Response(renderMetrics(), {
-        headers: {
-          "content-type": "text/plain; version=0.0.4; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      });
+      return withCors(
+        new Response(renderMetrics(), {
+          headers: {
+            "content-type": "text/plain; version=0.0.4; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        }),
+        request,
+        env,
+      );
     }
     const counted = isCountedRoute(request.method, url.pathname);
     beginRequest(counted);
@@ -821,15 +829,15 @@ export default {
     try {
       const response = await dispatchRequest(request, env);
       status = response.status;
-      return response;
+      return withCors(response, request, env);
     } catch (err) {
       if (request.signal?.aborted) {
         status = 499;
-        return jsonError(499, "client_abort");
+        return withCors(jsonError(499, "client_abort"), request, env);
       }
       console.error("Worker error:", err);
       status = 500;
-      return jsonError(500, "internal_error");
+      return withCors(jsonError(500, "internal_error"), request, env);
     } finally {
       endRequest(counted, status, request.signal?.aborted);
     }

@@ -17,6 +17,7 @@
 | 原生候选优先 | `candidate_rank` | Rust 排序测试覆盖原生候选先于转换候选 |
 | Anthropic 到 Chat 转换 | `anthropic_messages_to_openai_chat_request` | 6 个转换与路由测试，workerd 端到端转换检查 |
 | Responses 到 Chat 转换 | `responses_to_chat_request` | 5 个转换与路由测试，workerd 端到端转换检查 |
+| CORS 与安全头 | `rust/cors.js` | OPTIONS 预检、允许来源与安全头经 workerd 检查 |
 | 候选级故障轮换 | `rust/worker.js`、`rust/src/lib.rs` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
 | 节点冷却与熔断回写 | `gateway_record_node_status` | Rust 测试与 workerd 端到端测试 |
 | 等价节点轮换 | `rust/src/lib.rs` | 2 个 Rust 轮换测试，保持 Tier/优先级顺序 |
@@ -38,7 +39,7 @@ npm run typecheck         # 生产 TypeScript 类型检查
 npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU 结论）
 ```
 
-2026-12-13 本地结果：Rust 95 个测试通过，WASM 上传 386.20 KiB / gzip 133.83 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）与 `bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183` 与 `49144346204` 成功；生产仍由 TypeScript 路径提供服务。
+2026-12-13 本地结果：Rust 95 个测试通过，WASM 上传 388.87 KiB / gzip 134.62 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）、`bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）与 `e1001f1cab09a37d6ff89963e1db4f25ad50243d`（PR #686）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183`、`49144346204` 与 `49146505276` 成功；生产仍由 TypeScript 路径提供服务。
 
 ## 本机路由微基准
 
