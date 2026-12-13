@@ -385,7 +385,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
-      "implementation_sha": "d220c40",
+      "implementation_sha": "823fbf3",
       "last_accepted_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
       "acceptance": [
         "OPTIONS returns 204 with the configured allowed origin, methods, headers and max age.",
