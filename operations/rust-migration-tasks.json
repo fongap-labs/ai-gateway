@@ -168,7 +168,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "fefe3d8",
       "last_accepted_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
       "acceptance": [
         "/health/ready returns build, status, ready and degraded without leaking node credentials.",

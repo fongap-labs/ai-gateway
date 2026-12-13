@@ -466,6 +466,17 @@
         ],
         "verification": "cargo test 75 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 294.03 KiB / gzip 107.24 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
         "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "fefe3d8",
+        "items": [
+          "readiness-endpoint",
+          "models-catalog",
+          "local-anthropic-token-count"
+        ],
+        "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 317.52 KiB / gzip 115.54 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
+        "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
     ],
@@ -478,11 +489,25 @@
       "central Rust/WASM gate"
     ]
   },
+  "rounds": [
+    {
+      "start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
+      "branch": "feat/rust-candidate-failover",
+      "merged_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "status": "merged"
+    },
+    {
+      "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "branch": "feat/rust-readiness-models",
+      "implementation_sha": "fefe3d8",
+      "status": "implemented_pending_merge"
+    }
+  ],
   "current_round": {
-    "start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
-    "branch": "feat/rust-candidate-failover",
-    "merged_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-    "status": "merged",
+    "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+    "branch": "feat/rust-readiness-models",
+    "implementation_sha": "fefe3d8",
+    "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
