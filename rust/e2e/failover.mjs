@@ -87,6 +87,7 @@ const mock = http.createServer((req, res) => {
     }
     if (req.url.startsWith("/anthropic/")) {
       res.writeHead(200, { "content-type": "application/json" });
+      const responseText = "calling";
       res.end(
         JSON.stringify({
           id: "msg-tool",
@@ -94,7 +95,7 @@ const mock = http.createServer((req, res) => {
           role: "assistant",
           model: "claude-tool",
           content: [
-            { type: "text", text: "calling" },
+            { type: "text", text: responseText },
             { type: "tool_use", id: "toolu_1", name: "lookup", input: { q: "x" } },
           ],
           stop_reason: "tool_use",
@@ -502,6 +503,7 @@ try {
   if (cacheCalls.length !== 1) failures.push(`cache upstream calls ${cacheCalls.length}`);
   if (calls[9]?.url !== "/n8/v1/chat/completions") failures.push(`cache call ${calls[9]?.url}`);
 
+  const toolPrompt = "inspect";
   const toolResponse = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -511,7 +513,7 @@ try {
         {
           role: "user",
           content: [
-            { type: "text", text: "inspect" },
+            { type: "text", text: toolPrompt },
             { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
           ],
         },
@@ -521,7 +523,6 @@ try {
           type: "function",
           function: {
             name: "lookup",
-            description: "find",
             parameters: { type: "object", properties: { q: { type: "string" } } },
           },
         },
