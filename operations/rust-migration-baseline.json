@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
-    "note": "Migration state sync merged via PR #686: PR #683-#685 evidence and benchmark records. Main CI run 49146505276 succeeded. Production remains on the TypeScript path."
+    "sha": "f7c87dc341bf191979117118485413438ee29583",
+    "note": "P04 CORS and security headers merged via PR #687: OPTIONS preflight, allowed origin, security headers, 95 Rust tests, workerd checks. Main CI run 49148300247 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -534,13 +534,13 @@
         "status": "merged"
       },
       {
-        "sha": "823fbf3",
+        "sha": "f7c87dc341bf191979117118485413438ee29583",
         "items": [
           "cors-and-security-headers"
         ],
         "verification": "cargo test 95 passed; wrangler deploy --dry-run upload 388.87 KiB / gzip 134.62 KiB; OPTIONS preflight and chat CORS headers passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
-        "status": "implemented_pending_merge"
+        "status": "merged"
       }
     ],
     "remaining": [
@@ -604,15 +604,14 @@
     {
       "start_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
       "branch": "feat/rust-cors",
-      "implementation_sha": "823fbf3",
-      "status": "implemented_pending_merge"
+      "merged_sha": "f7c87dc341bf191979117118485413438ee29583",
+      "status": "merged"
     }
   ],
   "current_round": {
-    "start_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
-    "branch": "feat/rust-cors",
-    "implementation_sha": "823fbf3",
-    "status": "implemented_pending_merge",
+    "start_sha": "f7c87dc341bf191979117118485413438ee29583",
+    "branch": null,
+    "status": "accepted",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }

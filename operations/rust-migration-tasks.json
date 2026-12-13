@@ -382,11 +382,11 @@
       "phase": "P04",
       "description": "Add AIG_CORS_ORIGIN preflight handling and baseline security headers to the Rust candidate.",
       "depends_on": ["P04-INTERFACES-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
-      "implementation_sha": "823fbf3",
-      "last_accepted_sha": "e1001f1cab09a37d6ff89963e1db4f25ad50243d",
+      "implementation_sha": "f7c87dc341bf191979117118485413438ee29583",
+      "last_accepted_sha": "f7c87dc341bf191979117118485413438ee29583",
       "acceptance": [
         "OPTIONS returns 204 with the configured allowed origin, methods, headers and max age.",
         "A missing or invalid AIG_CORS_ORIGIN emits security headers without Access-Control-Allow-Origin.",
@@ -405,12 +405,14 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #687 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49148300247 on f7c87dc341bf191979117118485413438ee29583"
       },
       "verification_evidence": [
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 95 tests, wrangler dry-run upload 388.87 KiB / gzip 134.62 KiB.",
         "npm run check:rust-e2e: OPTIONS returned 204 with the configured origin and accepted authorization/content-type headers.",
-        "A chat response carried Access-Control-Allow-Origin and X-Content-Type-Options: nosniff."
+        "A chat response carried Access-Control-Allow-Origin and X-Content-Type-Options: nosniff.",
+        "PR #687 merged through the required queue as f7c87dc341bf191979117118485413438ee29583; main CI run 49148300247 succeeded."
       ],
       "open_issues": [
         "Only a single AIG_CORS_ORIGIN value is supported, matching the current TypeScript helper.",
