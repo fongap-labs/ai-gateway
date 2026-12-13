@@ -30,7 +30,7 @@ npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷�
 npm run typecheck         # 生产 TypeScript 类型检查
 ```
 
-2026-12-13 本地结果：Rust 73 个测试通过，Node 候选排序 4 个测试通过，WASM 上传 290.59 KiB / gzip 105.94 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
+2026-12-13 本地结果：Rust 73 个测试通过，Node 候选排序 4 个测试通过，WASM 上传 290.90 KiB / gzip 106.13 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
 
 ## 尚未完成
 

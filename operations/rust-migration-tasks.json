@@ -125,8 +125,8 @@
         "free_plan_cpu_per_request_ms": 10,
         "free_plan_memory_mb": 128,
         "worker_upload_limit_kib": 3072,
-        "observed_upload_kib": 290.59,
-        "observed_gzip_kib": 105.94,
+        "observed_upload_kib": 290.9,
+        "observed_gzip_kib": 106.13,
         "planned_candidate_count_max": 6
       },
       "ci": {
@@ -140,7 +140,7 @@
       "verification_evidence": [
         "cargo test: 73 passed, 0 failed.",
         "node --test rust/dispatch.test.mjs: 4 passed.",
-        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 73 tests, 4 JS tests, wrangler dry-run upload 290.59 KiB / gzip 105.94 KiB.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 73 tests, 4 JS tests, wrangler dry-run upload 290.90 KiB / gzip 106.13 KiB.",
         "npm run check:rust-e2e: n1 returned 503, the Worker retried n2 and returned 200; a second request went directly to n2 because n1 was cooling.",
         "Fixed the WASM i64 clock bridge uncovered by workerd (Number to BigInt for gateway_now_ms and gateway_record_node_status).",
         "TypeScript typecheck passed."
