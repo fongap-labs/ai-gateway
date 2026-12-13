@@ -609,7 +609,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "5a73569",
       "last_accepted_sha": "87429b184446e3327a331b275d19a8b311a9e014",
       "acceptance": [
         "Cache is opt-in through x-gateway-cache: true and disabled without a strong AIG_EDGE_CACHE_HMAC_KEY.",

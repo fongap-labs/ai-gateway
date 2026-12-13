@@ -579,7 +579,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "5a73569",
         "items": [
           "opt-in-edge-cache"
         ],
@@ -679,14 +679,14 @@
     {
       "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
       "branch": "feat/rust-edge-cache",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "5a73569",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "87429b184446e3327a331b275d19a8b311a9e014",
     "branch": "feat/rust-edge-cache",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "5a73569",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
