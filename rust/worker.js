@@ -1,4 +1,5 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
+import { candidatesForPlan, orderCandidates } from "./dispatch.js";
 import { requestIdFromHeaders } from "./request-id.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
@@ -14,6 +15,28 @@ let d1Binding = null;
 const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
 const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
 const ACCESS_GROUPS = ["AIR", "PRO", "MAX", "ULTRA", "AGENT"];
+const nodeInFlight = new Map();
+
+function readClampedInt(env, name, fallback, min, max) {
+  const raw = env?.[name];
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, parsed));
+}
+
+// Keep these bounds aligned with packages/config-core/runtime-vars.ts.
+function collectLimits(env) {
+  return {
+    headers_timeout_ms: readClampedInt(env, "AIG_UPSTREAM_HEADER_TIMEOUT_MS", 15_000, 5_000, 600_000),
+    first_event_timeout_ms: readClampedInt(env, "AIG_FIRST_EVENT_TIMEOUT_MS", 30_000, 5_000, 600_000),
+    failover_budget_ms: readClampedInt(env, "AIG_FAILOVER_BUDGET_MS", 60_000, 1_000, 900_000),
+    max_body_bytes: readClampedInt(env, "AIG_REQUEST_BODY_MAX_BYTES", 20 * 1024 * 1024, 1_024, 32 * 1024 * 1024),
+    rate_limit_cooldown_ms: readClampedInt(env, "AIG_RATE_LIMIT_COOLDOWN_MS", 30_000, 1_000, 600_000),
+    auth_fail_cooldown_ms: readClampedInt(env, "AIG_AUTH_FAILURE_COOLDOWN_MS", 3_600_000, 60_000, 604_800_000),
+    max_attempts: readClampedInt(env, "AIG_NONSTREAM_MAX_ATTEMPTS", 3, 1, 8),
+  };
+}
 
 function parseAccessModels(raw) {
   if (typeof raw !== "string") return { allowAll: false, allowlist: [] };
@@ -60,20 +83,6 @@ function discardWasmOutput(packed) {
   const ptr = Number(packed);
   if (ptr === 0) return;
   wasmExports.deallocate(ptr, wasmExports.gateway_output_len());
-}
-
-function readWasmJson(packed) {
-  const ptr = Number(packed);
-  if (ptr === 0) return null;
-  const len = wasmExports.gateway_output_len();
-  const bytes = new Uint8Array(wasmMemory.buffer, ptr, len);
-  const text = new TextDecoder().decode(bytes.slice());
-  wasmExports.deallocate(ptr, len);
-  try {
-    return JSON.parse(text);
-  } catch (err) {
-    return null;
-  }
 }
 
 // Mirrors packages/usage-store/keys.ts: the D1 identity comes from the Worker binding,
@@ -220,6 +229,7 @@ function collectGatewayConfig(env) {
     provider_profiles: profiles ?? {},
     d1_available: Boolean(tokenStatsD1(env)),
     access_keys: accessKeys,
+    limits: collectLimits(env),
   };
 }
 
@@ -232,7 +242,7 @@ async function initWasm(env) {
   const imports = {
     env: {
       memory,
-      gateway_now_ms: () => Date.now(),
+      gateway_now_ms: () => BigInt(Date.now()),
       __wbindgen_exn_store: () => {},
       _abort: () => {},
     },
@@ -249,6 +259,7 @@ async function initWasm(env) {
     "gateway_max_body_bytes",
     "gateway_d1_available",
     "gateway_classify",
+    "gateway_record_node_status",
     "gateway_stream_new",
     "gateway_stream_feed",
     "gateway_stream_close",
@@ -333,13 +344,45 @@ function retryAfterMs(headers) {
   return Math.min(Math.round(seconds * 1000), 3_600_000);
 }
 
-function classifyUpstream(response) {
-  return readWasmJson(wasmExports.gateway_classify(response.status, retryAfterMs(response.headers)));
+function nodeInFlightCount(nodeId) {
+  return nodeInFlight.get(nodeId) || 0;
 }
 
-function isRetryableUpstream(response) {
-  const classification = classifyUpstream(response);
-  return classification ? classification.action === "rotate" : false;
+function adjustNodeInFlight(nodeId, delta) {
+  const next = Math.max(0, nodeInFlightCount(nodeId) + delta);
+  if (next === 0) nodeInFlight.delete(nodeId);
+  else nodeInFlight.set(nodeId, next);
+}
+
+function recordNodeStatus(nodeId, status, retryAfter) {
+  const { ptr, len } = writeString(nodeId);
+  try {
+    return Number(
+      wasmExports.gateway_record_node_status(ptr, len, status, retryAfter, BigInt(Date.now())),
+    );
+  } finally {
+    freeMemory(ptr, len);
+  }
+}
+
+function attemptController(requestSignal, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException("Upstream headers timeout", "TimeoutError"));
+  }, Math.max(1, timeoutMs));
+  let onAbort = null;
+  if (requestSignal) {
+    onAbort = () => controller.abort(requestSignal.reason);
+    if (requestSignal.aborted) onAbort();
+    else requestSignal.addEventListener("abort", onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer);
+      if (onAbort) requestSignal.removeEventListener("abort", onAbort);
+    },
+  };
 }
 
 async function dispatchWithFallback(request, initialPlan, bodyText) {
@@ -347,46 +390,68 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
     (model) => typeof model === "string" && model.length > 0 && model !== initialPlan.model,
   );
   const models = [initialPlan.model, ...fallbacks];
-  const maxAttempts = Math.max(1, Math.min(initialPlan.max_attempts || 1, models.length));
+  const maxAttempts = Math.max(1, Math.min(initialPlan.max_attempts || 1, 8));
   const deadlineMs = Date.now() + Math.max(0, initialPlan.failover_budget_ms || 0);
-  let plan = initialPlan;
   let lastResponse = null;
   let attempts = 0;
-  for (let i = 0; i < maxAttempts; i++) {
-    if (i > 0) {
-      if (Date.now() >= deadlineMs) break;
-      plan = await buildRoutePlan(request, models[i], bodyText);
-      if (!plan || plan.type !== "forward" || plan.conversion) break;
-    }
-    attempts++;
-    const upstreamRequest = new Request(plan.upstream_url, {
-      method: plan.method,
-      headers: plan.headers,
-      body: plan.body,
-      signal: request.signal,
-    });
-    try {
-      const response = await fetch(upstreamRequest);
-      if (!isRetryableUpstream(response) || i + 1 >= maxAttempts) {
-        return { response, plan, attempts };
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    if (attempts >= maxAttempts) break;
+    if (attempts > 0 && Date.now() >= deadlineMs) break;
+
+    const plan = modelIndex === 0
+      ? initialPlan
+      : await buildRoutePlan(request, models[modelIndex], bodyText);
+    if (!plan || plan.type !== "forward") continue;
+
+    for (const candidate of orderCandidates(candidatesForPlan(plan), nodeInFlightCount)) {
+      if (attempts >= maxAttempts) break;
+      if (attempts > 0 && Date.now() >= deadlineMs) break;
+      attempts += 1;
+      adjustNodeInFlight(candidate.node_id, 1);
+      const attempt = attemptController(request.signal, plan.headers_timeout_ms || 15_000);
+      let response = null;
+      try {
+        response = await fetch(
+          new Request(candidate.upstream_url, {
+            method: candidate.method,
+            headers: candidate.headers,
+            body: candidate.body,
+            signal: attempt.signal,
+          }),
+        );
+      } catch (err) {
+        if (request.signal?.aborted) throw err;
+        recordNodeStatus(candidate.node_id, 503, 0);
+        continue;
+      } finally {
+        attempt.cleanup();
+        adjustNodeInFlight(candidate.node_id, -1);
+      }
+
+      const action = recordNodeStatus(
+        candidate.node_id,
+        response.status,
+        retryAfterMs(response.headers),
+      );
+      if (response.ok) {
+        return { response, plan, candidate, attempts };
       }
       lastResponse = response;
-    } catch (err) {
-      if (request.signal?.aborted) throw err;
+      // Auth failures are credential-scoped: isolate this node and let another key try.
+      if (action === 2 && response.status !== 401 && response.status !== 403) {
+        return { response, plan, candidate, attempts };
+      }
     }
   }
+
   if (lastResponse) {
-    return { response: lastResponse, plan, attempts, exhausted: true };
+    return { response: lastResponse, plan: initialPlan, candidate: null, attempts, exhausted: true };
   }
   return {
-    response: new Response(
-      JSON.stringify({ error: "gateway_unavailable" }),
-      {
-        status: 503,
-        headers: { "content-type": "application/json", "x-gateway-attempts": String(attempts) },
-      },
-    ),
-    plan,
+    response: jsonError(503, "gateway_unavailable"),
+    plan: initialPlan,
+    candidate: null,
     attempts,
     exhausted: true,
   };
@@ -453,22 +518,12 @@ export default {
         return new Response(plan.body, { status: plan.status, headers: plan.headers });
       }
       if (plan.type === "forward") {
-        let upstreamResponse;
-        if (plan.conversion) {
-          const upstreamRequest = new Request(plan.upstream_url, {
-            method: plan.method,
-            headers: plan.headers,
-            body: plan.body,
-            signal: request.signal,
-          });
-          upstreamResponse = await fetch(upstreamRequest);
-        } else {
-          const dispatched = await dispatchWithFallback(request, plan, bodyText);
-          upstreamResponse = dispatched.response;
-        }
+        const dispatched = await dispatchWithFallback(request, plan, bodyText);
+        const upstreamResponse = dispatched.response;
+        const conversion = dispatched.candidate?.conversion || null;
 
         // Check if protocol conversion is needed (OpenAI Chat → Anthropic).
-        if (plan.conversion === "openai_to_anthropic") {
+        if (conversion === "openai_to_anthropic" && upstreamResponse.ok) {
           const contentType = upstreamResponse.headers.get("content-type") || "";
 
           if (contentType.includes("text/event-stream")) {
@@ -489,7 +544,6 @@ export default {
             const { readable, writable } = new TransformStream();
             const writer = writable.getWriter();
             const reader = upstreamResponse.body.getReader();
-            const encoder = new TextEncoder();
 
             const pump = async () => {
               let closed = false;

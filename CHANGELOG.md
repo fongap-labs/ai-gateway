@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 新增: Rust 候选网关在单模型内按 Tier/优先级规划全部可用候选，失败时轮换到下一候选，并将上游结果写回隔离实例内的节点冷却、熔断和成功状态；等价节点按 in-flight 数分散并发请求，运行时 limits 从 Worker 环境注入并按中央边界收敛；修复 workerd 下 WASM i64 时钟桥接；生产 TypeScript 请求路径不变。
 - 维护: 回滚 #675 的 Tier 1 亲和核心合并，恢复可证明来源的主分支状态（#676）；生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关增加 Tier 1 亲和核心：按模型记忆已选节点并在候选仍可用时优先复用，减少同模型请求的节点抖动；生产 TypeScript 请求路径不变。
 - 新增: Rust 候选网关接入访问密钥授权：从 Worker 环境收集 `AIG_ACCESS_KEY_*` 与 `AIG_ACCESS_MODELS_*`，在路由规划前按 Bearer 凭证与模型白名单拒绝未授权请求；生产 TypeScript 请求路径不变。

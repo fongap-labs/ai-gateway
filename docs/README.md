@@ -22,7 +22,7 @@
 - [能力中心迁移计划](operations/center-migration-plan.md)：本阶段仅 Cloudflare，Oracle 留作未来选项
 - [Provider 发现](operations/provider-discovery.md)、[公开模型状态](operations/public-model-status.md)
 - [T00–T11 优化验收追踪](operations/ai-gateway-optimization-tracker.md)、[Tier 1 离线验收记录](operations/tier1-offline-validation.md)
-- [免费资源预算](operations/free-tier-budget.md)、[GitHub 仓库设置](operations/github-repository-settings.md)
+- [Rust/WASM 迁移状态](operations/rust-migration.md)、[免费资源预算](operations/free-tier-budget.md)、[GitHub 仓库设置](operations/github-repository-settings.md)
 
 ## 治理
 

@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "objective": "Rust/WASM gateway migration with verified engineering gains on Cloudflare Workers Free Tier",
+  "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+  "round_start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
+  "latest_full_acceptance_sha": "50512a9",
+  "production_deployed_sha": "2b9687b",
+  "production_path": "TypeScript gateway remains the production entry point. The Rust candidate is isolated in rust/ and is not referenced by wrangler.jsonc or production build configs.",
+  "development_constraint": {
+    "requested": "direct commits to main",
+    "actual": "GitHub ruleset Protect Main Branch rejects direct pushes: changes must use a pull request and merge queue, validate-merge is required, and merge commits are forbidden.",
+    "resolution": "Changes are delivered through short-lived feature branches and the merge queue, without frozen, experimental, or long-lived Rust branches. Rollback remains revert-based."
+  },
+  "phases": [
+    {
+      "id": "P00",
+      "name": "Baseline and audit",
+      "status": "complete",
+      "evidence": [
+        "operations/rust-migration-baseline.json records the original SHA, TypeScript entry points, dependencies, Cloudflare configuration, and free-tier budgets.",
+        "docs/operations/free-tier-budget.md records platform limits and unmeasured account-level metrics."
+      ]
+    },
+    {
+      "id": "P01",
+      "name": "Central toolchain and governance",
+      "status": "partially_verified",
+      "evidence": [
+        "action-worker gates pull requests with central CI, protected main writes, and a merge queue.",
+        "The repository keeps the approved notify-action-worker workflow and central test pack pin.",
+        "Rust/WASM compatibility is verified locally because central CI does not install the Rust toolchain for this repository."
+      ],
+      "open_issues": [
+        "A central Rust/WASM gate and artifact build for this candidate are not yet exercised by action-worker.",
+        "Production release isolation exists in action-worker but was not exercised in this round."
+      ]
+    },
+    {
+      "id": "P02",
+      "name": "Rust minimum viable validation",
+      "status": "complete",
+      "evidence": [
+        "HTTP forwarding, bounded body reads, secrets, D1 binding detection, Web Crypto request ids, cancellation, SSE passthrough, and OpenAI Chat to Anthropic conversion are implemented and tested.",
+        "Local workerd checks cover health, forwarding, native route filtering, and conversion planning."
+      ]
+    },
+    {
+      "id": "P03",
+      "name": "Unified core and dual-path architecture",
+      "status": "in_progress",
+      "evidence": [
+        "The Rust C-ABI route planner owns protocol detection, provider qualification, policy resolution, candidate ordering, and upstream request construction.",
+        "The Worker glue owns async fetch, candidate rotation, node-state feedback, abort propagation, and SSE forwarding."
+      ]
+    },
+    {
+      "id": "P04",
+      "name": "Full feature migration",
+      "status": "pending",
+      "open_issues": [
+        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, model listing, metrics, and diagnostics are not yet migrated.",
+        "The full supplier and interface inventory still needs parity checks against the TypeScript implementation."
+      ]
+    },
+    {
+      "id": "P05",
+      "name": "Deep performance optimization",
+      "status": "pending",
+      "open_issues": [
+        "No paired TypeScript versus Rust CPU or heap measurement exists in a real Worker isolate.",
+        "The candidate serializes route plans through JSON and retains 20 MiB body defaults; both need measurement before optimization claims."
+      ]
+    },
+    {
+      "id": "P06",
+      "name": "Full comparison and acceptance",
+      "status": "pending",
+      "open_issues": [
+        "No end-to-end comparison harness against the original baseline SHA has been completed.",
+        "Concurrency, fault recovery, and free-tier resource budgets still need real-environment evidence."
+      ]
+    },
+    {
+      "id": "P07",
+      "name": "Final architecture decision",
+      "status": "pending",
+      "open_issues": [
+        "Decision must be based on the P05 and P06 evidence; Rust is not assumed to win."
+      ]
+    },
+    {
+      "id": "P08",
+      "name": "Production cutover",
+      "status": "blocked_on_approval",
+      "open_issues": [
+        "Production deployment, rollback artifact creation, and cutover require explicit approval and Cloudflare credentials."
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "P03-ROUTING-01",
+      "phase": "P03",
+      "description": "Plan all eligible same-model candidates, rotate on retryable upstream failures, spread equivalent loads, and feed outcomes into node cooling and circuit state.",
+      "depends_on": ["P02", "P03"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": null,
+      "acceptance": [
+        "Route plans expose primary and alternate candidates with per-candidate physical model rewrites and conversion settings.",
+        "Retryable 408/429/5xx and network failures rotate to the next candidate within the same model before model fallback.",
+        "401/403 isolate the failed node while allowing a different credential-bearing candidate to run.",
+        "Client/endpoint failures stop retries and keep the upstream response.",
+        "Successful and failed outcomes update the isolate-local node state, so cooling nodes are excluded from the next plan.",
+        "Equivalent candidates are ordered by current in-flight work without violating tier or priority order.",
+        "Runtime limits come from Worker environment variables and are clamped to the central bounds.",
+        "The production TypeScript request path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 290.59,
+        "observed_gzip_kib": 105.94,
+        "planned_candidate_count_max": 6
+      },
+      "ci": {
+        "local_rust_tests": "73 passed",
+        "local_js_tests": "4 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 73 passed, 0 failed.",
+        "node --test rust/dispatch.test.mjs: 4 passed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 73 tests, 4 JS tests, wrangler dry-run upload 290.59 KiB / gzip 105.94 KiB.",
+        "npm run check:rust-e2e: n1 returned 503, the Worker retried n2 and returned 200; a second request went directly to n2 because n1 was cooling.",
+        "Fixed the WASM i64 clock bridge uncovered by workerd (Number to BigInt for gateway_now_ms and gateway_record_node_status).",
+        "TypeScript typecheck passed."
+      ],
+      "open_issues": [
+        "No central Rust toolchain gate runs cargo tests.",
+        "The e2e check uses a local compatibility-date override because the bundled workerd lags the production compatibility date.",
+        "Retry budget admission, hedged requests, per-tier attempt accounting, and usage accounting remain unimplemented.",
+        "No real Worker CPU or memory comparison exists yet."
+      ],
+      "follow_ups": ["P04-PROTOCOLS", "P04-INTERFACES", "P04-STORAGE", "P05-PERF", "P06-PARITY"]
+    },
+    {
+      "id": "P04-PROTOCOLS",
+      "phase": "P04",
+      "description": "Migrate all effective protocol surfaces and conversions with compatibility tests.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "pending",
+      "acceptance": [
+        "OpenAI Chat, OpenAI Responses, Anthropic Messages, count_tokens, and image generation surfaces match the TypeScript contract.",
+        "Streaming and non-streaming conversion cover tools, images, usage, finish reasons, and error envelopes.",
+        "Conversion failures never commit a partial success response."
+      ],
+      "open_issues": ["Tool/vision conversion and the Responses matrix are not implemented in Rust."],
+      "follow_ups": ["P04-INTERFACES", "P06-PARITY"]
+    },
+    {
+      "id": "P04-INTERFACES",
+      "phase": "P04",
+      "description": "Migrate health, readiness, models, metrics, authentication, and administrative interfaces.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "pending",
+      "acceptance": [
+        "Public and authenticated route behavior matches the TypeScript gateway.",
+        "Model visibility follows access-key authorization.",
+        "Diagnostics endpoints fail closed when credentials are missing."
+      ],
+      "open_issues": ["Rust returns 404 for /metrics and /v1/models; readiness is currently a static health response."],
+      "follow_ups": ["P06-PARITY"]
+    },
+    {
+      "id": "P04-STORAGE",
+      "phase": "P04",
+      "description": "Migrate usage accounting, D1 batching, cache integration, and configuration management.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "pending",
+      "acceptance": [
+        "Usage capture preserves model, token, request outcome, and retry amplification semantics.",
+        "D1 writes stay within the documented free-tier budget and failure behavior.",
+        "Cache reads and writes are explicit and opt-in."
+      ],
+      "open_issues": ["Rust only detects the D1 binding; it does not persist usage yet."],
+      "follow_ups": ["P05-PERF", "P06-PARITY"]
+    },
+    {
+      "id": "P05-PERF",
+      "phase": "P05",
+      "description": "Measure and optimize CPU, memory, WASM size, streaming, routing, and storage access.",
+      "depends_on": ["P04-PROTOCOLS", "P04-INTERFACES", "P04-STORAGE"],
+      "status": "pending",
+      "acceptance": [
+        "Paired measurements use fixed SHAs and the same workload.",
+        "Only observed, repeatable gains are claimed.",
+        "WASM upload size remains below the free-tier limit with headroom."
+      ],
+      "open_issues": ["No paired measurements exist yet."],
+      "follow_ups": ["P06-PARITY"]
+    },
+    {
+      "id": "P06-PARITY",
+      "phase": "P06",
+      "description": "Run functional, security, performance, concurrency, recovery, and resource-budget comparisons against the original baseline.",
+      "depends_on": ["P05-PERF"],
+      "status": "pending",
+      "acceptance": [
+        "Every public contract has a repeatable comparison case.",
+        "Failures are reported and fixed rather than waived.",
+        "Evidence is stored with fixed SHAs."
+      ],
+      "open_issues": ["Comparison harness is not implemented."],
+      "follow_ups": ["P07-DECISION"]
+    },
+    {
+      "id": "P07-DECISION",
+      "phase": "P07",
+      "description": "Choose the final architecture from measured evidence and remove duplicate or unused implementations.",
+      "depends_on": ["P06-PARITY"],
+      "status": "pending",
+      "acceptance": [
+        "Decision record names the measured criteria and result.",
+        "Losing candidate code, compatibility layers, and duplicate dependencies are removed.",
+        "Rust is not assumed to win."
+      ],
+      "open_issues": ["No measured decision input exists."],
+      "follow_ups": ["P08-CUTOVER"]
+    },
+    {
+      "id": "P08-CUTOVER",
+      "phase": "P08",
+      "description": "Create rollback artifacts, migrate compatible state, deploy in a controlled manner, and verify production.",
+      "depends_on": ["P07-DECISION"],
+      "status": "blocked_on_approval",
+      "acceptance": [
+        "Pre-cutover SHA and rebuildable artifacts are recorded.",
+        "Controlled deployment and rollback are verified.",
+        "Production health and request paths are checked after cutover."
+      ],
+      "open_issues": [
+        "Requires explicit production approval and Cloudflare credentials.",
+        "Storage compatibility work depends on P04-STORAGE."
+      ],
+      "follow_ups": []
+    }
+  ]
+}

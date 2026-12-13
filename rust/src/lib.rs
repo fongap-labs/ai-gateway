@@ -1,3 +1,7 @@
+// The C ABI is consumed by the Worker glue. Every export validates null and length before
+// constructing a slice, so the raw-pointer contract is confined to this module boundary.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -34,11 +38,29 @@ pub mod protocol;
 pub mod reliability;
 
 use crate::config::access_keys::{bearer_secret, key_allows_model, AccessKeyEntry};
-use crate::config::{ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
+use crate::config::{Limits, ModelConfig, NodeTier, Policy, PolicyOverride, ProviderWire, RuntimeNode};
 use crate::reliability::node_state::Availability;
 use crate::protocol::{Protocol, RequestDescriptor, Route, Surface};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
+struct LimitsInput {
+    #[serde(default)]
+    headers_timeout_ms: Option<u32>,
+    #[serde(default)]
+    first_event_timeout_ms: Option<u32>,
+    #[serde(default)]
+    failover_budget_ms: Option<u32>,
+    #[serde(default)]
+    max_body_bytes: Option<usize>,
+    #[serde(default)]
+    rate_limit_cooldown_ms: Option<u32>,
+    #[serde(default)]
+    auth_fail_cooldown_ms: Option<u32>,
+    #[serde(default)]
+    max_attempts: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
 struct GatewayConfigInput {
     #[serde(default)]
     nodes: Vec<RuntimeNode>,
@@ -54,6 +76,32 @@ struct GatewayConfigInput {
     d1_available: bool,
     #[serde(default)]
     access_keys: Vec<AccessKeyEntry>,
+    #[serde(default)]
+    limits: LimitsInput,
+}
+
+fn clamp_u32(value: Option<u32>, min: u32, max: u32, fallback: u32) -> u32 {
+    value.map_or(fallback, |v| v.clamp(min, max))
+}
+
+fn clamp_usize(value: Option<usize>, min: usize, max: usize, fallback: usize) -> usize {
+    value.map_or(fallback, |v| v.clamp(min, max))
+}
+
+impl LimitsInput {
+    /// Resolve the runtime limits with the same bounds as packages/config-core/timeouts.ts.
+    fn resolve(&self) -> Limits {
+        let defaults = Limits::default();
+        Limits {
+            headers_timeout_ms: clamp_u32(self.headers_timeout_ms, 5_000, 600_000, defaults.headers_timeout_ms),
+            first_event_timeout_ms: clamp_u32(self.first_event_timeout_ms, 5_000, 600_000, defaults.first_event_timeout_ms),
+            failover_budget_ms: clamp_u32(self.failover_budget_ms, 1_000, 900_000, defaults.failover_budget_ms),
+            max_body_bytes: clamp_usize(self.max_body_bytes, 1_024, 32 * 1024 * 1024, defaults.max_body_bytes),
+            rate_limit_cooldown_ms: clamp_u32(self.rate_limit_cooldown_ms, 1_000, 600_000, defaults.rate_limit_cooldown_ms),
+            auth_fail_cooldown_ms: clamp_u32(self.auth_fail_cooldown_ms, 60_000, 604_800_000, defaults.auth_fail_cooldown_ms),
+            max_attempts: clamp_u32(self.max_attempts, 1, 8, defaults.max_attempts),
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -124,6 +172,14 @@ thread_local! {
     static ACCESS_KEYS: RefCell<Vec<AccessKeyEntry>> = const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    static LIMITS: RefCell<Limits> = RefCell::new(Limits::default());
+}
+
+fn current_limits() -> Limits {
+    LIMITS.with(|limits| limits.borrow().clone())
+}
+
 #[derive(Deserialize, Serialize)]
 struct RequestInput {
     method: String,
@@ -133,10 +189,26 @@ struct RequestInput {
 }
 
 #[derive(Serialize)]
+struct CandidatePlan {
+    node_id: String,
+    tier: u8,
+    priority: u32,
+    upstream_url: String,
+    headers: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conversion: Option<String>,
+}
+
+#[derive(Serialize)]
 #[serde(tag = "type")]
 enum RoutePlan {
     #[serde(rename = "forward")]
     Forward {
+        node_id: String,
+        tier: u8,
+        priority: u32,
         upstream_url: String,
         method: String,
         headers: HashMap<String, String>,
@@ -146,8 +218,10 @@ enum RoutePlan {
         request_id: String,
         created: u64,
         failover_budget_ms: u64,
+        headers_timeout_ms: u32,
         max_attempts: u32,
         fallback_models: Vec<String>,
+        alternates: Vec<CandidatePlan>,
     },
     #[serde(rename = "direct")]
     Direct {
@@ -156,6 +230,10 @@ enum RoutePlan {
         body: String,
     },
 }
+
+/// Number of upstream candidates serialized into one plan. Requests never attempt more than
+/// Limits::max_attempts; keeping the list bounded also bounds plan memory for large bodies.
+const MAX_PLANNED_CANDIDATES: usize = 6;
 
 #[derive(Serialize)]
 struct HealthResponse {
@@ -195,10 +273,12 @@ pub extern "C" fn gateway_init(config_ptr: *const u8, config_len: usize) -> bool
             let resolved = ResolvedModels::from_config(&cfg);
             let index = NodeIndex::from_config(&cfg);
             let access_keys = cfg.access_keys.clone();
+            let limits = cfg.limits.resolve();
             CONFIG.with(|c| *c.borrow_mut() = Some(cfg));
             RESOLVED.with(|r| *r.borrow_mut() = Some(resolved));
             NODE_INDEX.with(|n| *n.borrow_mut() = index);
             ACCESS_KEYS.with(|keys| *keys.borrow_mut() = access_keys);
+            LIMITS.with(|l| *l.borrow_mut() = limits);
             true
         }
         Err(_) => false,
@@ -214,7 +294,7 @@ static ROUTE_PLAN_BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 
 #[no_mangle]
 pub extern "C" fn gateway_max_body_bytes() -> usize {
-    crate::config::Limits::default().max_body_bytes
+    current_limits().max_body_bytes
 }
 
 #[no_mangle]
@@ -224,7 +304,7 @@ pub extern "C" fn gateway_d1_available() -> bool {
 
 #[no_mangle]
 pub extern "C" fn gateway_classify(status: u16, retry_after_ms: u32) -> u64 {
-    match serde_json::to_vec(&reliability::classify(status, retry_after_ms)) {
+    match serde_json::to_vec(&reliability::classify_with_limits(status, retry_after_ms, &current_limits())) {
         Ok(bytes) => write_output(bytes),
         Err(_) => 0,
     }
@@ -258,6 +338,50 @@ pub extern "C" fn gateway_node_availability(node_ptr: *const u8, node_len: usize
         Availability::Available => 1,
         Availability::Cooling => 2,
         Availability::Probe => 3,
+    }
+}
+
+/// Record one upstream result against an in-isolate node state entry.
+/// Returns 0 for neutral, 1 for rotate, and 2 for stop so the Worker glue can decide whether
+/// another candidate may be attempted.
+#[no_mangle]
+pub extern "C" fn gateway_record_node_status(
+    node_ptr: *const u8,
+    node_len: usize,
+    status: u16,
+    retry_after_ms: u32,
+    now_ms: u64,
+) -> u32 {
+    if node_ptr.is_null() || node_len == 0 {
+        return 0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(node_ptr, node_len) };
+    let node_id = match std::str::from_utf8(bytes) {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    let limits = current_limits();
+    let classification = reliability::classify_status_with_limits(status, retry_after_ms, &limits);
+    let jitter_unit = cooldown_jitter_unit(node_id, now_ms);
+    NODE_STATES.with(|states| {
+        let mut store = states.borrow_mut();
+        if (200..300).contains(&status) {
+            store.record_success(node_id, now_ms);
+        } else {
+            store.record_failure(
+                node_id,
+                classification.cooldown_ms,
+                retry_after_ms > 0,
+                classification.counted,
+                jitter_unit,
+                now_ms,
+            );
+        }
+    });
+    match classification.action {
+        reliability::FailureAction::Rotate => 1,
+        reliability::FailureAction::Stop => 2,
+        reliability::FailureAction::Neutral => 0,
     }
 }
 
@@ -310,6 +434,20 @@ pub extern "C" fn gateway_route(req_ptr: *const u8, req_len: usize) -> *mut u8 {
         std::ptr::copy_nonoverlapping(json.as_ptr(), ptr, json.len());
     }
     ptr
+}
+
+/// Stable, isolate-local dispersion for non-explicit cooldowns. A fixed unit would synchronize
+/// every node recovering at the same deadline; hashing the node id and timestamp stays cheap and
+/// avoids a shared RNG dependency in the wasm build.
+fn cooldown_jitter_unit(node_id: &str, now_ms: u64) -> f64 {
+    let mut hash = 1_469_598_103_934_665_603u64;
+    for byte in node_id.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1_099_511_628_211);
+    }
+    hash ^= now_ms;
+    hash = hash.wrapping_mul(1_099_511_628_211);
+    (hash % 1_000) as f64 / 999.0
 }
 
 fn direct_json(status: u16, body: Value) -> RoutePlan {
@@ -390,13 +528,14 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         _ => {}
     }
 
-    let suffix = upstream_suffix(route).ok_or(())?;
+    let route_suffix = upstream_suffix(route).ok_or(())?;
 
     let body_text = input.body.clone().unwrap_or_else(|| "{}".to_string());
-    if body_text.len() > crate::config::Limits::default().max_body_bytes {
+    let limits = current_limits();
+    if body_text.len() > limits.max_body_bytes {
         return Ok(direct_error(413, "request_too_large"));
     }
-    let mut body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
+    let body_json: Value = serde_json::from_str(&body_text).map_err(|_| ())?;
     let logical_model = body_json
         .get("model")
         .and_then(|m| m.as_str())
@@ -432,9 +571,8 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         }
     }
 
-    let mut body_out = body_text;
-
-    let selected: Option<(RuntimeNode, String)> = CONFIG.with(|c| {
+    let now = clock::now_ms();
+    let selected: Vec<(RuntimeNode, String)> = CONFIG.with(|c| {
         let borrowed = c.borrow();
         let cfg = borrowed.as_ref()?;
         NODE_INDEX.with(|index| {
@@ -447,7 +585,6 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                 .filter(|n| cfg.credentials.get(&n.id).map(|s| !s.is_empty()).unwrap_or(false))
                 .filter(|n| provider_qualifies(n, &desc, cfg))
                 .filter(|n| {
-                    let now = clock::now_ms();
                     matches!(
                         NODE_STATES.with(|states| states.borrow().availability(&n.id, now)),
                         Availability::Available | Availability::Probe
@@ -456,56 +593,42 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                 .collect();
 
             candidates.sort_by(|a, b| {
-                let tier_a = if a.tier == NodeTier::Tier1 { 0 } else { 1 };
-                let tier_b = if b.tier == NodeTier::Tier1 { 0 } else { 1 };
-                tier_a
-                    .cmp(&tier_b)
+                tier_rank(a.tier)
+                    .cmp(&tier_rank(b.tier))
                     .then(a.priority.cmp(&b.priority))
                     .then(a.id.cmp(&b.id))
             });
-            let node = candidates.first()?;
-            let credential = cfg.credentials.get(&node.id)?.clone();
-            Some(((*node).clone(), credential))
+            let mut selected = Vec::new();
+            for node in candidates.into_iter().take(MAX_PLANNED_CANDIDATES) {
+                if let Some(credential) = cfg.credentials.get(&node.id) {
+                    selected.push((node.clone(), credential.clone()));
+                }
+            }
+            Some(selected)
         })
-    });
+    })
+    .unwrap_or_default();
 
-    let Some((node, credential)) = selected else {
+    if selected.is_empty() {
         return Ok(direct_error(503, "gateway_unavailable"));
+    }
+
+    let accept = input.headers.get("accept");
+    let mut built: Vec<(CandidatePlan, String)> = Vec::new();
+    let mut conversion_failed = false;
+    for (node, credential) in selected {
+        match build_candidate(&node, &credential, &desc, route_suffix, &body_json, &body_text, accept) {
+            Ok(candidate) => built.push(candidate),
+            Err(()) => conversion_failed = true,
+        }
+    }
+    let mut built = built.into_iter();
+    let Some((primary, primary_body)) = built.next() else {
+        return Ok(direct_error(
+            503,
+            if conversion_failed { "conversion_failed" } else { "gateway_unavailable" },
+        ));
     };
-
-    if let Some(physical) = node.models.get(&desc.model) {
-        if physical != &desc.model {
-            body_json["model"] = Value::String(physical.clone());
-            body_out = body_json.to_string();
-        }
-    }
-
-    let base = node.base_url.trim_end_matches('/');
-    let mut suffix = suffix;
-    let mut conversion: Option<String> = None;
-
-    if desc.protocol == Protocol::OpenAI && desc.surface == Surface::ChatCompletions && node.provider.eq_ignore_ascii_case("anthropic") {
-        conversion = Some("openai_to_anthropic".to_string());
-        suffix = "/messages";
-        if conversion::openai_to_anthropic_request(&mut body_json).is_err() {
-            return Ok(direct_error(503, "conversion_failed"));
-        }
-        body_out = body_json.to_string();
-    }
-
-    let upstream_url = format!("{}{}", base, suffix);
-
-    let mut headers = HashMap::new();
-    headers.insert("content-type".to_string(), "application/json".to_string());
-    if let Some(accept) = input.headers.get("accept") {
-        headers.insert("accept".to_string(), accept.clone());
-    }
-    if node.provider.eq_ignore_ascii_case("anthropic") {
-        headers.insert("x-api-key".to_string(), credential);
-        headers.insert("anthropic-version".to_string(), "2023-06-01".to_string());
-    } else {
-        headers.insert("authorization".to_string(), format!("Bearer {}", credential));
-    }
 
     let request_id = input
         .headers
@@ -516,7 +639,7 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         .headers
         .get("x-gateway-created")
         .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or_else(clock::now_ms);
+        .unwrap_or(now);
 
     let policy = RESOLVED.with(|r| {
         CONFIG.with(|c| {
@@ -528,8 +651,9 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         })
     })
     .unwrap_or_default();
-    let failover_budget_ms = policy.failover_budget_ms.unwrap_or(120_000) as u64;
-    let max_attempts = policy.max_attempts;
+    let failover_budget_ms = policy.failover_budget_ms.unwrap_or(limits.failover_budget_ms) as u64;
+    let headers_timeout_ms = policy.headers_timeout_ms.unwrap_or(limits.headers_timeout_ms);
+    let max_attempts = policy.max_attempts.clamp(1, 8);
     let fallback_models = RESOLVED.with(|r| {
         r.borrow()
             .as_ref()
@@ -537,19 +661,101 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
             .unwrap_or_default()
     });
 
+    let mut alternates = Vec::new();
+    for (mut candidate, body) in built {
+        candidate.body = if body == primary_body { None } else { Some(body) };
+        alternates.push(candidate);
+    }
+
     Ok(RoutePlan::Forward {
-        upstream_url,
+        node_id: primary.node_id.clone(),
+        tier: primary.tier,
+        priority: primary.priority,
+        upstream_url: primary.upstream_url,
         method: "POST".to_string(),
-        headers,
-        body: Some(body_out),
-        conversion,
+        headers: primary.headers,
+        body: Some(primary_body),
+        conversion: primary.conversion,
         model: desc.model.clone(),
         request_id,
         created,
         failover_budget_ms,
+        headers_timeout_ms,
         max_attempts,
         fallback_models,
+        alternates,
     })
+}
+
+fn tier_rank(tier: NodeTier) -> u8 {
+    match tier {
+        NodeTier::Tier1 => 1,
+        NodeTier::Tier2 => 2,
+    }
+}
+
+fn build_candidate(
+    node: &RuntimeNode,
+    credential: &str,
+    desc: &RequestDescriptor,
+    route_suffix: &'static str,
+    body_json: &Value,
+    original_body: &str,
+    accept: Option<&String>,
+) -> Result<(CandidatePlan, String), ()> {
+    let physical = node
+        .models
+        .get(&desc.model)
+        .map(String::as_str)
+        .unwrap_or(desc.model.as_str());
+    let needs_rewrite = physical != desc.model;
+    let needs_conversion = desc.protocol == Protocol::OpenAI
+        && desc.surface == Surface::ChatCompletions
+        && node.provider.eq_ignore_ascii_case("anthropic");
+
+    let mut suffix = route_suffix;
+    let mut conversion = None;
+    let body_override = if needs_conversion {
+        let mut converted = body_json.clone();
+        converted["model"] = Value::String(physical.to_string());
+        conversion::openai_to_anthropic_request(&mut converted).map_err(|_| ())?;
+        suffix = "/messages";
+        conversion = Some("openai_to_anthropic".to_string());
+        Some(converted.to_string())
+    } else if needs_rewrite {
+        let mut rewritten = body_json.clone();
+        rewritten["model"] = Value::String(physical.to_string());
+        Some(rewritten.to_string())
+    } else {
+        None
+    };
+    let effective_body = body_override.clone().unwrap_or_else(|| original_body.to_string());
+
+    let mut headers = HashMap::new();
+    headers.insert("content-type".to_string(), "application/json".to_string());
+    if let Some(accept) = accept {
+        headers.insert("accept".to_string(), accept.clone());
+    }
+    if node.provider.eq_ignore_ascii_case("anthropic") {
+        headers.insert("x-api-key".to_string(), credential.to_string());
+        headers.insert("anthropic-version".to_string(), "2023-06-01".to_string());
+    } else {
+        headers.insert("authorization".to_string(), format!("Bearer {}", credential));
+    }
+
+    let upstream_url = format!("{}{}", node.base_url.trim_end_matches('/'), suffix);
+    Ok((
+        CandidatePlan {
+            node_id: node.id.clone(),
+            tier: tier_rank(node.tier),
+            priority: node.priority,
+            upstream_url,
+            headers,
+            body: body_override,
+            conversion,
+        },
+        effective_body,
+    ))
 }
 
 #[cfg(test)]
@@ -569,12 +775,35 @@ mod tests {
         }
     }
 
+    fn reset_runtime_state() {
+        NODE_STATES.with(|states| *states.borrow_mut() = Default::default());
+        LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
+    }
+
     fn install_config(nodes: Vec<RuntimeNode>, credentials: HashMap<String, String>) {
+        reset_runtime_state();
         let json = serde_json::to_vec(&serde_json::json!({
             "nodes": nodes,
             "credentials": credentials,
             "policies": {},
             "models": {},
+        }))
+        .unwrap();
+        assert!(gateway_init(json.as_ptr(), json.len()));
+    }
+
+    fn install_config_with_limits(
+        nodes: Vec<RuntimeNode>,
+        credentials: HashMap<String, String>,
+        limits: Value,
+    ) {
+        reset_runtime_state();
+        let json = serde_json::to_vec(&serde_json::json!({
+            "nodes": nodes,
+            "credentials": credentials,
+            "policies": {},
+            "models": {},
+            "limits": limits,
         }))
         .unwrap();
         assert!(gateway_init(json.as_ptr(), json.len()));
@@ -586,6 +815,7 @@ mod tests {
         policies: HashMap<String, PolicyOverride>,
         models: HashMap<String, ModelConfig>,
     ) {
+        reset_runtime_state();
         let json = serde_json::to_vec(&serde_json::json!({
             "nodes": nodes,
             "credentials": credentials,
@@ -616,6 +846,7 @@ mod tests {
         credentials: HashMap<String, String>,
         profiles: HashMap<String, ProviderWire>,
     ) {
+        reset_runtime_state();
         let json = serde_json::to_vec(&serde_json::json!({
             "nodes": nodes,
             "credentials": credentials,
@@ -689,10 +920,29 @@ mod tests {
 
     #[test]
     fn test_max_body_bytes_export_uses_central_config() {
-        assert_eq!(
-            gateway_max_body_bytes(),
-            crate::config::Limits::default().max_body_bytes
+        install_config_with_limits(vec![], HashMap::new(), serde_json::json!({ "max_body_bytes": 4_096 }));
+        assert_eq!(gateway_max_body_bytes(), 4_096);
+    }
+
+    #[test]
+    fn test_limits_are_clamped_to_central_bounds() {
+        install_config_with_limits(
+            vec![],
+            HashMap::new(),
+            serde_json::json!({
+                "headers_timeout_ms": 1,
+                "failover_budget_ms": 1,
+                "max_body_bytes": 1,
+                "rate_limit_cooldown_ms": 1,
+                "auth_fail_cooldown_ms": 1
+            }),
         );
+        let limits = current_limits();
+        assert_eq!(limits.headers_timeout_ms, 5_000);
+        assert_eq!(limits.failover_budget_ms, 1_000);
+        assert_eq!(limits.max_body_bytes, 1_024);
+        assert_eq!(limits.rate_limit_cooldown_ms, 1_000);
+        assert_eq!(limits.auth_fail_cooldown_ms, 60_000);
     }
 
     #[test]
@@ -841,6 +1091,135 @@ mod tests {
             _ => panic!("expected forward plan"),
         }
     }
+    #[test]
+    fn test_route_plan_exposes_alternate_candidates_in_tier_order() {
+        install_config(
+            vec![
+                make_node("t2", NodeTier::Tier2, "openai", "https://t2.example/v1", "m", "p2"),
+                make_node("t1b", NodeTier::Tier1, "openai", "https://t1b.example/v1", "m", "p1b"),
+                make_node("t1a", NodeTier::Tier1, "openai", "https://t1a.example/v1", "m", "p1a"),
+            ],
+            HashMap::from([
+                ("t1a".to_string(), "k".to_string()),
+                ("t1b".to_string(), "k".to_string()),
+                ("t2".to_string(), "k".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { node_id, alternates, .. } => {
+                assert_eq!(node_id, "t1a");
+                let ids: Vec<&str> = alternates.iter().map(|c| c.node_id.as_str()).collect();
+                assert_eq!(ids, vec!["t1b", "t2"]);
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_alternate_candidate_rewrites_its_own_physical_model() {
+        install_config(
+            vec![
+                make_node("n1", NodeTier::Tier1, "openai", "https://n1.example/v1", "m", "physical-1"),
+                make_node("n2", NodeTier::Tier1, "openai", "https://n2.example/v1", "m", "physical-2"),
+            ],
+            HashMap::from([
+                ("n1".to_string(), "k".to_string()),
+                ("n2".to_string(), "k".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { node_id, body, alternates, .. } => {
+                assert_eq!(node_id, "n1");
+                assert!(body.unwrap().contains("physical-1"));
+                assert_eq!(alternates.len(), 1);
+                let alternate_body = alternates[0].body.as_ref().unwrap();
+                assert!(alternate_body.contains("physical-2"));
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_identity_candidate_does_not_duplicate_request_body() {
+        install_config(
+            vec![
+                make_node("n1", NodeTier::Tier1, "openai", "https://n1.example/v1", "m", "m"),
+                make_node("n2", NodeTier::Tier1, "openai", "https://n2.example/v1", "m", "m"),
+            ],
+            HashMap::from([
+                ("n1".to_string(), "k".to_string()),
+                ("n2".to_string(), "k".to_string()),
+            ]),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { body, alternates, .. } => {
+                assert!(body.is_some());
+                assert_eq!(alternates.len(), 1);
+                assert!(alternates[0].body.is_none());
+            }
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_node_status_feedback_cools_failed_candidate() {
+        install_config(
+            vec![
+                make_node("n1", NodeTier::Tier1, "openai", "https://n1.example/v1", "m", "p"),
+                make_node("n2", NodeTier::Tier1, "openai", "https://n2.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("n1".to_string(), "k".to_string()),
+                ("n2".to_string(), "k".to_string()),
+            ]),
+        );
+        let node = b"n1";
+        reset_route_cache();
+        let action = gateway_record_node_status(
+            node.as_ptr(),
+            node.len(),
+            429,
+            60_000,
+            clock::now_ms(),
+        );
+        assert_eq!(action, 1);
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { node_id, .. } => assert_eq!(node_id, "n2"),
+            _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_node_status_action_codes() {
+        install_config(vec![], HashMap::new());
+        let node = b"action-node";
+        assert_eq!(
+            gateway_record_node_status(node.as_ptr(), node.len(), 200, 0, clock::now_ms()),
+            0
+        );
+        assert_eq!(
+            gateway_record_node_status(node.as_ptr(), node.len(), 429, 0, clock::now_ms()),
+            1
+        );
+        assert_eq!(
+            gateway_record_node_status(node.as_ptr(), node.len(), 400, 0, clock::now_ms()),
+            2
+        );
+    }
+
+    #[test]
+    fn test_headers_timeout_falls_back_to_limits() {
+        install_config_with_limits(
+            vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
+            HashMap::from([("n1".to_string(), "k".to_string())]),
+            serde_json::json!({ "headers_timeout_ms": 12_345 }),
+        );
+        match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+            RoutePlan::Forward { headers_timeout_ms, .. } => assert_eq!(headers_timeout_ms, 12_345),
+            _ => panic!("expected forward plan"),
+        }
+    }
+
     #[test]
     fn test_policy_resolution_builtin_default() {
         install_config(
@@ -1033,14 +1412,12 @@ mod tests {
 
     #[test]
     fn test_oversized_request_body_is_rejected_before_dispatch() {
-        install_config(
+        install_config_with_limits(
             vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
             HashMap::from([("n1".to_string(), "k".to_string())]),
+            serde_json::json!({ "max_body_bytes": 1_024 }),
         );
-        let body = format!(
-            r#"{{"model":"m","messages":[],"pad":"{}"}}"#,
-            "x".repeat(crate::config::Limits::default().max_body_bytes)
-        );
+        let body = format!(r#"{{"model":"m","messages":[],"pad":"{}"}}"#, "x".repeat(1_024));
         match route_for("POST", "/v1/chat/completions", Some(&body)) {
             RoutePlan::Direct { status, body, .. } => {
                 assert_eq!(status, 413);
@@ -1176,14 +1553,14 @@ mod tests {
 
     #[test]
     fn test_multibyte_body_uses_byte_budget() {
-        install_config(
+        install_config_with_limits(
             vec![make_node("n1", NodeTier::Tier1, "openai", "https://api.openai.com/v1", "m", "p")],
             HashMap::from([("n1".to_string(), "k".to_string())]),
+            serde_json::json!({ "max_body_bytes": 1_024 }),
         );
-        let limit = crate::config::Limits::default().max_body_bytes;
-        let pad = "é".repeat(limit / 2 + 32);
-        assert!(pad.chars().count() < limit);
-        assert!(pad.len() > limit);
+        let pad = "é".repeat(600);
+        assert!(pad.chars().count() < 1_024);
+        assert!(pad.len() > 1_024);
         let body = format!(r#"{{"model":"m","messages":[],"pad":"{}"}}"#, pad);
         match route_for("POST", "/v1/chat/completions", Some(&body)) {
             RoutePlan::Direct { status, body, .. } => {
