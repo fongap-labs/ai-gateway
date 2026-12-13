@@ -456,7 +456,7 @@
         "production_path_unchanged": true
       },
       {
-        "sha": "10d59120796eec895ad6848bda6721ce97529c16",
+        "sha": "28bdd12c4df9e4bbd2d5c82fad3b94b62d39d22b",
         "items": [
           "candidate-failover",
           "node-state-feedback",

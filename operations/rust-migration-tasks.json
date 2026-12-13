@@ -109,7 +109,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
-      "implementation_sha": "10d59120796eec895ad6848bda6721ce97529c16",
+      "implementation_sha": "28bdd12c4df9e4bbd2d5c82fad3b94b62d39d22b",
       "last_accepted_sha": null,
       "acceptance": [
         "Route plans expose primary and alternate candidates with per-candidate physical model rewrites and conversion settings.",
