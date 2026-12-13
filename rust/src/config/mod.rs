@@ -28,7 +28,7 @@ pub struct HedgePolicy {
     pub tiers: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Limits {
     pub headers_timeout_ms: u32,
     pub first_event_timeout_ms: u32,
@@ -41,14 +41,15 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
+        // Keep defaults aligned with packages/config-core/runtime-vars.ts.
         Self {
             headers_timeout_ms: 15_000,
-            first_event_timeout_ms: 15_000,
+            first_event_timeout_ms: 30_000,
             failover_budget_ms: 60_000,
-            max_body_bytes: 2_097_152, // 2 MB
+            max_body_bytes: 20 * 1024 * 1024,
             rate_limit_cooldown_ms: 30_000,
-            auth_fail_cooldown_ms: 60_000,
-            max_attempts: 8,
+            auth_fail_cooldown_ms: 3_600_000,
+            max_attempts: 3,
         }
     }
 }

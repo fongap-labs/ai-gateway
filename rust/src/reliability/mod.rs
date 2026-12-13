@@ -86,28 +86,32 @@ impl FailureClassification {
 
 /// Status-driven classification mirroring the production failure contract.
 /// Body-driven hints are resolved by the Worker glue before calling this function.
-pub fn classify_status(status: u16, retry_after_ms: u32) -> FailureClassification {
+pub fn classify_status_with_limits(status: u16, retry_after_ms: u32, limits: &Limits) -> FailureClassification {
     match status {
-        401 | 403 => FailureClassification::new(FailureKind::Auth, FailureAction::Stop, Limits::default().auth_fail_cooldown_ms, false),
+        401 | 403 => FailureClassification::new(FailureKind::Auth, FailureAction::Stop, limits.auth_fail_cooldown_ms, false),
         404 => FailureClassification::new(FailureKind::EndpointNotFound, FailureAction::Stop, 0, false),
-        408 => FailureClassification::new(FailureKind::HeadersTimeout, FailureAction::Rotate, Limits::default().rate_limit_cooldown_ms, true),
+        408 => FailureClassification::new(FailureKind::HeadersTimeout, FailureAction::Rotate, limits.rate_limit_cooldown_ms, true),
         409 | 410 | 415 | 422 => {
             FailureClassification::new(FailureKind::Client, FailureAction::Stop, 0, false)
         }
         413 => FailureClassification::new(FailureKind::Client, FailureAction::Stop, 0, false),
         429 => {
-            let cooldown = if retry_after_ms == 0 { Limits::default().rate_limit_cooldown_ms } else { retry_after_ms };
+            let cooldown = if retry_after_ms == 0 { limits.rate_limit_cooldown_ms } else { retry_after_ms };
             FailureClassification::new(FailureKind::RateLimit, FailureAction::Rotate, cooldown, false)
         }
-        500..=599 => FailureClassification::new(FailureKind::Server, FailureAction::Rotate, Limits::default().rate_limit_cooldown_ms, true),
+        500..=599 => FailureClassification::new(FailureKind::Server, FailureAction::Rotate, limits.rate_limit_cooldown_ms, true),
         400..=499 => FailureClassification::new(FailureKind::Client, FailureAction::Stop, 0, false),
         200..=299 => FailureClassification::new(FailureKind::Unknown, FailureAction::Neutral, 0, false),
         _ => FailureClassification::new(FailureKind::Unknown, FailureAction::Neutral, 0, false),
     }
 }
 
-pub fn classify(status: u16, retry_after_ms: u32) -> ClassifiedFailure {
-    let classification = classify_status(status, retry_after_ms);
+pub fn classify_status(status: u16, retry_after_ms: u32) -> FailureClassification {
+    classify_status_with_limits(status, retry_after_ms, &Limits::default())
+}
+
+pub fn classify_with_limits(status: u16, retry_after_ms: u32, limits: &Limits) -> ClassifiedFailure {
+    let classification = classify_status_with_limits(status, retry_after_ms, limits);
     let flags = domain_flags(classification.kind, status);
     ClassifiedFailure {
         classification,
@@ -115,6 +119,10 @@ pub fn classify(status: u16, retry_after_ms: u32) -> ClassifiedFailure {
         model_fallback_credential_wide: flags.1,
         provider_wide: flags.2,
     }
+}
+
+pub fn classify(status: u16, retry_after_ms: u32) -> ClassifiedFailure {
+    classify_with_limits(status, retry_after_ms, &Limits::default())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

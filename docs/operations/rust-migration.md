@@ -1,0 +1,47 @@
+# Rust/WASM 迁移状态与验收
+
+更新日期：2026-12-13。原始重构基线为 `5fe97f605b029617cadef65b69237b83660d258b`，本记录对应的 main 起始 SHA 为 `9a0d56f3a794ba3f97516015398340d69cda8572`。机器可读任务、依赖、资源预算和证据见 [rust-migration-tasks.json](../../operations/rust-migration-tasks.json)，历史基线与已合并批次见 [rust-migration-baseline.json](../../operations/rust-migration-baseline.json)。
+
+## 当前边界
+
+- 生产请求路径仍由 TypeScript Worker 提供；`wrangler.jsonc`、生产构建配置和部署清单均未引用 `rust/` 候选实现。
+- Rust 候选实现位于 `rust/`，使用 `wasm32-unknown-unknown` 与手写 C-ABI，不引入 wasm-bindgen。
+- 直接推送 `main` 被仓库规则集拒绝（必须 PR、必须合并队列、`validate-merge` 必需、禁止 merge commit）。因此变更通过短生命周期分支和合并队列交付；不建立冻结分支、实验分支或长期 Rust 分支，回滚仍使用 Git Revert 或可重建的指定 SHA 产物。
+- main 代码更新不等于生产发布。生产发布继续由 action-worker 的受控流程负责。
+
+## 本轮已实施
+
+| 能力 | 实现位置 | 验证 |
+| --- | --- | --- |
+| 同模型多候选规划 | `rust/src/lib.rs` | 路由测试覆盖 Tier/优先级顺序、每候选物理模型改写、共享请求体 |
+| 候选级故障轮换 | `rust/worker.js`、`rust/src/lib.rs` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
+| 节点冷却与熔断回写 | `gateway_record_node_status` | Rust 测试与 workerd 端到端测试 |
+| 等价节点轮换 | `rust/src/lib.rs` | 2 个 Rust 轮换测试，保持 Tier/优先级顺序 |
+| 运行时 limits 注入 | `AIG_UPSTREAM_HEADER_TIMEOUT_MS` 等 | Rust 边界收敛测试、dry-run |
+| WASM i64 时钟桥接 | `gateway_now_ms` / `BigInt` | workerd 端到端测试发现的回归已修复 |
+
+候选排序仍严格遵守 Tier 与 priority；同一 Tier/priority 内按请求轮换起点。上游 401/403 只隔离当前节点，允许其他凭据候选继续；400/404/413/422 等客户端或端点错误立即停止重试；408/429/5xx 和网络错误在剩余尝试预算与墙钟预算内轮换。请求体上限、冷却时间、故障转移预算和上游头部超时从 Worker 环境读取，并在 Rust 侧按中央边界收敛。
+
+## 验收命令
+
+```text
+npm run check:rust-wasm   # cargo build (wasm32), cargo test, wrangler dry-run
+npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷却节点不再复用
+npm run typecheck         # 生产 TypeScript 类型检查
+```
+
+2026-12-13 本地结果：Rust 75 个测试通过，WASM 上传 294.03 KiB / gzip 107.24 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
+
+## 尚未完成
+
+- P04：Responses/图片/工具调用转换、`/v1/models`、`/metrics`、就绪检查、认证接口、D1 用量与缓存。
+- P05：固定 SHA 的 TypeScript 与 Rust 配对 CPU/内存/流式测量及优化。
+- P06：功能、安全、并发、故障恢复和资源预算全面对照。
+- P07：依据实测选择最终架构并删除重复实现。
+- P08：生产切换、回滚产物和受控部署，需要单独批准与 Cloudflare 凭据。
+
+## 已知限制
+
+- 中央 CI 当前不为本仓库安装 Rust 工具链，`cargo test` 与 WASM 构建是本地门禁；不能把本地结果表述为中央 CI 证据。
+- 本地 workerd 的兼容日期落后于 `wrangler.toml` 的生产兼容日期，`check:rust-e2e` 只对本地运行覆盖到受支持的日期；生产打包仍使用原配置。
+- 路线规划会把候选 JSON 序列化到 Worker 胶水层；大请求体和多候选场景的 CPU/内存开销必须在 P05 实测，当前没有性能收益结论。
