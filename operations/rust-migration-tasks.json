@@ -168,7 +168,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
-      "implementation_sha": "2cfd536",
+      "implementation_sha": "5edc678",
       "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
       "acceptance": [
         "Native protocol candidates sort before conversion candidates at the same tier and priority.",

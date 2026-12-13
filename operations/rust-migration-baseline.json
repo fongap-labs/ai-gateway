@@ -498,7 +498,7 @@
         "status": "merged"
       },
       {
-        "sha": "2cfd536",
+        "sha": "5edc678",
         "items": [
           "native-before-conversion-candidate-order"
         ],
@@ -544,14 +544,14 @@
     {
       "start_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
       "branch": "feat/rust-native-first",
-      "implementation_sha": "2cfd536",
+      "implementation_sha": "5edc678",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
     "branch": "feat/rust-native-first",
-    "implementation_sha": "2cfd536",
+    "implementation_sha": "5edc678",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
