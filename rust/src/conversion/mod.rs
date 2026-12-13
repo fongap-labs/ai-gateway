@@ -67,6 +67,339 @@ pub fn openai_to_anthropic_request(body: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn anthropic_system_text(system: Option<&Value>) -> Result<Option<String>, String> {
+    match system {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(Value::Array(parts)) => {
+            let mut values = Vec::new();
+            for part in parts {
+                match part.get("type").and_then(|t| t.as_str()) {
+                    Some("text") => {
+                        values.push(
+                            part.get("text")
+                                .and_then(|t| t.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        );
+                    }
+                    _ => return Err("unsupported system content block".to_string()),
+                }
+            }
+            Ok((!values.is_empty()).then(|| values.join("\n")))
+        }
+        _ => Err("system must be a string or an array".to_string()),
+    }
+}
+
+fn anthropic_image_url(block: &Value) -> Result<String, String> {
+    let source = block
+        .get("source")
+        .ok_or_else(|| "image source is required".to_string())?;
+    match source.get("type").and_then(|t| t.as_str()) {
+        Some("base64") => {
+            let media_type = source
+                .get("media_type")
+                .and_then(|m| m.as_str())
+                .unwrap_or("image/jpeg");
+            let data = source
+                .get("data")
+                .and_then(|d| d.as_str())
+                .ok_or_else(|| "image data is required".to_string())?;
+            Ok(format!("data:{};base64,{}", media_type, data))
+        }
+        Some("url") => source
+            .get("url")
+            .and_then(|u| u.as_str())
+            .map(str::to_string)
+            .ok_or_else(|| "image url is required".to_string()),
+        _ => Err("unsupported image source".to_string()),
+    }
+}
+
+fn anthropic_tool_result_text(content: Option<&Value>) -> Result<String, String> {
+    match content {
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(Value::Array(parts)) => {
+            let mut values = Vec::new();
+            for part in parts {
+                match part.get("type").and_then(|t| t.as_str()) {
+                    Some("text") => values.push(
+                        part.get("text")
+                            .and_then(|t| t.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    _ => return Err("unsupported tool_result block".to_string()),
+                }
+            }
+            Ok(values.join("\n"))
+        }
+        Some(Value::Null) | None => Ok(String::new()),
+        _ => Err("tool_result content must be text".to_string()),
+    }
+}
+
+/// Convert an Anthropic Messages body into an OpenAI Chat Completions body.
+/// The portable subset covers system text, text/image user content, assistant text and tool calls,
+/// tool results, function tools, tool choice, stop sequences and common generation parameters.
+pub fn anthropic_messages_to_openai_chat_request(body: &mut Value) -> Result<(), String> {
+    let obj = body
+        .as_object_mut()
+        .ok_or("request body must be an object")?;
+    let system = anthropic_system_text(obj.get("system"))?;
+    let messages = obj
+        .get("messages")
+        .and_then(|m| m.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut converted = Vec::new();
+    if let Some(system) = system {
+        converted.push(json!({"role": "system", "content": system}));
+    }
+
+    for message in messages {
+        let role = message.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+        let content = message.get("content");
+        if role == "assistant" {
+            let mut text_parts = Vec::new();
+            let mut tool_calls = Vec::new();
+            match content {
+                Some(Value::String(text)) => text_parts.push(text.clone()),
+                Some(Value::Array(blocks)) => {
+                    for block in blocks {
+                        match block.get("type").and_then(|t| t.as_str()) {
+                            Some("text") => text_parts.push(
+                                block.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+                            ),
+                            Some("tool_use") => {
+                                let id = block
+                                    .get("id")
+                                    .and_then(|v| v.as_str())
+                                    .ok_or("tool_use id is required")?;
+                                let name = block
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .ok_or("tool_use name is required")?;
+                                let arguments = block
+                                    .get("input")
+                                    .cloned()
+                                    .unwrap_or_else(|| json!({}))
+                                    .to_string();
+                                tool_calls.push(json!({
+                                    "id": id,
+                                    "type": "function",
+                                    "function": { "name": name, "arguments": arguments },
+                                }));
+                            }
+                            Some("thinking") => {}
+                            _ => return Err("unsupported assistant content block".to_string()),
+                        }
+                    }
+                }
+                Some(Value::Null) | None => {}
+                _ => return Err("assistant content must be a string or array".to_string()),
+            }
+            let mut message = serde_json::Map::new();
+            message.insert("role".to_string(), json!("assistant"));
+            if !text_parts.is_empty() {
+                message.insert("content".to_string(), json!(text_parts.join("")));
+            } else if tool_calls.is_empty() {
+                message.insert("content".to_string(), json!(""));
+            }
+            if !tool_calls.is_empty() {
+                message.insert("tool_calls".to_string(), Value::Array(tool_calls));
+            }
+            converted.push(Value::Object(message));
+        } else {
+            let mut tool_messages = Vec::new();
+            let mut parts = Vec::new();
+            match content {
+                Some(Value::String(text)) => parts.push(json!({"type": "text", "text": text})),
+                Some(Value::Array(blocks)) => {
+                    for block in blocks {
+                        match block.get("type").and_then(|t| t.as_str()) {
+                            Some("text") => parts.push(json!({
+                                "type": "text",
+                                "text": block.get("text").and_then(|t| t.as_str()).unwrap_or(""),
+                            })),
+                            Some("image") => parts.push(json!({
+                                "type": "image_url",
+                                "image_url": { "url": anthropic_image_url(block)? },
+                            })),
+                            Some("tool_result") => {
+                                let tool_use_id = block
+                                    .get("tool_use_id")
+                                    .and_then(|v| v.as_str())
+                                    .ok_or("tool_result tool_use_id is required")?;
+                                tool_messages.push(json!({
+                                    "role": "tool",
+                                    "tool_call_id": tool_use_id,
+                                    "content": anthropic_tool_result_text(block.get("content"))?,
+                                }));
+                            }
+                            _ => return Err("unsupported user content block".to_string()),
+                        }
+                    }
+                }
+                Some(Value::Null) | None => {}
+                _ => return Err("user content must be a string or array".to_string()),
+            }
+            converted.extend(tool_messages);
+            if !parts.is_empty() {
+                let only_text = parts
+                    .iter()
+                    .all(|part| part.get("type").and_then(|t| t.as_str()) == Some("text"));
+                let content = if only_text {
+                    Value::String(
+                        parts
+                            .iter()
+                            .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
+                            .collect::<Vec<_>>()
+                            .join(""),
+                    )
+                } else {
+                    Value::Array(parts)
+                };
+                converted.push(json!({"role": "user", "content": content}));
+            }
+        }
+    }
+
+    obj.insert("messages".to_string(), Value::Array(converted));
+    obj.remove("system");
+
+    if let Some(stop) = obj.remove("stop_sequences") {
+        obj.insert("stop".to_string(), stop);
+    }
+    if let Some(tools) = obj.remove("tools") {
+        let tools = tools
+            .as_array()
+            .ok_or("tools must be an array")?
+            .iter()
+            .map(|tool| {
+                let name = tool
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("tool name is required")?;
+                let mut function = serde_json::Map::new();
+                function.insert("name".to_string(), json!(name));
+                if let Some(description) = tool.get("description") {
+                    function.insert("description".to_string(), description.clone());
+                }
+                if let Some(schema) = tool.get("input_schema") {
+                    function.insert("parameters".to_string(), schema.clone());
+                }
+                Ok(json!({"type": "function", "function": Value::Object(function)}))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        obj.insert("tools".to_string(), Value::Array(tools));
+    }
+    if let Some(choice) = obj.remove("tool_choice") {
+        let choice_type = choice
+            .get("type")
+            .and_then(|v| v.as_str())
+            .ok_or("tool_choice type is required")?;
+        let mapped = match choice_type {
+            "auto" => json!("auto"),
+            "any" => json!("required"),
+            "none" => json!("none"),
+            "tool" => {
+                let name = choice
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("tool_choice name is required")?;
+                json!({"type": "function", "function": {"name": name}})
+            }
+            _ => return Err("unsupported tool_choice".to_string()),
+        };
+        obj.insert("tool_choice".to_string(), mapped);
+    }
+    for key in [
+        "anthropic_version",
+        "metadata",
+        "thinking",
+        "output_config",
+        "service_tier",
+        "container",
+        "mcp_servers",
+        "top_k",
+    ] {
+        obj.remove(key);
+    }
+    Ok(())
+}
+
+pub fn openai_chat_response_to_anthropic(body: &Value, model: &str, request_id: &str) -> Value {
+    let choice = body
+        .get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|c| c.first());
+    let message = choice.and_then(|c| c.get("message"));
+    let mut content = Vec::new();
+    if let Some(text) = message
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .filter(|text| !text.is_empty())
+    {
+        content.push(json!({"type": "text", "text": text}));
+    }
+    let mut has_tool_use = false;
+    if let Some(tool_calls) = message
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(|c| c.as_array())
+    {
+        for call in tool_calls {
+            let id = call.get("id").and_then(|v| v.as_str()).unwrap_or("toolu_call");
+            let name = call
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("tool");
+            let input = call
+                .get("function")
+                .and_then(|f| f.get("arguments"))
+                .and_then(|v| v.as_str())
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .unwrap_or_else(|| json!({}));
+            content.push(json!({"type": "tool_use", "id": id, "name": name, "input": input}));
+            has_tool_use = true;
+        }
+    }
+    let finish_reason = choice
+        .and_then(|c| c.get("finish_reason"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("stop");
+    let stop_reason = match finish_reason {
+        "length" => "max_tokens",
+        "tool_calls" => "tool_use",
+        "stop" if has_tool_use => "tool_use",
+        _ => "end_turn",
+    };
+    let usage = body.get("usage").cloned().unwrap_or_else(|| json!({}));
+    let input_tokens = usage
+        .get("prompt_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let output_tokens = usage
+        .get("completion_tokens")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    json!({
+        "id": request_id,
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": content,
+        "stop_reason": stop_reason,
+        "stop_sequence": null,
+        "usage": {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        },
+    })
+}
+
 fn extract_text(content: Option<&Value>) -> Option<String> {
     match content? {
         Value::String(s) => Some(s.clone()),
@@ -445,6 +778,86 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\"finish_reason\":\"stop\""));
         assert!(text.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_anthropic_request_to_openai_chat() {
+        let mut body = json!({
+            "model": "m",
+            "max_tokens": 128,
+            "system": "be helpful",
+            "messages": [
+                {"role": "user", "content": "hello"},
+                {"role": "assistant", "content": [
+                    {"type": "text", "text": "calling"},
+                    {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {"q": "x"}}
+                ]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": "result"},
+                    {"type": "text", "text": "continue"}
+                ]}
+            ],
+            "tools": [{"name": "lookup", "description": "x", "input_schema": {"type": "object"}}],
+            "tool_choice": {"type": "auto"},
+            "stop_sequences": ["END"],
+        });
+        anthropic_messages_to_openai_chat_request(&mut body).unwrap();
+        assert!(body.get("system").is_none());
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][1]["content"], "hello");
+        assert_eq!(body["messages"][2]["tool_calls"][0]["function"]["name"], "lookup");
+        assert_eq!(body["messages"][3]["role"], "tool");
+        assert_eq!(body["messages"][3]["tool_call_id"], "toolu_1");
+        assert_eq!(body["messages"][4]["content"], "continue");
+        assert_eq!(body["tools"][0]["type"], "function");
+        assert_eq!(body["tool_choice"], "auto");
+        assert_eq!(body["stop"], json!(["END"]));
+        assert_eq!(body["max_tokens"], 128);
+    }
+
+    #[test]
+    fn test_anthropic_image_and_tool_choice_mapping() {
+        let mut body = json!({
+            "model": "m",
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "look"},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}
+            ]}],
+            "tool_choice": {"type": "tool", "name": "lookup"},
+        });
+        anthropic_messages_to_openai_chat_request(&mut body).unwrap();
+        assert_eq!(body["messages"][0]["content"][1]["type"], "image_url");
+        assert_eq!(
+            body["messages"][0]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AAA"
+        );
+        assert_eq!(body["tool_choice"]["function"]["name"], "lookup");
+    }
+
+    #[test]
+    fn test_openai_response_to_anthropic_message() {
+        let body = json!({
+            "choices": [{
+                "message": {
+                    "content": "hello",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{\"q\":\"x\"}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 2}
+        });
+        let converted = openai_chat_response_to_anthropic(&body, "m", "req-1");
+        assert_eq!(converted["type"], "message");
+        assert_eq!(converted["content"][0]["text"], "hello");
+        assert_eq!(converted["content"][1]["type"], "tool_use");
+        assert_eq!(converted["content"][1]["input"]["q"], "x");
+        assert_eq!(converted["stop_reason"], "tool_use");
+        assert_eq!(converted["usage"]["input_tokens"], 3);
+        assert_eq!(converted["usage"]["output_tokens"], 2);
     }
 
     #[test]
