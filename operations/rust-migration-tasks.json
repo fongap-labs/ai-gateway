@@ -339,7 +339,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "534737e",
       "last_accepted_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
       "acceptance": [
         "Chat SSE text deltas map to response.output_text.delta events.",
