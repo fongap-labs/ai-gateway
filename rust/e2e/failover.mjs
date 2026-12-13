@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { flushUsage, recordUsage, resetUsageState, usageFromBody } from "../usage.js";
+import { flushUsage, missingUsage, recordUsage, resetUsageState, usageFromBody, usageFromSse } from "../usage.js";
 
 const rustDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const repo = dirname(rustDir);
@@ -448,44 +448,164 @@ try {
   };
   resetUsageState();
   const usageNow = Date.UTC(2026, 0, 1, 0, 5);
+  const cacheUsage = usageFromBody({
+    usage: {
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      total_tokens: 120,
+      cache_creation_input_tokens: 10,
+      prompt_tokens_details: { cached_tokens: 40 },
+    },
+  });
+  if (
+    cacheUsage.input !== 100 ||
+    cacheUsage.output !== 20 ||
+    cacheUsage.cacheCreation !== 10 ||
+    cacheUsage.cacheRead !== 40 ||
+    cacheUsage.effectiveInput !== 110 ||
+    cacheUsage.observedCacheRead !== 40 ||
+    cacheUsage.observedCacheInput !== 110 ||
+    cacheUsage.cacheReadReports !== 1 ||
+    cacheUsage.total !== 120
+  ) {
+    failures.push(`usage cache normalization ${JSON.stringify(cacheUsage)}`);
+  }
+  let firstOutputCount = 0;
+  const chatSseUsage = await usageFromSse(
+    new Response(
+      [
+        'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":4,"total_tokens":11,"prompt_tokens_details":{"cached_tokens":2}}}\n\n',
+        "data: [DONE]\n\n",
+      ].join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+    {
+      protocol: "openai",
+      surface: "chat_completions",
+      onFirstOutput: () => {
+        firstOutputCount += 1;
+      },
+    },
+  );
+  if (
+    chatSseUsage.input !== 7 ||
+    chatSseUsage.output !== 4 ||
+    chatSseUsage.cacheRead !== 2 ||
+    chatSseUsage.effectiveInput !== 7 ||
+    chatSseUsage.total !== 11 ||
+    firstOutputCount !== 1
+  ) {
+    failures.push(`chat sse usage ${JSON.stringify(chatSseUsage)} first=${firstOutputCount}`);
+  }
+  firstOutputCount = 0;
+  const anthropicSseUsage = await usageFromSse(
+    new Response(
+      [
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":2}}}\n\n',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}\n\n',
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
+        'data: {"type":"message_stop"}\n\n',
+      ].join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+    {
+      protocol: "anthropic",
+      surface: "messages",
+      onFirstOutput: () => {
+        firstOutputCount += 1;
+      },
+    },
+  );
+  if (
+    anthropicSseUsage.input !== 5 ||
+    anthropicSseUsage.output !== 3 ||
+    anthropicSseUsage.cacheRead !== 2 ||
+    anthropicSseUsage.effectiveInput !== 7 ||
+    anthropicSseUsage.total !== 10 ||
+    firstOutputCount !== 1
+  ) {
+    failures.push(`anthropic sse usage ${JSON.stringify(anthropicSseUsage)} first=${firstOutputCount}`);
+  }
   recordUsage(
     { TOKEN_STATS_DB: fakeDb },
     null,
     {
       model: "M-1",
-      usage: usageFromBody({ usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }),
+      usage: cacheUsage,
       now: usageNow,
       isSuccess: true,
+      ttftMs: 250,
       flush: false,
     },
   );
   recordUsage(
     { TOKEN_STATS_DB: fakeDb },
     null,
-    { model: "m-1", usage: { input: 0, output: 0, total: 0, requests: 1, reports: 0, missing: 1 }, now: usageNow, isSuccess: false, flush: false },
+    { model: "m-1", usage: missingUsage(), now: usageNow, isSuccess: false, flush: false },
   );
   await flushUsage(fakeDb);
   if (prepared.length !== 6) failures.push(`usage statements ${prepared.length}`);
   const deliveredModel = prepared.find(
-    (statement) => statement.sql.includes("token_usage_model_hourly") && !statement.sql.includes("upstream_"),
-  );
-  const deliveredGlobal = prepared.find(
-    (statement) => statement.sql.includes("token_usage_hourly") && !statement.sql.includes("upstream_"),
-  );
-  const deliveredTotals = prepared.find(
-    (statement) => statement.sql.includes("token_usage_totals") && !statement.sql.includes("upstream_"),
+    (statement) =>
+      statement.sql.includes("token_usage_model_hourly") &&
+      statement.sql.includes("successful_ttft_count"),
   );
   const upstreamModel = prepared.find(
-    (statement) => statement.sql.includes("token_usage_model_hourly") && statement.sql.includes("upstream_"),
+    (statement) =>
+      statement.sql.includes("token_usage_model_hourly") &&
+      !statement.sql.includes("successful_ttft_count"),
+  );
+  const deliveredGlobal = prepared.find((statement) =>
+    /INSERT INTO token_usage_hourly \(\s*hour,\s*input_tokens/s.test(statement.sql),
+  );
+  const upstreamGlobal = prepared.find((statement) =>
+    /INSERT INTO token_usage_hourly \(\s*hour,\s*upstream_input_tokens/s.test(statement.sql),
+  );
+  const deliveredTotals = prepared.find((statement) =>
+    /INSERT INTO token_usage_totals \(\s*scope,\s*input_tokens/s.test(statement.sql),
+  );
+  const upstreamTotals = prepared.find((statement) =>
+    /INSERT INTO token_usage_totals \(\s*scope,\s*upstream_input_tokens/s.test(statement.sql),
   );
   if (!deliveredModel) failures.push("usage model sql missing");
-  if (!deliveredGlobal) failures.push("usage global sql missing");
-  if (!deliveredTotals) failures.push("usage totals sql missing");
   if (!upstreamModel) failures.push("usage upstream model sql missing");
-  if (deliveredGlobal?.args?.[1] !== 3 || deliveredGlobal?.args?.[2] !== 2 || deliveredGlobal?.args?.[5] !== 5) {
-    failures.push(`usage delivered args ${JSON.stringify(deliveredGlobal?.args)}`);
+  if (!deliveredGlobal) failures.push("usage global sql missing");
+  if (!upstreamGlobal) failures.push("usage upstream global sql missing");
+  if (!deliveredTotals) failures.push("usage totals sql missing");
+  if (!upstreamTotals) failures.push("usage upstream totals sql missing");
+  const modelArgs = deliveredModel?.args || [];
+  if (
+    modelArgs[1] !== "m-1" ||
+    modelArgs[2] !== 100 ||
+    modelArgs[5] !== 40 ||
+    modelArgs[10] !== 1 ||
+    modelArgs[11] !== 0 ||
+    modelArgs[12] !== 1 ||
+    modelArgs[26] !== 110 ||
+    modelArgs[27] !== 40 ||
+    modelArgs[28] !== 110 ||
+    modelArgs[29] !== 1
+  ) {
+    failures.push(`usage model args ${JSON.stringify(modelArgs)}`);
   }
-  if (deliveredModel?.args?.[1] !== "m-1") failures.push(`usage model key ${deliveredModel?.args?.[1]}`);
+  const globalArgs = deliveredGlobal?.args || [];
+  if (
+    globalArgs[1] !== 100 ||
+    globalArgs[2] !== 20 ||
+    globalArgs[5] !== 120 ||
+    globalArgs[9] !== 100 ||
+    globalArgs[17] !== 110 ||
+    globalArgs[18] !== 40 ||
+    globalArgs[19] !== 110 ||
+    globalArgs[20] !== 1
+  ) {
+    failures.push(`usage delivered args ${JSON.stringify(globalArgs)}`);
+  }
+  if (upstreamModel?.args?.[9] !== 1) {
+    failures.push(`usage upstream missing ${JSON.stringify(upstreamModel?.args)}`);
+  }
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
@@ -503,7 +623,7 @@ try {
     console.error("Rust failover check failed:", failures);
     console.error(output.slice(-4000));
   } else {
-    console.log("Rust failover check passed: candidate rotation and node cooling verified.");
+    console.log("Rust failover check passed: candidate rotation, node cooling and usage storage verified.");
   }
   await shutdown(failures.length > 0 ? 1 : 0);
 }

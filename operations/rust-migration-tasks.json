@@ -336,11 +336,11 @@
       "phase": "P04",
       "description": "Convert OpenAI Chat SSE to OpenAI Responses SSE for non-native Responses clients.",
       "depends_on": ["P04-PROTOCOLS-02"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
-      "implementation_sha": "534737e",
-      "last_accepted_sha": "5dbc913f62a12bb2330a82484eabfd2496472b8e",
+      "implementation_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "last_accepted_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
       "acceptance": [
         "Chat SSE text deltas map to response.output_text.delta events.",
         "Chat tool_call deltas map to function_call output items and argument delta/done events.",
@@ -360,13 +360,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #691 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49157365207 on b291b2bb038bde7c35f5bb6541c82543f98241cb"
       },
       "verification_evidence": [
         "cargo test: 102 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 102 tests, wrangler dry-run upload 466.83 KiB / gzip 148.97 KiB.",
         "npm run check:rust-e2e: a streaming Responses request routed to a generic Chat node and returned response.created, streamed text and response.completed without [DONE].",
-        "Converter unit tests cover text and function_call SSE events."
+        "Converter unit tests cover text and function_call SSE events.",
+        "PR #691 merged through the required queue as b291b2bb038bde7c35f5bb6541c82543f98241cb; main CI run 49157365207 succeeded."
       ],
       "open_issues": [
         "Interleaved multiple function calls and malformed SSE events are not fuzzed.",
@@ -598,6 +600,52 @@
         "Central CI still does not run cargo tests or the WASM dry-run."
       ],
       "follow_ups": ["P04-PROTOCOLS", "P04-STORAGE", "P06-PARITY"]
+    },
+    {
+      "id": "P04-STORAGE-02",
+      "phase": "P04",
+      "description": "Extend Rust candidate D1 usage parity with cache-token normalization, TTFT buckets, streaming usage and upstream attempt amplification.",
+      "depends_on": ["P04-STORAGE-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "b291b2bb038bde7c35f5bb6541c82543f98241cb",
+      "acceptance": [
+        "Cache creation/read tokens, effective input and observation columns follow the TypeScript normalization rules.",
+        "Delivered model rows accumulate successful TTFT counts in the seven schema buckets.",
+        "Streaming SSE responses record merged usage from Chat, Anthropic and Responses event shapes.",
+        "Discarded upstream attempts record upstream-only usage or missing events without double counting the delivered response.",
+        "The production TypeScript usage store is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 488.26,
+        "observed_gzip_kib": 151.61,
+        "max_pending_entries": 1000
+      },
+      "ci": {
+        "local_rust_tests": "102 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 102 passed, 0 failed.",
+        "npm run check:rust-wasm: wrangler dry-run upload 488.26 KiB / gzip 151.61 KiB.",
+        "npm run check:rust-e2e: cache normalization, Chat/Anthropic SSE usage merging, TTFT buckets, upstream attempt columns and all six SQL statements passed.",
+        "npm run check:rust-e2e: the committed Node SQLite validator applied migrations 0001-0010 and verified TTFT b1/b5, cache observations and upstream attempt totals; the workerd failover harness also passed.",
+        "Worker wiring captures the first visible SSE delta as TTFT and records discarded upstream attempts without double counting the delivered response."
+      ],
+      "open_issues": [
+        "SSE usage capture consumes a second tee of the upstream stream; the CPU cost needs paired Worker measurement.",
+        "No local Worker run with a real D1 binding exists; the schema contract is validated with Node SQLite and a fake D1 batch.",
+        "Daily/weekly aggregation and subscription usage remain on the TypeScript store."
+      ],
+      "follow_ups": ["P04-STORAGE-03", "P05-PERF", "P06-PARITY"]
     },
     {
       "id": "P04-STORAGE-01",

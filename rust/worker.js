@@ -9,7 +9,7 @@ import {
 } from "./metrics.js";
 import { requestIdFromHeaders } from "./request-id.js";
 import { ensureFirstSseEvent, isRealOutputFor } from "./sse-guard.js";
-import { missingUsage, recordUsage, usageFromBody } from "./usage.js";
+import { missingUsage, recordUsage, usageFromBody, usageFromSse } from "./usage.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
 // Workers fetch handler: serializes request to Rust route planner, executes upstream fetch.
@@ -418,7 +418,47 @@ function attemptController(requestSignal, timeoutMs) {
   };
 }
 
-async function dispatchWithFallback(request, initialPlan, bodyText) {
+function scheduleUsage(env, ctx, event) {
+  const task = Promise.resolve(recordUsage(env, null, event)).catch((error) => {
+    console.error("usage capture failed:", error?.message || error);
+  });
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+  return task;
+}
+
+async function upstreamUsageFromResponse(response) {
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) return missingUsage();
+  try {
+    return usageFromBody(await response.clone().json());
+  } catch {
+    return missingUsage();
+  }
+}
+
+function recordUpstreamAttempt(env, ctx, response, model) {
+  const task = upstreamUsageFromResponse(response).then((usage) =>
+    scheduleUsage(env, ctx, {
+      model,
+      usage,
+      now: Date.now(),
+      isSuccess: false,
+    }),
+  );
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+  else task.catch(() => {});
+}
+
+function recordUpstreamFailure(env, ctx, model) {
+  scheduleUsage(env, ctx, {
+    model,
+    usage: missingUsage(),
+    now: Date.now(),
+    isSuccess: false,
+  });
+}
+
+async function dispatchWithFallback(request, initialPlan, bodyText, env, ctx, usageContext) {
   const fallbacks = (initialPlan.fallback_models || []).filter(
     (model) => typeof model === "string" && model.length > 0 && model !== initialPlan.model,
   );
@@ -441,6 +481,8 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
       if (attempts >= maxAttempts) break;
       if (attempts > 0 && Date.now() >= deadlineMs) break;
       attempts += 1;
+      const attemptStartedAt = Date.now();
+      usageContext.attemptStartedAt = attemptStartedAt;
       const attempt = attemptController(request.signal, plan.headers_timeout_ms || 15_000);
       let response = null;
       try {
@@ -454,6 +496,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
         );
       } catch (err) {
         if (request.signal?.aborted) throw err;
+        recordUpstreamFailure(env, ctx, plan.model);
         recordNodeStatus(candidate.node_id, 503, 0);
         continue;
       } finally {
@@ -463,6 +506,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
       if (response.ok) {
         const contentType = response.headers.get("content-type") || "";
         if (contentType.includes("text/event-stream")) {
+          const usageClone = response.clone();
           try {
             const upstreamProtocol =
               candidate.conversion === "openai_to_anthropic"
@@ -482,10 +526,21 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
               request.signal,
               (json) => isRealOutputFor(upstreamProtocol, upstreamSurface, json),
             );
+            usageContext.usagePromise = usageFromSse(usageClone, {
+              protocol: upstreamProtocol,
+              surface: upstreamSurface,
+              onFirstOutput: () => {
+                if (usageContext.ttftMs == null) {
+                  usageContext.ttftMs = Math.max(0, Date.now() - attemptStartedAt);
+                }
+              },
+            });
             recordNodeStatus(candidate.node_id, 200, 0);
             return { response: guarded, plan, candidate, attempts };
           } catch (err) {
+            await usageClone.body?.cancel().catch(() => {});
             if (request.signal?.aborted) throw err;
+            recordUpstreamFailure(env, ctx, plan.model);
             recordNodeStatus(candidate.node_id, 503, 0);
             lastResponse = null;
             continue;
@@ -494,6 +549,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
         recordNodeStatus(candidate.node_id, 200, 0);
         return { response, plan, candidate, attempts };
       }
+      recordUpstreamAttempt(env, ctx, response, plan.model);
       const action = recordNodeStatus(
         candidate.node_id,
         response.status,
@@ -696,7 +752,7 @@ async function streamSseResponse(upstreamResponse, requestSignal) {
   });
 }
 
-async function dispatchRequest(request, env, usageContext) {
+async function dispatchRequest(request, env, ctx, usageContext) {
     try {
       await initWasm(env);
       installConfig(env);
@@ -722,7 +778,7 @@ async function dispatchRequest(request, env, usageContext) {
       }
       if (plan.type === "forward") {
         if (plan.model) usageContext.model = plan.model;
-        const dispatched = await dispatchWithFallback(request, plan, bodyText);
+        const dispatched = await dispatchWithFallback(request, plan, bodyText, env, ctx, usageContext);
         const upstreamResponse = dispatched.response;
         const conversion = dispatched.candidate?.conversion || null;
 
@@ -752,6 +808,7 @@ async function dispatchRequest(request, env, usageContext) {
           try {
             upstreamBody = await upstreamResponse.json();
           } catch (err) {
+            recordUpstreamFailure(env, ctx, plan.model);
             return jsonError(502, "conversion_failed");
           }
           const convertInput = JSON.stringify({
@@ -765,6 +822,7 @@ async function dispatchRequest(request, env, usageContext) {
           freeMemory(convertPtr, convertLen);
           const ptr = Number(packed);
           if (ptr === 0) {
+            recordUpstreamFailure(env, ctx, plan.model);
             return jsonError(502, "conversion_failed");
           }
           const outLen = wasmExports.gateway_output_len();
@@ -806,6 +864,7 @@ async function dispatchRequest(request, env, usageContext) {
           try {
             upstreamBody = await upstreamResponse.json();
           } catch (err) {
+            recordUpstreamFailure(env, ctx, plan.model);
             return jsonError(502, "conversion_failed");
           }
           const convertInput = JSON.stringify({
@@ -819,6 +878,7 @@ async function dispatchRequest(request, env, usageContext) {
           freeMemory(convertPtr, convertLen);
           const ptr = Number(packed);
           if (ptr === 0) {
+            recordUpstreamFailure(env, ctx, plan.model);
             return jsonError(502, "conversion_failed");
           }
           const outLen = wasmExports.gateway_output_len();
@@ -914,7 +974,13 @@ async function dispatchRequest(request, env, usageContext) {
           }
 
           // Non-streaming: convert response body via Rust.
-          const anthropicBody = await upstreamResponse.json();
+          let anthropicBody;
+          try {
+            anthropicBody = await upstreamResponse.json();
+          } catch (err) {
+            recordUpstreamFailure(env, ctx, plan.model);
+            return jsonError(502, "conversion_failed");
+          }
           const convertInput = JSON.stringify({
             body: anthropicBody,
             model: plan.model,
@@ -927,6 +993,7 @@ async function dispatchRequest(request, env, usageContext) {
 
           const ptr = Number(packed);
           if (ptr === 0) {
+            recordUpstreamFailure(env, ctx, plan.model);
             return jsonError(500, "conversion_failed");
           }
 
@@ -958,11 +1025,13 @@ async function dispatchRequest(request, env, usageContext) {
     }
 }
 
-async function recordResponseUsage(env, response, model) {
+async function recordResponseUsage(env, response, usageContext) {
   try {
-    const isSuccess = response.status < 400;
+    if (response.status >= 400) return;
     let usage = missingUsage();
-    if (isSuccess) {
+    if (usageContext.usagePromise) {
+      usage = await usageContext.usagePromise;
+    } else {
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("application/json")) {
         try {
@@ -972,11 +1041,15 @@ async function recordResponseUsage(env, response, model) {
         }
       }
     }
+    if (usageContext.ttftMs == null && usageContext.attemptStartedAt != null) {
+      usageContext.ttftMs = Math.max(0, Date.now() - usageContext.attemptStartedAt);
+    }
     await recordUsage(env, null, {
-      model,
+      model: usageContext.model,
       usage,
       now: Date.now(),
-      isSuccess,
+      isSuccess: true,
+      ttftMs: usageContext.ttftMs,
     });
   } catch (error) {
     console.error("usage capture failed:", error?.message || error);
@@ -1009,7 +1082,7 @@ export default {
     const usageContext = { model: null };
     let status = 500;
     try {
-      const response = await dispatchRequest(request, env, usageContext);
+      const response = await dispatchRequest(request, env, ctx, usageContext);
       status = response.status;
       if (
         counted &&
@@ -1017,7 +1090,7 @@ export default {
         !url.pathname.includes("count_tokens") &&
         !url.pathname.startsWith("/v1/models")
       ) {
-        const usageTask = recordResponseUsage(env, response, usageContext.model);
+        const usageTask = recordResponseUsage(env, response, usageContext);
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(usageTask);
         else await usageTask;
       }
