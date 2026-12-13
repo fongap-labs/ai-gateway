@@ -228,6 +228,9 @@ function collectGatewayConfig(env) {
     d1_available: Boolean(tokenStatsD1(env)),
     access_keys: accessKeys,
     limits: collectLimits(env),
+    build_sha: typeof env?.AIG_BUILD_SHA === "string" ? env.AIG_BUILD_SHA : "",
+    count_mode:
+      typeof env?.AIG_ANTHROPIC_COUNT_MODE === "string" ? env.AIG_ANTHROPIC_COUNT_MODE : "approximate",
   };
 }
 

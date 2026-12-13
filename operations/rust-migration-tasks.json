@@ -56,9 +56,9 @@
     {
       "id": "P04",
       "name": "Full feature migration",
-      "status": "pending",
+      "status": "in_progress",
       "open_issues": [
-        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, model listing, metrics, and diagnostics are not yet migrated.",
+        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, metrics, and full diagnostics are not yet migrated.",
         "The full supplier and interface inventory still needs parity checks against the TypeScript implementation."
       ]
     },
@@ -106,11 +106,11 @@
         "P02",
         "P03"
       ],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
-      "implementation_sha": "28bdd12c4df9e4bbd2d5c82fad3b94b62d39d22b",
-      "last_accepted_sha": null,
+      "implementation_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "last_accepted_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
       "acceptance": [
         "Route plans expose primary and alternate candidates with per-candidate physical model rewrites and conversion settings.",
         "Retryable 408/429/5xx and network failures rotate to the next candidate within the same model before model fallback.",
@@ -134,17 +134,20 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #678 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49126596283 on 88a35a22ad9675f5cce0c8311d41b8729d71ce5e"
       },
       "verification_evidence": [
         "cargo test: 75 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 75 tests, wrangler dry-run upload 294.03 KiB / gzip 107.24 KiB.",
         "npm run check:rust-e2e: n1 returned 503, the Worker retried n2 and returned 200; a second request went directly to n2 because n1 was cooling.",
         "Fixed the WASM i64 clock bridge uncovered by workerd (Number to BigInt for gateway_now_ms and gateway_record_node_status).",
-        "TypeScript typecheck passed."
+        "TypeScript typecheck passed.",
+        "PR #678 merged through the required queue as 88a35a22ad9675f5cce0c8311d41b8729d71ce5e; main CI run 49126596283 succeeded.",
+        "Central engineering ownership rejected an added local Node test file; the rotation tests live in Rust so the repository keeps its central test-pack boundary."
       ],
       "open_issues": [
-        "No central Rust toolchain gate runs cargo tests.",
+        "Central CI does not run the Rust candidate's cargo tests or WASM dry-run; those remain local gates.",
         "The e2e check uses a local compatibility-date override because the bundled workerd lags the production compatibility date.",
         "Retry budget admission, hedged requests, per-tier attempt accounting, and usage accounting remain unimplemented.",
         "No real Worker CPU or memory comparison exists yet."
@@ -156,6 +159,51 @@
         "P05-PERF",
         "P06-PARITY"
       ]
+    },
+    {
+      "id": "P04-INTERFACES-01",
+      "phase": "P04",
+      "description": "Add readiness, model catalog, and local Anthropic token counting to the Rust candidate.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "acceptance": [
+        "/health/ready returns build, status, ready and degraded without leaking node credentials.",
+        "/v1/models returns the OpenAI list envelope with visible models, provider backends and capability flags.",
+        "A valid access key filters the model list by its allowlist; internal models stay hidden.",
+        "/v1/messages/count_tokens is answered locally and never dispatches an upstream request by default.",
+        "AIG_ANTHROPIC_COUNT_MODE=disabled returns a stable disabled response.",
+        "The production TypeScript request path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 317.52,
+        "observed_gzip_kib": 115.54
+      },
+      "ci": {
+        "local_rust_tests": "81 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "cargo test: 81 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 317.52 KiB / gzip 115.54 KiB.",
+        "npm run check:rust-e2e: readiness, model catalog and local count_tokens passed before candidate failover checks.",
+        "Access-key matching uses a length-independent comparison at the Rust boundary."
+      ],
+      "open_issues": [
+        "/metrics and the richer production health payload remain unimplemented.",
+        "Model capability flags are only as complete as the configured model metadata; unknown capabilities default to false.",
+        "Central CI still does not run cargo tests or the WASM dry-run."
+      ],
+      "follow_ups": ["P04-PROTOCOLS", "P04-STORAGE", "P06-PARITY"]
     },
     {
       "id": "P04-PROTOCOLS",

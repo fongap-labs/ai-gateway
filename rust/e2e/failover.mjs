@@ -75,6 +75,8 @@ const args = [
   "AIG_POLICIES_CONFIG:{}",
   "--var",
   "AIG_MODELS_CONFIG:{}",
+  "--var",
+  "AIG_BUILD_SHA:e2e-build",
 ];
 
 const child = spawn(command, args, {
@@ -124,10 +126,37 @@ if (!ready) {
 
 const failures = [];
 try {
+  const readiness = await fetch(`${base}/health/ready`);
+  const readinessBody = await readiness.json();
+  if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
+  if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
+  if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
+  if (readinessBody.nodes_usable !== 2) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+
+  const models = await fetch(`${base}/v1/models`);
+  const modelsBody = await models.json();
+  const modelIds = (modelsBody.data || []).map((entry) => entry.id);
+  if (models.status !== 200) failures.push(`models status ${models.status}`);
+  if (!modelIds.includes("m")) failures.push(`models list ${JSON.stringify(modelIds)}`);
+
   const requestBody = JSON.stringify({
     model: "m",
     messages: [{ role: "user", content: "hi" }],
   });
+  const tokenCount = await fetch(`${base}/v1/messages/count_tokens`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "m",
+      messages: [{ role: "user", content: "hello" }],
+    }),
+  });
+  const tokenCountBody = await tokenCount.json();
+  if (tokenCount.status !== 200) failures.push(`count_tokens status ${tokenCount.status}`);
+  if (!Number.isInteger(tokenCountBody.input_tokens) || tokenCountBody.input_tokens < 1) {
+    failures.push(`count_tokens body ${JSON.stringify(tokenCountBody)}`);
+  }
+
   const first = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },

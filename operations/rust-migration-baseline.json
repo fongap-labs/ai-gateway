@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "50512a9",
-    "note": "P02 END-TO-END VERIFIED via wrangler dev: health 200, OpenAI→Anthropic conversion+forward works, native route filtering correct (503 for mismatched provider). 16 tests pass. WASM 228KB (235KiB upload)."
+    "sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+    "note": "P03 candidate failover merged via PR #678: 75 Rust tests, route-plan candidate rotation, node cooling/circuit feedback, runtime limits, workerd failover check. Main CI run 49126596283 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -456,7 +456,7 @@
         "production_path_unchanged": true
       },
       {
-        "sha": "28bdd12c4df9e4bbd2d5c82fad3b94b62d39d22b",
+        "sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
         "items": [
           "candidate-failover",
           "node-state-feedback",
@@ -481,6 +481,8 @@
   "current_round": {
     "start_sha": "9a0d56f3a794ba3f97516015398340d69cda8572",
     "branch": "feat/rust-candidate-failover",
+    "merged_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+    "status": "merged",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
