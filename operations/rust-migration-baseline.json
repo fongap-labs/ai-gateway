@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
-    "note": "P06 parity matrix merge via PR #695: 22 public contracts with explicit matched/partial/gap evidence. Main CI run 49168426349 succeeded. Production remains on the TypeScript path."
+    "sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+    "note": "P04 safe SSE cache replay merge via PR #696: terminal-safe storage, HIT replay and tool-call rejection. Main CI run 49170190779 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -606,11 +606,20 @@
         "status": "merged"
       },
       {
-        "sha": "3f0938c",
+        "sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
         "items": [
           "sse-cache-replay"
         ],
         "verification": "Rust edge cache unit checks cover safe SSE storage and tool-call rejection; workerd served the second streaming request from cache with one upstream call; parity matrix moved to 16 matched, 3 partial and 3 gap; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "e246cc5",
+        "items": [
+          "image-generation-e2e"
+        ],
+        "verification": "workerd routed images/generations to the image node and returned its payload; parity matrix moved to 18 matched, 2 partial and 2 gap; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -724,14 +733,20 @@
     {
       "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
       "branch": "feat/rust-sse-cache",
-      "implementation_sha": "3f0938c",
+      "merged_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+      "status": "merged"
+    },
+    {
+      "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+      "branch": "feat/rust-image-e2e",
+      "implementation_sha": "e246cc5",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
-    "branch": "feat/rust-sse-cache",
-    "implementation_sha": "3f0938c",
+    "start_sha": "9ad516db9573b0d3ff375040635aaee73ff324b1",
+    "branch": "feat/rust-image-e2e",
+    "implementation_sha": "e246cc5",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
