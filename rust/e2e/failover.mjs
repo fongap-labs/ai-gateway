@@ -18,9 +18,22 @@ const mock = http.createServer((req, res) => {
   });
   req.on("end", () => {
     calls.push({ url: req.url, auth: req.headers.authorization, body });
+    if (req.url.startsWith("/n0/")) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end('event: message_start\ndata: {"type":"message_start"}\n\n');
+      return;
+    }
     if (req.url.startsWith("/n1/")) {
       res.writeHead(503, { "content-type": "application/json", "retry-after": "1" });
       res.end(JSON.stringify({ error: "n1 unavailable" }));
+      return;
+    }
+    if (req.url.startsWith("/n3/")) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"content":"hello"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n');
+      res.end("data: [DONE]\n\n");
       return;
     }
     res.writeHead(200, { "content-type": "application/json" });
@@ -31,6 +44,13 @@ const mock = http.createServer((req, res) => {
 await new Promise((resolve) => mock.listen(mockPort, "127.0.0.1", resolve));
 
 const nodes = [
+  {
+    id: "n0",
+    provider: "openai",
+    base_url: `http://127.0.0.1:${mockPort}/n0/v1`,
+    models: { m: "m" },
+    priority: 0,
+  },
   {
     id: "n1",
     provider: "openai",
@@ -45,8 +65,15 @@ const nodes = [
     models: { m: "m" },
     priority: 0,
   },
+  {
+    id: "n3",
+    provider: "openai",
+    base_url: `http://127.0.0.1:${mockPort}/n3/v1`,
+    models: { sse: "sse" },
+    priority: 0,
+  },
 ];
-const credentials = { n1: "k1", n2: "k2" };
+const credentials = { n0: "k0", n1: "k1", n2: "k2", n3: "k3" };
 
 const isWindows = process.platform === "win32";
 const command = isWindows ? "cmd.exe" : "npx";
@@ -131,7 +158,7 @@ try {
   if (readiness.status !== 200) failures.push(`readiness status ${readiness.status}`);
   if (readinessBody.status !== "ready") failures.push(`readiness status body ${readinessBody.status}`);
   if (readinessBody.build !== "e2e-build") failures.push(`readiness build ${readinessBody.build}`);
-  if (readinessBody.nodes_usable !== 2) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
+  if (readinessBody.nodes_usable !== 4) failures.push(`readiness usable ${readinessBody.nodes_usable}`);
 
   const models = await fetch(`${base}/v1/models`);
   const modelsBody = await models.json();
@@ -165,11 +192,27 @@ try {
   const firstBody = await first.text();
   if (first.status !== 200) failures.push(`first status ${first.status}`);
   if (!firstBody.includes("from-n2")) failures.push(`first body ${firstBody}`);
-  if (calls.length < 2) failures.push(`expected two attempts, got ${calls.length}`);
-  if (calls[0]?.url !== "/n1/v1/chat/completions") failures.push(`first call ${calls[0]?.url}`);
-  if (calls[0]?.auth !== "Bearer k1") failures.push(`first auth ${calls[0]?.auth}`);
-  if (calls[1]?.url !== "/n2/v1/chat/completions") failures.push(`second call ${calls[1]?.url}`);
-  if (calls[1]?.auth !== "Bearer k2") failures.push(`second auth ${calls[1]?.auth}`);
+  if (calls.length < 3) failures.push(`expected three attempts, got ${calls.length}`);
+  if (calls[0]?.url !== "/n0/v1/chat/completions") failures.push(`first call ${calls[0]?.url}`);
+  if (calls[0]?.auth !== "Bearer k0") failures.push(`first auth ${calls[0]?.auth}`);
+  if (calls[1]?.url !== "/n1/v1/chat/completions") failures.push(`second call ${calls[1]?.url}`);
+  if (calls[1]?.auth !== "Bearer k1") failures.push(`second auth ${calls[1]?.auth}`);
+  if (calls[2]?.url !== "/n2/v1/chat/completions") failures.push(`third call ${calls[2]?.url}`);
+  if (calls[2]?.auth !== "Bearer k2") failures.push(`third auth ${calls[2]?.auth}`);
+
+  const sse = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "sse", messages: [], stream: true }),
+  });
+  const sseBody = await sse.text();
+  if (sse.status !== 200) failures.push(`sse status ${sse.status}`);
+  if (!(sse.headers.get("content-type") || "").includes("text/event-stream")) {
+    failures.push(`sse content-type ${sse.headers.get("content-type")}`);
+  }
+  if (!sseBody.includes("hello") || !sseBody.includes("[DONE]")) {
+    failures.push(`sse body ${sseBody}`);
+  }
 
   const second = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
@@ -179,8 +222,8 @@ try {
   const secondBody = await second.text();
   if (second.status !== 200) failures.push(`second status ${second.status}`);
   if (!secondBody.includes("from-n2")) failures.push(`second body ${secondBody}`);
-  if (calls[2]?.url !== "/n2/v1/chat/completions") {
-    failures.push(`cooling node was reused: ${calls[2]?.url}`);
+  if (calls[4]?.url !== "/n2/v1/chat/completions") {
+    failures.push(`cooling node was reused: ${calls[4]?.url}`);
   }
 } finally {
   if (failures.length > 0) {

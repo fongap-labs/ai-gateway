@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-    "note": "P03 candidate failover merged via PR #678: 75 Rust tests, route-plan candidate rotation, node cooling/circuit feedback, runtime limits, workerd failover check. Main CI run 49126596283 succeeded. Production remains on the TypeScript path."
+    "sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+    "note": "P04 interface batch merged via PR #679: readiness, model catalog, local token counting, 81 Rust tests, workerd checks. Main CI run 49129981794 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -469,7 +469,7 @@
         "status": "merged"
       },
       {
-        "sha": "fefe3d8",
+        "sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
         "items": [
           "readiness-endpoint",
           "models-catalog",
@@ -477,7 +477,7 @@
         ],
         "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 317.52 KiB / gzip 115.54 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
         "production_path_unchanged": true,
-        "status": "implemented_pending_merge"
+        "status": "merged"
       }
     ],
     "remaining": [
@@ -499,15 +499,14 @@
     {
       "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
       "branch": "feat/rust-readiness-models",
-      "implementation_sha": "fefe3d8",
-      "status": "implemented_pending_merge"
+      "merged_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "status": "merged"
     }
   ],
   "current_round": {
-    "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-    "branch": "feat/rust-readiness-models",
-    "implementation_sha": "fefe3d8",
-    "status": "implemented_pending_merge",
+    "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+    "branch": null,
+    "status": "accepted",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }

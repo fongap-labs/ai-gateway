@@ -223,6 +223,9 @@ enum RoutePlan {
         created: u64,
         failover_budget_ms: u64,
         headers_timeout_ms: u32,
+        first_event_timeout_ms: u32,
+        protocol: String,
+        surface: String,
         max_attempts: u32,
         fallback_models: Vec<String>,
         alternates: Vec<CandidatePlan>,
@@ -891,6 +894,9 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
     .unwrap_or_default();
     let failover_budget_ms = policy.failover_budget_ms.unwrap_or(limits.failover_budget_ms) as u64;
     let headers_timeout_ms = policy.headers_timeout_ms.unwrap_or(limits.headers_timeout_ms);
+    let first_event_timeout_ms = policy
+        .first_event_timeout_ms
+        .unwrap_or(limits.first_event_timeout_ms);
     let max_attempts = policy.max_attempts.clamp(1, 8);
     let fallback_models = RESOLVED.with(|r| {
         r.borrow()
@@ -919,10 +925,30 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
         created,
         failover_budget_ms,
         headers_timeout_ms,
+        first_event_timeout_ms,
+        protocol: protocol_name(desc.protocol).to_string(),
+        surface: surface_name(desc.surface).to_string(),
         max_attempts,
         fallback_models,
         alternates,
     })
+}
+
+fn protocol_name(protocol: Protocol) -> &'static str {
+    match protocol {
+        Protocol::OpenAI => "openai",
+        Protocol::Anthropic => "anthropic",
+    }
+}
+
+fn surface_name(surface: Surface) -> &'static str {
+    match surface {
+        Surface::ChatCompletions => "chat_completions",
+        Surface::Responses => "responses",
+        Surface::Messages => "messages",
+        Surface::CountTokens => "count_tokens",
+        Surface::ImagesGenerations => "images_generations",
+    }
 }
 
 fn tier_rank(tier: NodeTier) -> u8 {
@@ -1621,7 +1647,18 @@ mod tests {
             serde_json::json!({ "headers_timeout_ms": 12_345 }),
         );
         match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
-            RoutePlan::Forward { headers_timeout_ms, .. } => assert_eq!(headers_timeout_ms, 12_345),
+            RoutePlan::Forward {
+                headers_timeout_ms,
+                first_event_timeout_ms,
+                protocol,
+                surface,
+                ..
+            } => {
+                assert_eq!(headers_timeout_ms, 12_345);
+                assert_eq!(first_event_timeout_ms, 30_000);
+                assert_eq!(protocol, "openai");
+                assert_eq!(surface, "chat_completions");
+            }
             _ => panic!("expected forward plan"),
         }
     }
