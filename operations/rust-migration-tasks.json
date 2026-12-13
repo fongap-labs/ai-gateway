@@ -58,8 +58,8 @@
       "name": "Full feature migration",
       "status": "in_progress",
       "open_issues": [
-        "Responses and image conversion paths, tool-call conversion, usage persistence, cache integration, and full diagnostics are not yet migrated.",
-        "The full supplier and interface inventory still needs parity checks against the TypeScript implementation."
+        "Cross-protocol error envelopes, SSE cache replay, diagnostics/admin parity and subscription usage remain open.",
+        "The parity matrix records 4 partial and 4 gap cases against the TypeScript implementation."
       ]
     },
     {
@@ -336,11 +336,11 @@
       "phase": "P04",
       "description": "Complete OpenAI Chat to Anthropic tool and vision request conversion plus Anthropic tool_use response mapping.",
       "depends_on": ["P04-PROTOCOLS-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
-      "implementation_sha": "9a3b018",
-      "last_accepted_sha": "89d7ca42bff4919cda508f9defbc892ced7ae329",
+      "implementation_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+      "last_accepted_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
       "acceptance": [
         "OpenAI function tools and tool_choice map to Anthropic tools and tool_choice.",
         "OpenAI text, data-URL or remote image parts map to Anthropic text and image blocks.",
@@ -360,13 +360,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #694 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49166305667 on 35405e6f65b17d1257bad089c9097e690adbd757"
       },
       "verification_evidence": [
         "cargo test: 105 passed, 0 failed.",
         "npm run check:rust-wasm: wrangler dry-run upload 513.79 KiB / gzip 158.25 KiB.",
         "Unit tests cover tools, tool_choice, data-URL images, tool_use, tool_result, invalid arguments and cache-aware usage.",
-        "npm run check:rust-e2e: an OpenAI Chat tool/vision request routed to the Anthropic node and returned OpenAI tool_calls with prompt_tokens 8 and total_tokens 10."
+        "npm run check:rust-e2e: an OpenAI Chat tool/vision request routed to the Anthropic node and returned OpenAI tool_calls with prompt_tokens 8 and total_tokens 10.",
+        "PR #694 merged through the required queue as 35405e6f65b17d1257bad089c9097e690adbd757; main CI run 49166305667 succeeded."
       ],
       "open_issues": [
         "Remote image URLs are passed through without fetching or content-type validation.",
@@ -872,20 +874,63 @@
       ]
     },
     {
+      "id": "P06-PARITY-01",
+      "phase": "P06",
+      "description": "Create a machine-readable public contract parity matrix with fixed TypeScript and Rust evidence.",
+      "depends_on": ["P04-PROTOCOLS", "P04-INTERFACES", "P04-STORAGE"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+      "implementation_sha": "pending_merge",
+      "last_accepted_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+      "acceptance": [
+        "The matrix lists each public contract with TypeScript and Rust evidence.",
+        "Status values distinguish matched, partial and gap cases without waiving failures.",
+        "The summary counts match the validated case list.",
+        "The matrix runs in the local Rust e2e gate."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 513.79,
+        "observed_gzip_kib": 158.25
+      },
+      "ci": {
+        "local_rust_tests": "105 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "operations/rust-parity-matrix.json lists 22 contracts: 14 matched, 4 partial and 4 gap.",
+        "npm run check:rust-parity validates case ids, evidence fields and summary counts.",
+        "npm run check:rust-e2e now includes the parity matrix check.",
+        "The matrix is anchored to TypeScript baseline 5fe97f6 and Rust baseline 35405e6."
+      ],
+      "open_issues": [
+        "Several TypeScript evidence entries reference npm test suites rather than named cases.",
+        "No automated dual-runtime execution exists yet."
+      ],
+      "follow_ups": ["P05-PERF", "P06-PARITY", "P07-DECISION"]
+    },
+    {
       "id": "P06-PARITY",
       "phase": "P06",
       "description": "Run functional, security, performance, concurrency, recovery, and resource-budget comparisons against the original baseline.",
       "depends_on": [
         "P05-PERF"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "acceptance": [
         "Every public contract has a repeatable comparison case.",
         "Failures are reported and fixed rather than waived.",
         "Evidence is stored with fixed SHAs."
       ],
       "open_issues": [
-        "Comparison harness is not implemented."
+        "The matrix currently records 4 partial and 4 gap cases; error envelopes, diagnostics/admin, SSE cache replay and real Worker performance remain unresolved.",
+        "Paired TypeScript and Rust runtime execution is not automated yet."
       ],
       "follow_ups": [
         "P07-DECISION"
