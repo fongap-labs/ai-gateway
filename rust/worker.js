@@ -1,5 +1,4 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
-import { candidatesForPlan, orderCandidates } from "./dispatch.js";
 import { requestIdFromHeaders } from "./request-id.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
@@ -15,7 +14,6 @@ let d1Binding = null;
 const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
 const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
 const ACCESS_GROUPS = ["AIR", "PRO", "MAX", "ULTRA", "AGENT"];
-const nodeInFlight = new Map();
 
 function readClampedInt(env, name, fallback, min, max) {
   const raw = env?.[name];
@@ -344,14 +342,28 @@ function retryAfterMs(headers) {
   return Math.min(Math.round(seconds * 1000), 3_600_000);
 }
 
-function nodeInFlightCount(nodeId) {
-  return nodeInFlight.get(nodeId) || 0;
-}
-
-function adjustNodeInFlight(nodeId, delta) {
-  const next = Math.max(0, nodeInFlightCount(nodeId) + delta);
-  if (next === 0) nodeInFlight.delete(nodeId);
-  else nodeInFlight.set(nodeId, next);
+function candidatesForPlan(plan) {
+  const primary = {
+    node_id: plan.node_id,
+    tier: plan.tier || 1,
+    priority: plan.priority || 0,
+    upstream_url: plan.upstream_url,
+    method: plan.method,
+    headers: plan.headers,
+    body: plan.body,
+    conversion: plan.conversion || null,
+  };
+  const alternates = (plan.alternates || []).map((candidate) => ({
+    node_id: candidate.node_id,
+    tier: candidate.tier || 1,
+    priority: candidate.priority || 0,
+    upstream_url: candidate.upstream_url,
+    method: plan.method,
+    headers: candidate.headers,
+    body: candidate.body ?? plan.body,
+    conversion: candidate.conversion || null,
+  }));
+  return [primary, ...alternates];
 }
 
 function recordNodeStatus(nodeId, status, retryAfter) {
@@ -404,11 +416,10 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
       : await buildRoutePlan(request, models[modelIndex], bodyText);
     if (!plan || plan.type !== "forward") continue;
 
-    for (const candidate of orderCandidates(candidatesForPlan(plan), nodeInFlightCount)) {
+    for (const candidate of candidatesForPlan(plan)) {
       if (attempts >= maxAttempts) break;
       if (attempts > 0 && Date.now() >= deadlineMs) break;
       attempts += 1;
-      adjustNodeInFlight(candidate.node_id, 1);
       const attempt = attemptController(request.signal, plan.headers_timeout_ms || 15_000);
       let response = null;
       try {
@@ -426,7 +437,6 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
         continue;
       } finally {
         attempt.cleanup();
-        adjustNodeInFlight(candidate.node_id, -1);
       }
 
       const action = recordNodeStatus(

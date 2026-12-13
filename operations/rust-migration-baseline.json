@@ -211,10 +211,10 @@
     },
     "compilation": {
       "status": "success",
-      "wasm_size_bytes": 274617,
-      "wasm_gzip_kib": 106.13,
-      "upload_size_kib": 290.9,
-      "tests_passed": 73,
+      "wasm_size_bytes": 279303,
+      "wasm_gzip_kib": 107.24,
+      "upload_size_kib": 294.03,
+      "tests_passed": 75,
       "target": "wasm32-unknown-unknown",
       "profile": "release",
       "opt_level": "s",
@@ -224,8 +224,8 @@
     },
     "wrangler_dry_run": {
       "status": "success",
-      "upload_kib": 290.9,
-      "gzip_kib": 106.13,
+      "upload_kib": 294.03,
+      "gzip_kib": 107.24,
       "bindings_found": false,
       "wasm_packaged": true
     }
@@ -460,11 +460,11 @@
         "items": [
           "candidate-failover",
           "node-state-feedback",
-          "in-flight-load-spreading",
+          "equivalent-candidate-rotation",
           "runtime-limits-injection",
           "wasm-clock-bigint-fix"
         ],
-        "verification": "cargo test 73 passed; node dispatch 4 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 290.90 KiB / gzip 106.13 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
+        "verification": "cargo test 75 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 294.03 KiB / gzip 107.24 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }

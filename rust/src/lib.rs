@@ -289,6 +289,35 @@ thread_local! {
     static LAST_ROUTE_JSON: RefCell<Option<(Vec<u8>, Vec<u8>)>> = const { RefCell::new(None) };
 }
 
+thread_local! {
+    static ROUTE_CURSOR: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+}
+
+/// Rotate only the leading tier/priority group. Sequential requests therefore spread across
+/// equivalent nodes while lower tiers stay behind higher-priority candidates.
+fn rotate_equivalent_candidates(candidates: &mut [&RuntimeNode], key: &str) {
+    if candidates.len() < 2 {
+        return;
+    }
+    let best_tier = tier_rank(candidates[0].tier);
+    let best_priority = candidates[0].priority;
+    let group_len = candidates
+        .iter()
+        .take_while(|node| tier_rank(node.tier) == best_tier && node.priority == best_priority)
+        .count();
+    if group_len < 2 {
+        return;
+    }
+    let offset = ROUTE_CURSOR.with(|cursor| {
+        let mut cursors = cursor.borrow_mut();
+        let entry = cursors.entry(key.to_string()).or_insert(0);
+        let offset = *entry;
+        *entry = (*entry + 1) % group_len;
+        offset
+    });
+    candidates[..group_len].rotate_left(offset);
+}
+
 #[cfg(test)]
 static ROUTE_PLAN_BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -598,6 +627,10 @@ fn build_route_plan(req_ptr: *const u8, req_len: usize) -> Result<RoutePlan, ()>
                     .then(a.priority.cmp(&b.priority))
                     .then(a.id.cmp(&b.id))
             });
+            rotate_equivalent_candidates(
+                &mut candidates,
+                &format!("{}:{}", desc.model, route_suffix),
+            );
             let mut selected = Vec::new();
             for node in candidates.into_iter().take(MAX_PLANNED_CANDIDATES) {
                 if let Some(credential) = cfg.credentials.get(&node.id) {
@@ -778,6 +811,7 @@ mod tests {
     fn reset_runtime_state() {
         NODE_STATES.with(|states| *states.borrow_mut() = Default::default());
         LAST_ROUTE_JSON.with(|cache| *cache.borrow_mut() = None);
+        ROUTE_CURSOR.with(|cursor| cursor.borrow_mut().clear());
     }
 
     fn install_config(nodes: Vec<RuntimeNode>, credentials: HashMap<String, String>) {
@@ -1112,6 +1146,54 @@ mod tests {
                 assert_eq!(ids, vec!["t1b", "t2"]);
             }
             _ => panic!("expected forward plan"),
+        }
+    }
+
+    #[test]
+    fn test_round_robin_rotates_equivalent_candidates() {
+        install_config(
+            vec![
+                make_node("n1", NodeTier::Tier1, "openai", "https://n1.example/v1", "m", "p"),
+                make_node("n2", NodeTier::Tier1, "openai", "https://n2.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("n1".to_string(), "k".to_string()),
+                ("n2".to_string(), "k".to_string()),
+            ]),
+        );
+        let mut selected = Vec::new();
+        for _ in 0..3 {
+            match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+                RoutePlan::Forward { node_id, .. } => selected.push(node_id),
+                _ => panic!("expected forward plan"),
+            }
+        }
+        assert_eq!(selected, vec!["n1", "n2", "n1"]);
+    }
+
+    #[test]
+    fn test_round_robin_keeps_lower_tier_after_equivalent_group() {
+        install_config(
+            vec![
+                make_node("t2", NodeTier::Tier2, "openai", "https://t2.example/v1", "m", "p"),
+                make_node("t1a", NodeTier::Tier1, "openai", "https://t1a.example/v1", "m", "p"),
+                make_node("t1b", NodeTier::Tier1, "openai", "https://t1b.example/v1", "m", "p"),
+            ],
+            HashMap::from([
+                ("t1a".to_string(), "k".to_string()),
+                ("t1b".to_string(), "k".to_string()),
+                ("t2".to_string(), "k".to_string()),
+            ]),
+        );
+        for _ in 0..4 {
+            match route_for("POST", "/v1/chat/completions", Some(r#"{"model":"m","messages":[]}"#)) {
+                RoutePlan::Forward { node_id, alternates, .. } => {
+                    assert!(node_id.starts_with("t1"));
+                    assert!(alternates[0].node_id.starts_with("t1"));
+                    assert_eq!(alternates[1].node_id, "t2");
+                }
+                _ => panic!("expected forward plan"),
+            }
         }
     }
 

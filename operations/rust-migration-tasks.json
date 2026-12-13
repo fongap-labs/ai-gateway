@@ -101,7 +101,7 @@
     {
       "id": "P03-ROUTING-01",
       "phase": "P03",
-      "description": "Plan all eligible same-model candidates, rotate on retryable upstream failures, spread equivalent loads, and feed outcomes into node cooling and circuit state.",
+      "description": "Plan all eligible same-model candidates, rotate on retryable upstream failures, rotate equivalent candidates across requests, and feed outcomes into node cooling and circuit state.",
       "depends_on": [
         "P02",
         "P03"
@@ -117,7 +117,7 @@
         "401/403 isolate the failed node while allowing a different credential-bearing candidate to run.",
         "Client/endpoint failures stop retries and keep the upstream response.",
         "Successful and failed outcomes update the isolate-local node state, so cooling nodes are excluded from the next plan.",
-        "Equivalent candidates are ordered by current in-flight work without violating tier or priority order.",
+        "Equivalent candidates rotate their starting point across requests without violating tier or priority order.",
         "Runtime limits come from Worker environment variables and are clamped to the central bounds.",
         "The production TypeScript request path is unchanged."
       ],
@@ -125,22 +125,20 @@
         "free_plan_cpu_per_request_ms": 10,
         "free_plan_memory_mb": 128,
         "worker_upload_limit_kib": 3072,
-        "observed_upload_kib": 290.9,
-        "observed_gzip_kib": 106.13,
+        "observed_upload_kib": 294.03,
+        "observed_gzip_kib": 107.24,
         "planned_candidate_count_max": 6
       },
       "ci": {
-        "local_rust_tests": "73 passed",
-        "local_js_tests": "4 passed",
+        "local_rust_tests": "75 passed",
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
         "central_ci": "pending merge"
       },
       "verification_evidence": [
-        "cargo test: 73 passed, 0 failed.",
-        "node --test rust/dispatch.test.mjs: 4 passed.",
-        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 73 tests, 4 JS tests, wrangler dry-run upload 290.90 KiB / gzip 106.13 KiB.",
+        "cargo test: 75 passed, 0 failed.",
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 75 tests, wrangler dry-run upload 294.03 KiB / gzip 107.24 KiB.",
         "npm run check:rust-e2e: n1 returned 503, the Worker retried n2 and returned 200; a second request went directly to n2 because n1 was cooling.",
         "Fixed the WASM i64 clock bridge uncovered by workerd (Number to BigInt for gateway_now_ms and gateway_record_node_status).",
         "TypeScript typecheck passed."

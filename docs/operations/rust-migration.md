@@ -14,23 +14,23 @@
 | 能力 | 实现位置 | 验证 |
 | --- | --- | --- |
 | 同模型多候选规划 | `rust/src/lib.rs` | 路由测试覆盖 Tier/优先级顺序、每候选物理模型改写、共享请求体 |
-| 候选级故障轮换 | `rust/worker.js`、`rust/dispatch.js` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
+| 候选级故障轮换 | `rust/worker.js`、`rust/src/lib.rs` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
 | 节点冷却与熔断回写 | `gateway_record_node_status` | Rust 测试与 workerd 端到端测试 |
-| 等价节点负载分散 | `rust/dispatch.js` | 4 个 Node 候选排序测试 |
+| 等价节点轮换 | `rust/src/lib.rs` | 2 个 Rust 轮换测试，保持 Tier/优先级顺序 |
 | 运行时 limits 注入 | `AIG_UPSTREAM_HEADER_TIMEOUT_MS` 等 | Rust 边界收敛测试、dry-run |
 | WASM i64 时钟桥接 | `gateway_now_ms` / `BigInt` | workerd 端到端测试发现的回归已修复 |
 
-候选排序仍严格遵守 Tier 与 priority；同一 Tier/priority 内按当前 in-flight 数选择。上游 401/403 只隔离当前节点，允许其他凭据候选继续；400/404/413/422 等客户端或端点错误立即停止重试；408/429/5xx 和网络错误在剩余尝试预算与墙钟预算内轮换。请求体上限、冷却时间、故障转移预算和上游头部超时从 Worker 环境读取，并在 Rust 侧按中央边界收敛。
+候选排序仍严格遵守 Tier 与 priority；同一 Tier/priority 内按请求轮换起点。上游 401/403 只隔离当前节点，允许其他凭据候选继续；400/404/413/422 等客户端或端点错误立即停止重试；408/429/5xx 和网络错误在剩余尝试预算与墙钟预算内轮换。请求体上限、冷却时间、故障转移预算和上游头部超时从 Worker 环境读取，并在 Rust 侧按中央边界收敛。
 
 ## 验收命令
 
 ```text
-npm run check:rust-wasm   # cargo build (wasm32), cargo test, Node 候选排序测试, wrangler dry-run
+npm run check:rust-wasm   # cargo build (wasm32), cargo test, wrangler dry-run
 npm run check:rust-e2e    # 本地 workerd + mock upstream：候选轮换、冷却节点不再复用
 npm run typecheck         # 生产 TypeScript 类型检查
 ```
 
-2026-12-13 本地结果：Rust 73 个测试通过，Node 候选排序 4 个测试通过，WASM 上传 290.90 KiB / gzip 106.13 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
+2026-12-13 本地结果：Rust 75 个测试通过，WASM 上传 294.03 KiB / gzip 107.24 KiB，workerd 故障转移检查通过；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。
 
 ## 尚未完成
 
