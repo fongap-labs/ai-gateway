@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-    "note": "P03 candidate failover merged via PR #678: 75 Rust tests, route-plan candidate rotation, node cooling/circuit feedback, runtime limits, workerd failover check. Main CI run 49126596283 succeeded. Production remains on the TypeScript path."
+    "sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+    "note": "P04 interface batch merged via PR #679: readiness, model catalog, local token counting, 81 Rust tests, workerd checks. Main CI run 49129981794 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -469,13 +469,22 @@
         "status": "merged"
       },
       {
-        "sha": "fefe3d8",
+        "sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
         "items": [
           "readiness-endpoint",
           "models-catalog",
           "local-anthropic-token-count"
         ],
         "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 317.52 KiB / gzip 115.54 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "1ec2a68",
+        "items": [
+          "first-meaningful-sse-event-guard"
+        ],
+        "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 324.62 KiB / gzip 117.27 KiB; empty SSE retry and successful SSE replay passed in workerd; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -499,14 +508,20 @@
     {
       "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
       "branch": "feat/rust-readiness-models",
-      "implementation_sha": "fefe3d8",
+      "merged_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "status": "merged"
+    },
+    {
+      "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "branch": "feat/rust-first-event-guard",
+      "implementation_sha": "1ec2a68",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-    "branch": "feat/rust-readiness-models",
-    "implementation_sha": "fefe3d8",
+    "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+    "branch": "feat/rust-first-event-guard",
+    "implementation_sha": "1ec2a68",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

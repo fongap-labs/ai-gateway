@@ -1,5 +1,6 @@
 import wasmModule from "./target/wasm32-unknown-unknown/release/ai_gateway_worker.wasm";
 import { requestIdFromHeaders } from "./request-id.js";
+import { ensureFirstSseEvent, isRealOutputFor } from "./sse-guard.js";
 
 // Cloudflare Workers JS glue for Rust WASM (C-ABI, no wasm-bindgen)
 // Workers fetch handler: serializes request to Rust route planner, executes upstream fetch.
@@ -442,14 +443,37 @@ async function dispatchWithFallback(request, initialPlan, bodyText) {
         attempt.cleanup();
       }
 
+      if (response.ok) {
+        const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("text/event-stream")) {
+          try {
+            const upstreamProtocol =
+              candidate.conversion === "openai_to_anthropic" ? "anthropic" : plan.protocol;
+            const upstreamSurface =
+              candidate.conversion === "openai_to_anthropic" ? "messages" : plan.surface;
+            const guarded = await ensureFirstSseEvent(
+              response,
+              plan.first_event_timeout_ms || 30_000,
+              request.signal,
+              (json) => isRealOutputFor(upstreamProtocol, upstreamSurface, json),
+            );
+            recordNodeStatus(candidate.node_id, 200, 0);
+            return { response: guarded, plan, candidate, attempts };
+          } catch (err) {
+            if (request.signal?.aborted) throw err;
+            recordNodeStatus(candidate.node_id, 503, 0);
+            lastResponse = null;
+            continue;
+          }
+        }
+        recordNodeStatus(candidate.node_id, 200, 0);
+        return { response, plan, candidate, attempts };
+      }
       const action = recordNodeStatus(
         candidate.node_id,
         response.status,
         retryAfterMs(response.headers),
       );
-      if (response.ok) {
-        return { response, plan, candidate, attempts };
-      }
       lastResponse = response;
       // Auth failures are credential-scoped: isolate this node and let another key try.
       if (action === 2 && response.status !== 401 && response.status !== 403) {

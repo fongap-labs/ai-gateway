@@ -161,15 +161,58 @@
       ]
     },
     {
+      "id": "P03-STREAM-01",
+      "phase": "P03",
+      "description": "Guard SSE success until the first meaningful event so empty or malformed streams can fail over before client commit.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "implementation_sha": "1ec2a68",
+      "last_accepted_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "acceptance": [
+        "A 200 SSE response is not committed until a meaningful OpenAI, Responses or Anthropic event arrives.",
+        "Empty streams, error envelopes, malformed data, done-only streams and first-event timeouts rotate to the next candidate.",
+        "Consumed bytes are replayed exactly once to the normal passthrough or conversion path.",
+        "Client abort cancels the upstream reader without treating it as a provider failure.",
+        "The production TypeScript stream path is unchanged."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 324.62,
+        "observed_gzip_kib": 117.27,
+        "max_pre_event_bytes": 2097152
+      },
+      "ci": {
+        "local_rust_tests": "81 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 324.62 KiB / gzip 117.27 KiB.",
+        "npm run check:rust-e2e: an empty 200 SSE candidate was retried, then the next healthy candidate returned JSON; a successful SSE response was replayed with content and [DONE].",
+        "The guard supports OpenAI Chat, Responses and Anthropic event shapes and is applied to conversion upstream streams using the upstream protocol."
+      ],
+      "open_issues": [
+        "The dedicated first-event timeout branch is not covered by the short local e2e run.",
+        "No real Cloudflare Worker stream timing evidence exists."
+      ],
+      "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
+    },
+    {
       "id": "P04-INTERFACES-01",
       "phase": "P04",
       "description": "Add readiness, model catalog, and local Anthropic token counting to the Rust candidate.",
       "depends_on": ["P03-ROUTING-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
-      "implementation_sha": "fefe3d8",
-      "last_accepted_sha": "88a35a22ad9675f5cce0c8311d41b8729d71ce5e",
+      "implementation_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "last_accepted_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
       "acceptance": [
         "/health/ready returns build, status, ready and degraded without leaking node credentials.",
         "/v1/models returns the OpenAI list envelope with visible models, provider backends and capability flags.",
@@ -190,13 +233,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #679 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49129981794 on 5bd7de31fa60f83050414323c4962ea3711374c0"
       },
       "verification_evidence": [
         "cargo test: 81 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 81 tests, wrangler dry-run upload 317.52 KiB / gzip 115.54 KiB.",
         "npm run check:rust-e2e: readiness, model catalog and local count_tokens passed before candidate failover checks.",
-        "Access-key matching uses a length-independent comparison at the Rust boundary."
+        "Access-key matching uses a length-independent comparison at the Rust boundary.",
+        "PR #679 merged through the required queue as 5bd7de31fa60f83050414323c4962ea3711374c0; main CI run 49129981794 succeeded."
       ],
       "open_issues": [
         "/metrics and the richer production health payload remain unimplemented.",
