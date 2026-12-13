@@ -165,11 +165,11 @@
       "phase": "P03",
       "description": "Order native protocol candidates before conversion candidates, then apply tier, priority, id and equivalent-group rotation.",
       "depends_on": ["P03-ROUTING-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
-      "implementation_sha": "5edc678",
-      "last_accepted_sha": "e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a",
+      "implementation_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "last_accepted_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
       "acceptance": [
         "Native protocol candidates sort before conversion candidates at the same tier and priority.",
         "Conversion candidates remain eligible when no native candidate is available.",
@@ -188,13 +188,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #682 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49137347400 on f52bdc401c6759ef0eac19681a936553609cb92d"
       },
       "verification_evidence": [
         "cargo test: 82 passed, 0 failed.",
         "npm run check:rust-wasm: cargo build --release --target wasm32-unknown-unknown, 82 tests, wrangler dry-run upload 326.54 KiB / gzip 117.93 KiB.",
         "The new routing test places an OpenAI native node after an Anthropic conversion node by id and still selects the native node first.",
-        "npm run check:rust-e2e passed with an Anthropic conversion candidate present; the native-first call order remained unchanged."
+        "npm run check:rust-e2e passed with an Anthropic conversion candidate present; the native-first call order remained unchanged.",
+        "PR #682 merged through the required queue as f52bdc401c6759ef0eac19681a936553609cb92d; main CI run 49137347400 succeeded."
       ],
       "open_issues": [],
       "follow_ups": ["P04-PROTOCOLS", "P06-PARITY"]
@@ -251,9 +253,9 @@
       "depends_on": ["P03-ROUTING-02"],
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-      "round_start_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
-      "implementation_sha": "pending_merge",
-      "last_accepted_sha": "099663f495f22324cea27de1c64b4c9d658848c4",
+      "round_start_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
+      "implementation_sha": "6686c89",
+      "last_accepted_sha": "f52bdc401c6759ef0eac19681a936553609cb92d",
       "acceptance": [
         "Anthropic Messages requests route to OpenAI-compatible nodes only when no native Anthropic candidate is available.",
         "System text, text and image content, assistant tool calls, tool results, function tools, tool choice, stop sequences and max_tokens are converted.",
