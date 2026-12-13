@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
-    "note": "P04 Responses to Chat conversion merged via PR #684: 95 Rust tests, tool/image/structured-output conversion, stream fail-closed, workerd checks. Main CI run 49141978183 succeeded. Production remains on the TypeScript path."
+    "sha": "bb883d522fd74615fb76a30629f0501ec348a49f",
+    "note": "Host route-planning microbenchmark merged via PR #685: 1/32/128-node measurements, explicit non-Worker caveat. Main CI run 49144346204 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -525,13 +525,13 @@
         "status": "merged"
       },
       {
-        "sha": "5402c05",
+        "sha": "bb883d522fd74615fb76a30629f0501ec348a49f",
         "items": [
           "host-route-planning-microbenchmark"
         ],
         "verification": "host Node WASM benchmark on 7c7c274: 1 node p50 9.5 us, 32 nodes p50 36.7 us, 128 nodes p50 89.5 us; wasm 358376 bytes; caveat recorded in operations/rust-route-benchmark.json",
         "production_path_unchanged": true,
-        "status": "implemented_pending_merge"
+        "status": "merged"
       }
     ],
     "remaining": [
@@ -589,15 +589,14 @@
     {
       "start_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
       "branch": "perf/rust-route-benchmark",
-      "implementation_sha": "5402c05",
-      "status": "implemented_pending_merge"
+      "merged_sha": "bb883d522fd74615fb76a30629f0501ec348a49f",
+      "status": "merged"
     }
   ],
   "current_round": {
-    "start_sha": "7c7c2743e5c683539e077da6d8557dc3a49ef25d",
-    "branch": "perf/rust-route-benchmark",
-    "implementation_sha": "5402c05",
-    "status": "implemented_pending_merge",
+    "start_sha": "bb883d522fd74615fb76a30629f0501ec348a49f",
+    "branch": null,
+    "status": "accepted",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
