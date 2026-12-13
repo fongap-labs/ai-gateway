@@ -1029,9 +1029,6 @@ fn build_candidate(
     let mut suffix = route_suffix;
     let mut conversion = None;
     let body_override = if needs_responses_conversion {
-        if body_json.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
-            return Err(());
-        }
         let mut converted = body_json.clone();
         converted["model"] = Value::String(physical.to_string());
         conversion::responses_to_chat_request(&mut converted).map_err(|_| ())?;
@@ -1605,7 +1602,7 @@ mod tests {
     }
 
     #[test]
-    fn test_responses_stream_conversion_fails_closed() {
+    fn test_responses_stream_conversion_plan() {
         install_config(
             vec![make_node("g1", NodeTier::Tier1, "generic", "https://generic.example/v1", "m", "m")],
             HashMap::from([("g1".to_string(), "k".to_string())]),
@@ -1615,11 +1612,12 @@ mod tests {
             "/v1/responses",
             Some(r#"{"model":"m","input":"hi","stream":true}"#),
         ) {
-            RoutePlan::Direct { status, body, .. } => {
-                assert_eq!(status, 503);
-                assert!(body.contains("conversion_failed"));
+            RoutePlan::Forward { conversion, body, .. } => {
+                assert_eq!(conversion, Some("responses_to_chat".to_string()));
+                let parsed: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                assert_eq!(parsed["stream"], true);
             }
-            _ => panic!("expected conversion failure"),
+            _ => panic!("expected stream conversion plan"),
         }
     }
 
@@ -2300,12 +2298,13 @@ mod tests {
     }
 }
 
-use crate::conversion::{AnthropicSseToOpenAiChat, OpenAiChatSseToAnthropic};
+use crate::conversion::{AnthropicSseToOpenAiChat, OpenAiChatSseToAnthropic, OpenAiChatSseToResponses};
 use std::sync::atomic::AtomicU32;
 
 thread_local! {
     static STREAMS: RefCell<HashMap<u32, AnthropicSseToOpenAiChat>> = RefCell::new(HashMap::new());
     static ANTHROPIC_STREAMS: RefCell<HashMap<u32, OpenAiChatSseToAnthropic>> = RefCell::new(HashMap::new());
+    static RESPONSES_STREAMS: RefCell<HashMap<u32, OpenAiChatSseToResponses>> = RefCell::new(HashMap::new());
 }
 static STREAM_ID_COUNTER: AtomicU32 = AtomicU32::new(1);
 
@@ -2454,6 +2453,59 @@ pub extern "C" fn gateway_stream_anthropic_close(id: u32) -> u64 {
 }
 
 #[no_mangle]
+pub extern "C" fn gateway_stream_responses_new(init_ptr: *const u8, init_len: usize) -> u32 {
+    let slice = unsafe {
+        if init_ptr.is_null() || init_len == 0 {
+            return 0;
+        }
+        std::slice::from_raw_parts(init_ptr, init_len)
+    };
+    let init: StreamInit = match serde_json::from_slice(slice) {
+        Ok(value) => value,
+        Err(_) => return 0,
+    };
+    let converter = OpenAiChatSseToResponses::new(init.model, init.request_id, init.created);
+    let id = STREAM_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    RESPONSES_STREAMS.with(|streams| {
+        streams.borrow_mut().insert(id, converter);
+    });
+    id
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_responses_feed(
+    id: u32,
+    chunk_ptr: *const u8,
+    chunk_len: usize,
+) -> u64 {
+    let chunk = unsafe {
+        if chunk_ptr.is_null() || chunk_len == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(chunk_ptr, chunk_len)
+        }
+    };
+    RESPONSES_STREAMS.with(|streams| {
+        let mut streams = streams.borrow_mut();
+        match streams.get_mut(&id) {
+            Some(converter) => write_output(converter.feed(chunk)),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gateway_stream_responses_close(id: u32) -> u64 {
+    RESPONSES_STREAMS.with(|streams| {
+        let mut streams = streams.borrow_mut();
+        match streams.remove(&id) {
+            Some(mut converter) => write_output(converter.close()),
+            None => 0,
+        }
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn gateway_convert_openai_anthropic(input_ptr: *const u8, input_len: usize) -> u64 {
     let slice = unsafe {
         if input_ptr.is_null() || input_len == 0 {
@@ -2569,6 +2621,27 @@ mod stream_tests {
         let ptr = gateway_stream_anthropic_close(id);
         let out = String::from_utf8(read_output(ptr)).unwrap();
         assert!(!out.contains("[DONE]"));
+    }
+
+    #[test]
+    fn test_responses_stream_export_roundtrip() {
+        let init = serde_json::json!({
+            "model": "m",
+            "request_id": "resp-1",
+            "created": 1_700_000_000_000u64,
+        });
+        let init_bytes = serde_json::to_vec(&init).unwrap();
+        let id = gateway_stream_responses_new(init_bytes.as_ptr(), init_bytes.len());
+        assert!(id > 0);
+        let chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"hey\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let ptr = gateway_stream_responses_feed(id, chunk.as_ptr(), chunk.len());
+        let out = String::from_utf8(read_output(ptr)).unwrap();
+        assert!(out.contains("response.created"));
+        assert!(out.contains("response.output_text.delta"));
+        assert!(out.contains("response.completed"));
+        let ptr = gateway_stream_responses_close(id);
+        assert_eq!(gateway_output_len(), 0);
+        let _ = ptr;
     }
 
     #[test]
