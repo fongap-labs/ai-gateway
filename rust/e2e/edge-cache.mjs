@@ -142,6 +142,56 @@ const zeroTtl = await resolveEdgeCachePlan(
 );
 if (zeroTtl) failures.push("plan created with zero TTL");
 
+const sseBody = {
+  ...body,
+  stream: true,
+  messages: [{ role: "user", content: "cache-stream" }],
+};
+const ssePlan = await resolveEdgeCachePlan(
+  request({ "x-gateway-cache": "true" }),
+  env,
+  plan,
+  sseBody,
+  JSON.stringify(sseBody).length,
+);
+const safeSse = [
+  'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+  'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+  "data: [DONE]\n\n",
+].join("");
+await storeEdgeCacheResponse(
+  undefined,
+  ssePlan,
+  new Response(safeSse, { status: 200, headers: { "content-type": "text/event-stream" } }),
+);
+const sseHit = await matchEdgeCache(ssePlan);
+if (!sseHit) failures.push("expected SSE cache hit");
+else if ((await sseHit.text()) !== safeSse) failures.push("SSE cache hit body mismatch");
+
+const toolSseBody = {
+  ...body,
+  stream: true,
+  messages: [{ role: "user", content: "cache-tool-stream" }],
+};
+const toolSsePlan = await resolveEdgeCachePlan(
+  request({ "x-gateway-cache": "true" }),
+  env,
+  plan,
+  toolSseBody,
+  JSON.stringify(toolSseBody).length,
+);
+const unsafeSse = [
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{}"}}]}}]}\n\n',
+  'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+  "data: [DONE]\n\n",
+].join("");
+await storeEdgeCacheResponse(
+  undefined,
+  toolSsePlan,
+  new Response(unsafeSse, { status: 200, headers: { "content-type": "text/event-stream" } }),
+);
+if (await matchEdgeCache(toolSsePlan)) failures.push("unsafe SSE tool response was cached");
+
 if (failures.length > 0) {
   console.error("Rust edge cache check failed:", failures);
   process.exit(1);

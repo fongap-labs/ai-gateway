@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "35405e6f65b17d1257bad089c9097e690adbd757",
-    "note": "P04 OpenAI tools/vision to Anthropic merge via PR #694: tool_choice, images and tool_use responses. Main CI run 49166305667 succeeded. Production remains on the TypeScript path."
+    "sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+    "note": "P06 parity matrix merge via PR #695: 22 public contracts with explicit matched/partial/gap evidence. Main CI run 49168426349 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -597,11 +597,20 @@
         "status": "merged"
       },
       {
-        "sha": "80ffd1e",
+        "sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
         "items": [
           "parity-matrix"
         ],
-        "verification": "Rust parity matrix lists 22 contracts with 14 matched, 4 partial and 4 gap; local validator checks ids, evidence and summary counts; production_path_unchanged true",
+        "verification": "Rust parity matrix listed 22 contracts with 14 matched, 4 partial and 4 gap; local validator checked ids, evidence and summary counts; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "3f0938c",
+        "items": [
+          "sse-cache-replay"
+        ],
+        "verification": "Rust edge cache unit checks cover safe SSE storage and tool-call rejection; workerd served the second streaming request from cache with one upstream call; parity matrix moved to 16 matched, 3 partial and 3 gap; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -709,14 +718,20 @@
     {
       "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
       "branch": "feat/rust-parity-matrix",
-      "implementation_sha": "80ffd1e",
+      "merged_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+      "status": "merged"
+    },
+    {
+      "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+      "branch": "feat/rust-sse-cache",
+      "implementation_sha": "3f0938c",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
-    "branch": "feat/rust-parity-matrix",
-    "implementation_sha": "80ffd1e",
+    "start_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
+    "branch": "feat/rust-sse-cache",
+    "implementation_sha": "3f0938c",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

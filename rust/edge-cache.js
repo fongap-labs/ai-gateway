@@ -182,6 +182,64 @@ function jsonResponseIsCacheSafe(bytes) {
   }
 }
 
+function sseResponseIsCacheSafe(bytes) {
+  const text = decoder.decode(bytes);
+  let terminal = false;
+  let unsafeTool = false;
+  let sawData = false;
+  const parts = text.split(/\r?\n\r?\n/);
+  for (const event of parts) {
+    const data = event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).replace(/^ /, ""))
+      .join("\n")
+      .trim();
+    if (!data) continue;
+    sawData = true;
+    if (data === "[DONE]") {
+      terminal = true;
+      continue;
+    }
+    let json;
+    try {
+      json = JSON.parse(data);
+    } catch {
+      return false;
+    }
+    if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+    if (json.error) return false;
+    if (json.type === "message_stop" || json.type === "response.completed") terminal = true;
+    if (
+      json.type === "content_block_start" &&
+      json.content_block &&
+      json.content_block.type === "tool_use"
+    ) {
+      unsafeTool = true;
+    }
+    if (
+      json.type === "content_block_delta" &&
+      json.delta &&
+      json.delta.type === "input_json_delta"
+    ) {
+      unsafeTool = true;
+    }
+    if (
+      json.type === "response.output_item.added" &&
+      json.item &&
+      json.item.type === "function_call"
+    ) {
+      unsafeTool = true;
+    }
+    const choice = Array.isArray(json.choices) ? json.choices[0] : null;
+    if (choice && Array.isArray(choice.delta?.tool_calls)) unsafeTool = true;
+    if (choice && typeof choice.finish_reason === "string" && choice.finish_reason) {
+      terminal = true;
+    }
+  }
+  return sawData && terminal && !unsafeTool;
+}
+
 async function readCachedBytes(response) {
   if (!response.body) return new Uint8Array();
   const declared = Number(response.headers.get("content-length"));
@@ -231,14 +289,14 @@ export async function storeEdgeCacheResponse(ctx, plan, response) {
   const cache = defaultCache();
   if (!cache || response.status !== 200 || !response.body) return injectMissHeader(response);
   const contentType = response.headers.get("content-type") || "";
-  if (!/json/i.test(contentType) || /text\/event-stream/i.test(contentType)) {
-    return injectMissHeader(response);
-  }
+  const isStream = /text\/event-stream/i.test(contentType);
+  if (!isStream && !/json/i.test(contentType)) return injectMissHeader(response);
   const clone = response.clone();
   const marked = injectMissHeader(response);
   const task = (async () => {
     const bytes = await readCachedBytes(clone);
-    if (!bytes || !jsonResponseIsCacheSafe(bytes)) return;
+    if (!bytes) return;
+    if (isStream ? !sseResponseIsCacheSafe(bytes) : !jsonResponseIsCacheSafe(bytes)) return;
     const headers = new Headers({ "content-type": contentType });
     headers.set("cache-control", `public, max-age=${Math.max(1, Math.trunc(plan.ttlSec))}`);
     const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);

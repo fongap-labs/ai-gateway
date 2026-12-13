@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-12-14",
   "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-  "rust_baseline_sha": "35405e6f65b17d1257bad089c9097e690adbd757",
+  "rust_baseline_sha": "6e50277ae6a5c184c3e09573c5f69f27c45beab3",
   "production_path": "typescript",
   "method": "Map each public contract to existing TypeScript tests or scripts and to Rust unit/workerd checks. No contract is marked matched without executable evidence on both sides.",
   "cases": [
@@ -129,8 +129,8 @@
       "id": "edge-cache",
       "contract": "Opt-in edge cache replays scoped JSON responses and rejects unsafe payloads.",
       "typescript_evidence": "scripts/check-edge-cache-background.mjs and npm test edge-cache tests",
-      "rust_evidence": "npm run check:rust-edge-cache; npm run check:rust-e2e (MISS then HIT)",
-      "status": "partial"
+      "rust_evidence": "npm run check:rust-edge-cache; npm run check:rust-e2e (JSON and SSE MISS then HIT)",
+      "status": "matched"
     },
     {
       "id": "error-envelopes",
@@ -150,8 +150,8 @@
       "id": "sse-cache-replay",
       "contract": "Eligible SSE responses can be cached and replayed safely.",
       "typescript_evidence": "npm test edge-cache SSE lifecycle tests",
-      "rust_evidence": "Rust marks SSE requests MISS but does not store them.",
-      "status": "gap"
+      "rust_evidence": "npm run check:rust-edge-cache and check:rust-e2e (SSE MISS/HIT with safe terminal framing)",
+      "status": "matched"
     },
     {
       "id": "real-worker-performance",
@@ -162,9 +162,9 @@
     }
   ],
   "summary": {
-    "matched": 14,
-    "partial": 4,
-    "gap": 4,
+    "matched": 16,
+    "partial": 3,
+    "gap": 3,
     "total": 22
   }
 }
