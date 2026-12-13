@@ -478,6 +478,15 @@
         "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 317.52 KiB / gzip 115.54 KiB; check:rust-e2e passed; typecheck passed; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "merged"
+      },
+      {
+        "sha": "1ec2a68",
+        "items": [
+          "first-meaningful-sse-event-guard"
+        ],
+        "verification": "cargo test 81 passed; cargo build --release --target wasm32-unknown-unknown passed; wrangler deploy --dry-run upload 324.62 KiB / gzip 117.27 KiB; empty SSE retry and successful SSE replay passed in workerd; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "implemented_pending_merge"
       }
     ],
     "remaining": [
@@ -501,12 +510,19 @@
       "branch": "feat/rust-readiness-models",
       "merged_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
       "status": "merged"
+    },
+    {
+      "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
+      "branch": "feat/rust-first-event-guard",
+      "implementation_sha": "1ec2a68",
+      "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
-    "branch": null,
-    "status": "accepted",
+    "branch": "feat/rust-first-event-guard",
+    "implementation_sha": "1ec2a68",
+    "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }

@@ -168,7 +168,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "1ec2a68",
       "last_accepted_sha": "5bd7de31fa60f83050414323c4962ea3711374c0",
       "acceptance": [
         "A 200 SSE response is not committed until a meaningful OpenAI, Responses or Anthropic event arrives.",
