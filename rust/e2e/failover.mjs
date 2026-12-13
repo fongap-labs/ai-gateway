@@ -167,6 +167,8 @@ const args = [
   "AIG_BUILD_SHA:e2e-build",
   "--var",
   "AIG_DIAGNOSTICS_GROUPS:*",
+  "--var",
+  "AIG_CORS_ORIGIN:https://client.example",
 ];
 
 const child = spawn(command, args, {
@@ -229,6 +231,21 @@ try {
   if (models.status !== 200) failures.push(`models status ${models.status}`);
   if (!modelIds.includes("m")) failures.push(`models list ${JSON.stringify(modelIds)}`);
 
+  const preflight = await fetch(`${base}/v1/chat/completions`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://client.example",
+      "access-control-request-headers": "authorization,content-type",
+    },
+  });
+  if (preflight.status !== 204) failures.push(`preflight status ${preflight.status}`);
+  if (preflight.headers.get("access-control-allow-origin") !== "https://client.example") {
+    failures.push(`preflight origin ${preflight.headers.get("access-control-allow-origin")}`);
+  }
+  if (!(preflight.headers.get("access-control-allow-headers") || "").includes("authorization")) {
+    failures.push(`preflight headers ${preflight.headers.get("access-control-allow-headers")}`);
+  }
+
   const metricsBefore = await fetch(`${base}/metrics`);
   const metricsBeforeBody = await metricsBefore.text();
   if (metricsBefore.status !== 200) failures.push(`metrics status ${metricsBefore.status}`);
@@ -269,6 +286,12 @@ try {
   if (calls[1]?.auth !== "Bearer k1") failures.push(`second auth ${calls[1]?.auth}`);
   if (calls[2]?.url !== "/n2/v1/chat/completions") failures.push(`third call ${calls[2]?.url}`);
   if (calls[2]?.auth !== "Bearer k2") failures.push(`third auth ${calls[2]?.auth}`);
+  if (first.headers.get("access-control-allow-origin") !== "https://client.example") {
+    failures.push(`chat cors origin ${first.headers.get("access-control-allow-origin")}`);
+  }
+  if (first.headers.get("x-content-type-options") !== "nosniff") {
+    failures.push(`chat security header ${first.headers.get("x-content-type-options")}`);
+  }
 
   const sse = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
