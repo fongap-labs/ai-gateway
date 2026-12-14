@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
-    "note": "Cutover record sync merged via PR #699. Main CI run 49176171616 succeeded. Production remains on the TypeScript path; P05/P08 still require credentials and approval."
+    "sha": "0f23c65901569de53c937d779b51926e12362dff",
+    "note": "P04 protocol error envelopes merged via PR #700: Chat, Responses and Anthropic envelopes plus native Anthropic e2e. Main CI run 49184084928 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -633,17 +633,16 @@
         "status": "merged"
       },
       {
-        "sha": "53d8875",
+        "sha": "0f23c65901569de53c937d779b51926e12362dff",
         "items": [
           "protocol-error-envelopes"
         ],
         "verification": "workerd checks protocol-shaped 503 envelopes for Chat, Responses and Anthropic, conversion failure fail-closed and native Anthropic /v1/messages; parity matrix moved to 20 matched, 1 partial and 1 gap; production_path_unchanged true",
         "production_path_unchanged": true,
-        "status": "implemented_pending_merge"
+        "status": "merged"
       }
     ],
     "remaining": [
-      "P04 protocol parent acceptance",
       "P05 paired TypeScript/Rust performance measurements",
       "P06 full functional and resource comparison",
       "P07 measured architecture decision",
@@ -775,14 +774,20 @@
     {
       "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
       "branch": "feat/rust-error-envelopes",
-      "implementation_sha": "53d8875",
+      "merged_sha": "0f23c65901569de53c937d779b51926e12362dff",
+      "status": "merged"
+    },
+    {
+      "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
+      "branch": "chore/rust-sync-p04-acceptance",
+      "implementation_sha": "400cec4",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
-    "branch": "feat/rust-error-envelopes",
-    "implementation_sha": "53d8875",
+    "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
+    "branch": "chore/rust-sync-p04-acceptance",
+    "implementation_sha": "400cec4",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
