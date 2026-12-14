@@ -48,6 +48,18 @@ export function jsonResponse(status: number, data: unknown, env: GatewayEnv, req
   });
 }
 
+export function rawJsonResponse(status: number, text: string, env: GatewayEnv, request: Request, extraHeaders?: Record<string, string>): Response {
+  return new Response(text, {
+    status,
+    headers: {
+      'content-type': 'application/json;charset=UTF-8',
+      'cache-control': 'no-store',
+      ...(extraHeaders || {}),
+      ...corsHeaders(request, env),
+    },
+  });
+}
+
 export function streamInterruptionChunk(
   route: string,
   requestId: string,

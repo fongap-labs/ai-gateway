@@ -15,7 +15,7 @@ import { trackStreamResponse } from '../../../src/stream/track.ts';
 import { isAnthropicMessageMeaningful, isOpenAIChatCompletionMeaningful, isOpenAIResponsesObjectMeaningful } from '../../../src/transport/index.ts';
 import type { AttemptOutcome } from '../../../src/types/request.ts';
 import { buildClientErrorResponse, gatewayError } from '../response/errors.ts';
-import { finalHeaders, jsonResponse, streamInterruptionChunk, upstreamModelOf } from '../response/response-helpers.ts';
+import { finalHeaders, jsonResponse, rawJsonResponse, streamInterruptionChunk, upstreamModelOf } from '../response/response-helpers.ts';
 import { makeNodeStreamTrack, recordNodeSuccess, recordTier1NonStreamTtft, recordTokens, recordUndeliveredUpstreamAttempt } from './observability.ts';
 import { hedgeLoserOutcome, recordOutcome } from './outcome.ts';
 import { isOversizedReplyError, stopOnOversizedReply } from './oversize.ts';
@@ -50,8 +50,12 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
   if (route === 'openai_responses') {
     try {
       let data: (Record<string, unknown> & { error?: { status?: unknown; message?: string } }) | null;
+      let rawText: string | null = null;
       if (upstreamWasStreaming) data = await collectResponsesObject(upstream, request.signal, c.attemptDeadlineMs);
-      else data = JSON.parse(await readBufferedReplyText(upstream, c.attemptDeadlineMs));
+      else {
+        rawText = await readBufferedReplyText(upstream, c.attemptDeadlineMs);
+        data = JSON.parse(rawText);
+      }
       if (data && typeof data === 'object' && data.error) {
         const status = Number(data.error?.status) >= 400 && Number(data.error?.status) < 600 ? Math.trunc(Number(data.error?.status)) : 502;
         const classification = classifyUpstreamStatus(status, upstream.headers, env, undefined, data.error?.message || '');
@@ -88,6 +92,9 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
       recordTokens(c, node, data?.usage);
       if (!clientWantsStream) {
         recordNodeSuccess(c, node, latencyMs);
+        if (rawText !== null && !needsModelRewrite) {
+          return { response: rawJsonResponse(200, rawText, env, request, extraHeaders) };
+        }
         if (data && typeof data === 'object') data.model = requestedModel;
         return { response: jsonResponse(200, data, env, request, extraHeaders) };
       }
@@ -192,6 +199,7 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
     recordTokens(c, node, data?.usage);
     if (!clientWantsStream) {
       recordNodeSuccess(c, node, latencyMs);
+      if (!needsModelRewrite) return { response: rawJsonResponse(200, text, env, request, extraHeaders) };
       if (data && typeof data === 'object') data.model = requestedModel;
       return { response: jsonResponse(200, data, env, request, extraHeaders) };
     }
@@ -202,8 +210,12 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
 
   try {
     let data: (Record<string, unknown> & { error?: { status?: unknown; message?: string } }) | null;
+    let rawText: string | null = null;
     if (upstreamWasStreaming) data = await collectAnthropicMessageObject(upstream, request.signal, c.attemptDeadlineMs);
-    else data = JSON.parse(await readBufferedReplyText(upstream, c.attemptDeadlineMs));
+    else {
+      rawText = await readBufferedReplyText(upstream, c.attemptDeadlineMs);
+      data = JSON.parse(rawText);
+    }
     if (data && typeof data === 'object' && (data.type === 'error' || data.error)) {
       const message = data.error?.message || 'Upstream returned an embedded error.';
       const status = anthropicEmbeddedErrorStatus(data);
@@ -231,6 +243,7 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
     recordTokens(c, node, data?.usage);
     recordNodeSuccess(c, node, latencyMs);
     if (clientWantsStream) return { response: synthesizeAnthropicFromMessage(data, { ...extraHeaders, ...corsHeaders(request, env) }) };
+    if (rawText !== null && !needsModelRewrite) return { response: rawJsonResponse(200, rawText, env, request, extraHeaders) };
     if (data && typeof data === 'object') data.model = requestedModel;
     return { response: jsonResponse(200, data, env, request, extraHeaders) };
   } catch (error) {
