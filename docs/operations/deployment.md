@@ -71,6 +71,8 @@ AI Gateway 只保留根清单 `.github/deploy.json`，其目标环境为 `produc
 
 `scripts/deploy.sh` 与 `scripts/private-center-config.ts` 是唯一源码部署路径：部署脚本根据同一 SHA 为 Inference、Perception、Generation 生成私有配置，依次部署三个中心，再发布组合 Gateway。Operations 的定时任务由 Gateway 的 `scheduled` 入口运行，不部署独立 Worker。
 
+`npm run deploy` 仍是默认 Gateway 的部署命令，并通过 `scripts/cloudflare-wrangler.ts` 读取标准 Wrangler 配置和操作者覆盖配置。默认 Worker 的 `CompiledWasm` 规则会将仓库内 Rust WASM 产物一并打包；无需运行 Rust 服务、设置运行模式开关或改用候选清单。部署后按本页的就绪检查核对实际发布版本。
+
 生产发布使用同一个 `ai-gateway-ops` 环境中的 Cloudflare 发布凭据、内部认证密钥和 Provider 凭据分片。网关访问密钥保存在 Cloudflare Worker Secrets 中。
 
 ## 生产 Environment
