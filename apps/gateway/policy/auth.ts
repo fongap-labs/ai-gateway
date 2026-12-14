@@ -13,7 +13,7 @@ function sha256Digest(text: unknown): Promise<ArrayBuffer> {
 const MAX_CACHED_SECRET_DIGESTS = 32;
 const secretDigests = new Map<string, Promise<Uint8Array>>();
 const MAX_CACHED_PRESENTED_DIGESTS = 64;
-const presentedDigests = new Map<string, Promise<Uint8Array>>();
+const presentedDigests = new Map<string, Promise<ArrayBuffer>>();
 const MAX_CACHED_AUTH_RESULTS = 64;
 const authResults = new WeakMap<object, Map<string, AuthResult>>();
 
@@ -27,11 +27,11 @@ function secretDigest(secret: string): Promise<Uint8Array> {
   return digest;
 }
 
-function presentedDigest(secret: string): Promise<Uint8Array> {
+function presentedDigest(secret: string): Promise<ArrayBuffer> {
   let digest = presentedDigests.get(secret);
   if (!digest) {
     if (presentedDigests.size >= MAX_CACHED_PRESENTED_DIGESTS) presentedDigests.clear();
-    digest = sha256Digest(secret).then((buffer) => new Uint8Array(buffer));
+    digest = sha256Digest(secret);
     presentedDigests.set(secret, digest);
   }
   return digest;
