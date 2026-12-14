@@ -633,7 +633,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "53d8875",
         "items": [
           "protocol-error-envelopes"
         ],
@@ -775,14 +775,14 @@
     {
       "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
       "branch": "feat/rust-error-envelopes",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "53d8875",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
     "branch": "feat/rust-error-envelopes",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "53d8875",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

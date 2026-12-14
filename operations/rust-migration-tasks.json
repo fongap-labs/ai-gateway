@@ -340,7 +340,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "53d8875",
       "last_accepted_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
       "acceptance": [
         "OpenAI Chat errors use an error.message envelope with a stable x-gateway-error-code.",
