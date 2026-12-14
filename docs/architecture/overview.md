@@ -1,6 +1,6 @@
 # 架构概览
 
-AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway 只负责鉴权、准入、路由、重试、状态与响应交付；真实 Provider 请求由私有 Inference、Perception、Generation Center 执行。各中心共享协议契约，不共享运行时密钥。
+AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway 只负责鉴权、准入、路由、重试、状态与响应交付；真实 Provider 请求由私有 Inference、Perception、Generation Center 执行。各中心共享协议契约，不共享运行时密钥。最终工程体系为 Rust + TypeScript 双语言：TypeScript 负责控制面与私有中心，Rust 负责性能敏感热路径，详见[双语言工程体系](dual-language-architecture.md)。
 
 ## 设计目标
 

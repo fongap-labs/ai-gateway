@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
-    "note": "P05 runtime variable contract merged via PR #702: 37 variables, shard range 01..10 and env-file validation. Main CI run 49189007950 succeeded. Production remains on the TypeScript path."
+    "sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
+    "note": "Runtime variable acceptance sync merged via PR #703. Main CI run 49190699835 succeeded. P07 now adopts the user-required Rust + TypeScript dual-language architecture; production remains TypeScript."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -651,11 +651,20 @@
         "status": "merged"
       },
       {
-        "sha": "c5fa816",
+        "sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
         "items": [
           "runtime-variable-acceptance-sync"
         ],
         "verification": "record-only sync of PR #702 and P05-VARS-01 acceptance; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "dual-language-architecture"
+        ],
+        "verification": "decision record and machine record adopt Rust + TypeScript as first-class implementations; no production change; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -663,7 +672,6 @@
     "remaining": [
       "P05 paired TypeScript/Rust performance measurements",
       "P06 full functional and resource comparison",
-      "P07 measured architecture decision",
       "P08 approved production cutover",
       "central Rust/WASM gate"
     ]
@@ -810,14 +818,20 @@
     {
       "start_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
       "branch": "chore/rust-sync-vars-acceptance",
-      "implementation_sha": "c5fa816",
+      "merged_sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
+      "status": "merged"
+    },
+    {
+      "start_sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
+      "branch": "feat/dual-language-architecture",
+      "implementation_sha": "pending_merge",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
-    "branch": "chore/rust-sync-vars-acceptance",
-    "implementation_sha": "c5fa816",
+    "start_sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
+    "branch": "feat/dual-language-architecture",
+    "implementation_sha": "pending_merge",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

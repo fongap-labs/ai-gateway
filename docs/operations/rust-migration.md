@@ -1,6 +1,6 @@
 # Rust/WASM 迁移状态与验收
 
-更新日期：2026-12-14。原始重构基线为 `5fe97f605b029617cadef65b69237b83660d258b`，本记录对应的 main 起始 SHA 为 `f5764a12ea6f99a456c49365ede0f93e41a96841`。机器可读任务、依赖、资源预算和证据见 [rust-migration-tasks.json](../../operations/rust-migration-tasks.json)，历史基线与已合并批次见 [rust-migration-baseline.json](../../operations/rust-migration-baseline.json)，公共契约对照见 [rust-parity-matrix.json](../../operations/rust-parity-matrix.json)。
+更新日期：2026-12-14。原始重构基线为 `5fe97f605b029617cadef65b69237b83660d258b`，本记录对应的 main 起始 SHA 为 `b9867bb056b94f5b34e7bcf7ce369f62023e1cd5`。机器可读任务、依赖、资源预算和证据见 [rust-migration-tasks.json](../../operations/rust-migration-tasks.json)，历史基线与已合并批次见 [rust-migration-baseline.json](../../operations/rust-migration-baseline.json)，公共契约对照见 [rust-parity-matrix.json](../../operations/rust-parity-matrix.json)。
 
 ## 当前边界
 
@@ -26,6 +26,7 @@
 | 契约对照矩阵 | `operations/rust-parity-matrix.json` | 22 项契约：20 一致、1 部分一致、1 缺口；`npm run check:rust-parity` 校验结构 |
 | 协议错误包体 | `rust/worker.js` | workerd 验证 Chat/Responses/Anthropic 错误结构、状态码与稳定错误码 |
 | 运行时变量契约 | `operations/rust-runtime-variables.json` | 37 项变量、8 类；`check:rust-vars` 校验结构与 P05/P08 环境文件 |
+| 双语言决策 | `docs/architecture/dual-language-architecture.md` | Rust + TypeScript 均为一等实现；记录职责、共享契约与 P08 边界 |
 | 图片生成路由 | `Route::OpenAIImages` | workerd 端到端请求图片节点并返回 data |
 | 切换准备 | `operations/rust-cutover-runbook.md` | 记录 TypeScript/Rust SHA、WASM 校验和、回滚步骤；未执行生产部署 |
 | 候选级故障轮换 | `rust/worker.js`、`rust/src/lib.rs` | `npm run check:rust-e2e` 验证 503 后切换下一候选 |
@@ -59,7 +60,7 @@ npm run typecheck         # 生产 TypeScript 类型检查
 npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU 结论）
 ```
 
-2026-12-14 本地结果（`chore/rust-sync-vars-acceptance`）：Rust 105 个测试通过，WASM 上传 515.41 KiB / gzip 158.52 KiB，workerd 故障转移、用量、缓存、SSE 缓存、图片生成、工具/视觉转换、协议错误包体、切换准备与变量契约检查通过，22 项契约矩阵为 20 一致、1 部分一致、1 缺口；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）、`bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）与 `e1001f1cab09a37d6ff89963e1db4f25ad50243d`（PR #686）与 `f7c87dc341bf191979117118485413438ee29583`（PR #687）与 `2e9d4c5f62aafdc54015f3b3d218892cba1b98fe`（PR #689）与 `5dbc913f62a12bb2330a82484eabfd2496472b8e`（PR #690）与 `b291b2bb038bde7c35f5bb6541c82543f98241cb`（PR #691）与 `87429b184446e3327a331b275d19a8b311a9e014`（PR #692）与 `89d7ca42bff4919cda508f9defbc892ced7ae329`（PR #693）与 `35405e6f65b17d1257bad089c9097e690adbd757`（PR #694）与 `6e50277ae6a5c184c3e09573c5f69f27c45beab3`（PR #695）与 `9ad516db9573b0d3ff375040635aaee73ff324b1`（PR #696）与 `d58a018e572842a1fd7ac77788c867f5ac0fee55`（PR #697）与 `eb6e671895aafb59dddaa0c032e8efbe7fe97acd`（PR #698）与 `63cd8cbcf2e28cc65be42a36b5d32c20102df6ca`（PR #699）与 `0f23c65901569de53c937d779b51926e12362dff`（PR #700）与 `4006671131e120a042b8d5c19b7a2643c1391166`（PR #701）与 `f5764a12ea6f99a456c49365ede0f93e41a96841`（PR #702）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183`、`49144346204`、`49146505276`、`49148300247`、`49152829057`、`49155308613`、`49157365207`、`49160675561`、`49163957765`、`49166305667` 与 `49168426349` 与 `49170190779` 与 `49171775783` 与 `49174573652` 与 `49176171616` 与 `49184084928` 与 `49185949820` 与 `49189007950` 成功；生产仍由 TypeScript 路径提供服务。
+2026-12-14 本地结果（`feat/dual-language-architecture`）：Rust 105 个测试通过，WASM 上传 515.41 KiB / gzip 158.52 KiB，workerd 故障转移、用量、缓存、SSE 缓存、图片生成、工具/视觉转换、协议错误包体、切换准备与变量契约检查通过，22 项契约矩阵为 20 一致、1 部分一致、1 缺口；TypeScript 类型检查通过。以上为本机证据，不等同于 Cloudflare 真实 Worker CPU、内存或生产结果。批次 `88a35a22ad9675f5cce0c8311d41b8729d71ce5e`（PR #678）、`5bd7de31fa60f83050414323c4962ea3711374c0`（PR #679）、`e4ce58e5aad3f4f8a9b2353dd5a9409828d5d74a`（PR #680）、`099663f495f22324cea27de1c64b4c9d658848c4`（PR #681）、`f52bdc401c6759ef0eac19681a936553609cb92d`（PR #682）、`e49e8e6cc3fa21d52bd05dd6f8b7ef7eb89f6345`（PR #683）、`7c7c2743e5c683539e077da6d8557dc3a49ef25d`（PR #684）、`bb883d522fd74615fb76a30629f0501ec348a49f`（PR #685）与 `e1001f1cab09a37d6ff89963e1db4f25ad50243d`（PR #686）与 `f7c87dc341bf191979117118485413438ee29583`（PR #687）与 `2e9d4c5f62aafdc54015f3b3d218892cba1b98fe`（PR #689）与 `5dbc913f62a12bb2330a82484eabfd2496472b8e`（PR #690）与 `b291b2bb038bde7c35f5bb6541c82543f98241cb`（PR #691）与 `87429b184446e3327a331b275d19a8b311a9e014`（PR #692）与 `89d7ca42bff4919cda508f9defbc892ced7ae329`（PR #693）与 `35405e6f65b17d1257bad089c9097e690adbd757`（PR #694）与 `6e50277ae6a5c184c3e09573c5f69f27c45beab3`（PR #695）与 `9ad516db9573b0d3ff375040635aaee73ff324b1`（PR #696）与 `d58a018e572842a1fd7ac77788c867f5ac0fee55`（PR #697）与 `eb6e671895aafb59dddaa0c032e8efbe7fe97acd`（PR #698）与 `63cd8cbcf2e28cc65be42a36b5d32c20102df6ca`（PR #699）与 `0f23c65901569de53c937d779b51926e12362dff`（PR #700）与 `4006671131e120a042b8d5c19b7a2643c1391166`（PR #701）与 `f5764a12ea6f99a456c49365ede0f93e41a96841`（PR #702）与 `b9867bb056b94f5b34e7bcf7ce369f62023e1cd5`（PR #703）已合并，对应 main CI run `49126596283`、`49129981794`、`49132962605`、`49135238736`、`49137347400`、`49140106823`、`49141978183`、`49144346204`、`49146505276`、`49148300247`、`49152829057`、`49155308613`、`49157365207`、`49160675561`、`49163957765`、`49166305667` 与 `49168426349` 与 `49170190779` 与 `49171775783` 与 `49174573652` 与 `49176171616` 与 `49184084928` 与 `49185949820` 与 `49189007950` 与 `49190699835` 成功；生产仍由 TypeScript 路径提供服务。
 
 ## 本机路由微基准
 
@@ -77,7 +78,7 @@ npm run bench:rust-route  # 本机 WASM 路由规划微基准（非 Worker CPU �
 
 - P05：固定 SHA 的 TypeScript 与 Rust 配对 CPU/内存/流式测量及优化。
 - P06：功能、安全、并发、故障恢复和资源预算全面对照。
-- P07：依据实测选择最终架构并删除重复实现。
+- P07：已采纳 Rust + TypeScript 双语言体系；热路径分配仍需 P05 测量。
 - P08：生产切换、回滚产物和受控部署，需要单独批准与 Cloudflare 凭据；预切换基线与手册已准备。
 
 ## 已知限制
