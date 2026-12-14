@@ -37,7 +37,12 @@ if (process.platform === 'win32') {
   const additions = [gitBashBin, gitCmd].filter((dir) => existsSync(dir));
   if (additions.length) childEnv.PATH = `${additions.join(';')};${childEnv.PATH ?? ''}`;
 }
-const result = spawnSync(process.execPath, [join(workerRoot, 'tests', 'run-pack.ts'), config.pack, root, tier], {
+const runner = ['tests/run-pack.mjs', 'tests/run-pack.ts'].map((name) => join(workerRoot, name)).find((path) => existsSync(path));
+if (!runner) {
+  console.error('action-worker test runner not found in the pinned pack.');
+  process.exit(1);
+}
+const result = spawnSync(process.execPath, [runner, config.pack, root, tier], {
   stdio: 'inherit',
   env: childEnv,
 });

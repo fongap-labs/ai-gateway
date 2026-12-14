@@ -1,0 +1,135 @@
+{
+  "schema_version": "1",
+  "title": "AI Gateway performance optimization and engineering convergence",
+  "description": "Single machine-readable task list. Update in place; do not create parallel trackers.",
+  "baseline": {
+    "performance": "legacy/v0.2.0@5fe97f6",
+    "compatibility": "main@0893cb1",
+    "measurement_method": "Static TS import closure from all production Worker entries (wrangler main fields), file bytes; WASM microbenchmark in Node 26.13.0; npm run check.",
+    "production_closure_v0_2_0": { "files": 238, "bytes": 1216476, "unreachable_files": 59, "unreachable_bytes": 4847 },
+    "production_closure_main": { "files": 239, "bytes": 1223707, "unreachable_files": 60, "unreachable_bytes": 4751 },
+    "wasm_benchmark": {
+      "classify_wasm_ns": 3.1,
+      "classify_ts_ns": 4.4,
+      "retry_wasm_ns": 24.5,
+      "retry_ts_ns": 64.8,
+      "equivalence": "identical results for sampled statuses and retry inputs",
+      "conclusion": "WASM core has measurable benefit; retain and do not add duplicate TS implementation"
+    },
+    "check_baseline": "npm run check passed (253 files)",
+    "gateway_benchmark": {
+      "method": "Node 26.13.0, in-process mock upstream returning immediately, identical env/config and request body, gateway-only overhead (upstream inference time excluded), 800 requests x 3 trials per ref after warmup",
+      "v0_2_0": { "rps_trials": [2407.9, 2347.6, 2299.3], "p95_ms_trials": [0.772, 0.782, 0.776] },
+      "current": { "rps_trials": [3041.8, 2766.7, 2677.1], "p95_ms_trials": [0.649, 0.716, 0.736] },
+      "observed": "throughput about +20%, gateway P95 about -10% to -15%; far below the +200%/-50% targets",
+      "limitation": "Local Node run, not Cloudflare Workers; no credentials or production traffic harness available"
+    },
+    "gate_blocker": {
+      "observed_at": "2026-12-15T00:40Z",
+      "pr": "https://github.com/fongap-labs/ai-gateway/pull/713",
+      "head": "3cc1b2b8a0fd3c22335469a46dba4c8d0cbc2b89",
+      "symptom": "Commit statuses PR Governance, validate-merge and CI Evidence stay pending; mergeStateStatus BLOCKED while mergeable=MERGEABLE",
+      "central_ci_run": 49330546739,
+      "central_ci_jobs": "Prepare Central CI success, Security success, Linux success, Publish Central CI success",
+      "publish_refusal": "Publish target status log: 'Central CI PR direction or head changed; no verdict for the stale scope.' CI Evidence was never written to success",
+      "same_head": "Prepare Central CI logged EXPECTED_HEAD_SHA=3cc1b2b..., RESOLVED_HEAD_SHA=3cc1b2b..., PR_NUMBER=713, scope branch main; PR base and head were unchanged at publish time",
+      "follow_on": "A fresh PR Governance run re-dispatched CI and blocked in 'Collect CI evidence' waiting on the stale pending status (default timeout 20m)",
+      "systemic_evidence": "Same publish refusal reproduced on unrelated pull requests in the same minutes: PR 640, PR 127 and PR 211 all logged 'Central CI PR direction or head changed; no verdict for the stale scope.' with their own successful Linux/Security jobs. Prepare Central CI resolved the correct head SHA for each run.",
+      "conclusion": "Central CI verdict publication is broken for all repositories, so no PR can obtain a CI Evidence success and the merge gate cannot pass. Not caused by this branch.",
+      "owner": "fongap-labs/action-worker central governance; this repository has no authority to modify it",
+      "not_done": "No branch-protection bypass attempted; no forced push; no fabricated status"
+    }
+  },
+  "tasks": [
+    {
+      "id": "P01",
+      "goal": "Audit real Worker request chain and remove proxy/forwarding layers, duplicate auth/validation/config parsing and empty adapters without losing business boundaries.",
+      "status": "in_progress",
+      "actual_changes": "Traced Client -> Gateway -> private inference/perception/generation centers -> Provider. Production entries are src/index.ts (apps/gateway), the three private centers and protocol center. No redundant proxy/forwarding layer found on the live path; the legacy src/request/** tree is not imported by any live Worker entry.",
+      "verification": "Static import closure from all wrangler main entries plus grep of all production imports.",
+      "evidence": "closure: 239 reachable production .ts files, 60 unreachable .ts files (4,751 bytes) on main@0893cb1",
+      "remaining": "Compatibility re-export aliases remain but have zero runtime cost; removal coordinated with governance scripts is tracked under P08."
+    },
+    {
+      "id": "P02",
+      "goal": "Keep Rust/WASM only where it measurably accelerates production hot-path computation; no permanent dual engine.",
+      "status": "done",
+      "actual_changes": "No removal: measured existing Rust exports gateway_classify and gateway_retry_limit against equivalent TS implementations.",
+      "verification": "Node 26 microbenchmark, 2M calls each, equivalence assertions on statuses 199/400/429/500/503/599/600 and retry inputs 0/1/7/42/999.",
+      "evidence": "classify 3.1 ns/call (WASM) vs 4.4 ns/call (TS); retry 24.5 ns/call (WASM) vs 64.8 ns/call (TS); identical outputs",
+      "remaining": "No duplicate TS implementation added for the WASM-owned decisions."
+    },
+    {
+      "id": "P03",
+      "goal": "Optimize per-request hot path: one body parse, one response conversion, fewer allocations, no non-essential logging.",
+      "status": "in_progress",
+      "actual_changes": "Removed per-request 'request authorized' console.log from apps/gateway/request-handler.ts; removed unconditional dynamic import of diagnostic-endpoints.ts from apps/gateway/preflight.ts (it was only needed on health/metrics/models routes, which import it locally).",
+      "verification": "npm run typecheck passed; npm test central pack passed 224/224 across 47 suites; static review confirms routeContext is reused and config loaders are memoized by env identity.",
+      "evidence": "typecheck exit 0; central pack: tests 224, pass 224, fail 0, 47 suites",
+      "remaining": "No gateway-CPU benchmark available locally; production throughput/CPU targets require Cloudflare Workers measurement."
+    },
+    {
+      "id": "P04",
+      "goal": "Single production scheduling decision path; correct Retry-After, cooldown, retry budget, exhausted-provider handling.",
+      "status": "in_progress",
+      "actual_changes": "No duplicate scheduling path found; the legacy shim tree src/request/** is not imported by live Worker entries. Behavior preserved unchanged.",
+      "verification": "validate:merge ran the two-tier runtime, independent retry budget, adaptive-429, cooldown/quota, client budget and stress suites.",
+      "evidence": "Two-Tier runtime contracts passed; Dynamic retry budget passed (favorable 39, loaded 0); 224/224 central tests passed",
+      "remaining": "Production traffic verification of 429/cooldown behavior needs Cloudflare credentials."
+    },
+    {
+      "id": "P05",
+      "goal": "Streaming passthrough and incremental conversion; cancellation and backpressure preserved.",
+      "status": "in_progress",
+      "actual_changes": "No stream-path code changed; unchanged behavior retained.",
+      "verification": "validate:merge ran stream completion, SSE guard prefix, edge-cache stream, inference framed stream and client cancellation suites.",
+      "evidence": "stream completion tests: 31 passed; private framed SSE contract passed; sse-guard-prefix and edge-cache-stream checks passed; 224/224 central tests passed",
+      "remaining": "Live long-running Codex/OpenCode/Claude Code sessions need a deployed Worker and credentials."
+    },
+    {
+      "id": "P06",
+      "goal": "Cloudflare Workers free-tier resource reduction: CPU, WASM init, storage reads, subrequests.",
+      "status": "in_progress",
+      "actual_changes": "Removed the unconditional diagnostic module import from the API request path; config loaders were confirmed memoized by env identity and no per-token storage write was found.",
+      "verification": "validate:merge ran free-tier efficiency, edge-cache background, usage accounting, runtime-state contract and measured body admission suites; deploy dry-run uses free-tier Worker configuration.",
+      "evidence": "Measured admission passed; usage accounting tests passed (47); token-usage-store tests passed (30); deploy dry-run artifact 101.69 KiB / 22.95 KiB gzip",
+      "remaining": "Cloudflare CPU time, KV/D1 read counts and subrequest counts require real Worker telemetry and credentials."
+    },
+    {
+      "id": "P07",
+      "goal": "Keep OpenAI Chat/Responses, Anthropic Messages, discovery, vision/image, streaming, tools, structured output compatible.",
+      "status": "in_progress",
+      "actual_changes": "No protocol behavior changed; fixed central test runner resolution so the pinned action-worker pack can execute.",
+      "verification": "npm test executed the pinned ai-gateway pack (access-control, Claude, Codex/Responses, configuration, conversion, request-execution, scheduler, stream completion, stress, usage accounting).",
+      "evidence": "central pack: 224 tests passed, 0 failed, 47 suites; npm run typecheck exit 0",
+      "remaining": "Real Codex/OpenCode/Claude Code/Delta end-to-end against deployed Worker requires Cloudflare credentials (external blocker)."
+    },
+    {
+      "id": "P08",
+      "goal": "Delete deprecated code, unused dependencies, duplicate implementations, redundant governance scripts; unique production implementation/config/deploy path.",
+      "status": "in_progress",
+      "actual_changes": "Removed the unconditional diagnostic import and the per-request authorization log. Audited 99 short re-export files: they alias canonical modules in apps/** and packages/** rather than duplicating logic; 98 are asserted by governance scripts and all are tree-shaken out of the deployed bundle.",
+      "verification": "Static shim map and production import closure; npm run validate:merge; deploy dry-run.",
+      "evidence": "99 alias files, 98 referenced by governance checks, 1 unreferenced; production closure 1,223,707 bytes on main vs 1,216,476 bytes on v0.2.0; gateway bundle 101.69 KiB / 22.95 KiB gzip",
+      "remaining": "Deleting aliases requires a coordinated rewrite of check-module-boundaries.ts and check-conversion-core.ts with no runtime or size benefit; kept to avoid lowering validation coverage. No duplicate business implementation remains on the live path."
+    },
+    {
+      "id": "P09",
+      "goal": "Single production build/deploy/rollback path, reuse action-worker central governance.",
+      "status": "in_progress",
+      "actual_changes": "Fixed scripts/test.ts to resolve the pinned action-worker runner from tests/run-pack.mjs or tests/run-pack.ts instead of hardcoding the removed .ts path. Fixed scripts/deployment-config-check.ts to create its throwaway Wrangler project inside the repository root and use an entry path relative to the config directory, which restores Windows dry-run validation.",
+      "verification": "npm test bootstraps the pinned pack and completes it; npm run validate:merge passes end to end.",
+      "evidence": "test-pack ref 8fbd7a079bf6a713f8ceeb740858e665a3abeb32; runner tests/run-pack.mjs; 224/224 tests passed; check:deployment-config exit 0; validate:merge exit 0",
+      "remaining": "Inspect scripts/cloudflare-wrangler.ts and wrangler configs for duplicate deploy logic."
+    },
+    {
+      "id": "P10",
+      "goal": "Real acceptance: build, deploy artifact, interfaces, streaming, failover, quota, real coding clients, free-tier limits, v0.2.0 comparison, main compatibility.",
+      "status": "in_progress",
+      "actual_changes": "Established v0.2.0 baseline as legacy/v0.2.0@5fe97f6 (tag v0.2.1 and branch legacy/v0.2.0 exist; v0.2.0 tag does not). Ran local syntax check, typecheck and the full pinned central test pack.",
+      "verification": "npm run check (253 files), npm run typecheck, npm test 224/224, npm run validate:merge and npm run check:deploy all passed; deploy dry-run produced a usable gateway artifact (101.69 KiB, 22.95 KiB gzip) plus inference/perception/generation/protocol center and app artifacts; WASM equivalence and microbenchmark recorded in baseline.",
+      "evidence": "see baseline.gateway_benchmark, baseline.measurement_method and task P07 evidence",
+      "remaining": "Production build dry-run, real deploy artifact, live Cloudflare traffic, real coding clients and Cloudflare same-condition throughput/CPU comparison require credentials (external blocker). Achieved gateway-only ~+20% throughput and ~-10% P95 locally; +200%/-50% targets not reached. Production code closure is 1,223,707 bytes on main vs 1,216,476 bytes on v0.2.0 with only 4,751 bytes unreachable, so a 50% production-code reduction is not achievable without removing live functionality (objective conflict with no-regression + 100% interface compatibility)."
+    }
+  ]
+}

@@ -204,7 +204,6 @@ export async function preflight(
     }
   }
 
-  if (!hotPathGuards) await import('../../src/observability/diagnostic-endpoints.ts');
   if (route === 'health' || route === 'metrics' || route === 'models') {
     const diag = await import('../../src/observability/diagnostic-endpoints.ts');
     if ((route === 'health' || route === 'metrics') && !diag.canReadDiagnostics(env, authResult)) {

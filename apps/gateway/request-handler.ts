@@ -101,9 +101,6 @@ async function runAdmittedRequest(
   const logger = getLogger(env);
   const pre = await runPreflight(request, env, ctx, observeBodyBytes, routeContext);
   if (pre.ok === false) return pre.response;
-  if ('group' in pre.authResult && pre.authResult.group) {
-    logger.info('request authorized', { key_group: pre.authResult.group, request_id: pre.requestId });
-  }
 
   const {
     requestId,
