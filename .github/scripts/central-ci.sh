@@ -7,7 +7,7 @@ if [ -z "$TARGET_ROOT" ] || [ ! -d "$TARGET_ROOT" ]; then
   echo "central-ci: target root is required" >&2
   exit 64
 fi
-if [ -z "${CENTRAL_CI_AW_ROOT:-}" ] || [ ! -f "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ]; then
+if [ -z "${CENTRAL_CI_AW_ROOT:-}" ] || [ ! -f "$CENTRAL_CI_AW_ROOT/tests/run-pack.ts" ]; then
   echo "central-ci: CENTRAL_CI_AW_ROOT must point to the action-worker checkout" >&2
   exit 64
 fi
@@ -38,7 +38,7 @@ run_phase biome npx --no-install biome check --max-diagnostics=200 .
 run_phase typecheck npx --no-install tsc --noEmit
 run_phase validate-merge npm run validate:merge
 # Test suites are owned by action-worker (tests/packs/ai-gateway) and run against this checkout.
-run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
+run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.ts" ai-gateway "$TARGET_ROOT" all
 run_phase check-deploy npm run check:deploy
 
 if [ "${CENTRAL_CI_PR_NUMBER:-0}" = "0" ]; then

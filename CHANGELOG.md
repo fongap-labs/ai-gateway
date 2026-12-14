@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 修复: 中央 CI 改用 Action Worker 测试包的 TypeScript 入口。
 - 新增: 默认生产 Gateway 使用 Rust WASM 执行上游故障分类与重试预算，移除独立候选 Worker，并将自有脚本统一为 TypeScript。
 - 修复: Rust 构建后刷新默认 Worker 所依赖 WASM 产物的脚本按仓库根解析路径，使本地 Rust 门禁可重复执行。
 - 新增: 默认生产 Worker 打包并接入 Rust WASM 核心，热路径的上游失败分类与重试预算由 Rust 执行；删除独立候选网关与迁移治理台账，统一自有 JavaScript 运行时模块为 TypeScript；TypeScript 保留鉴权、策略与异步 I/O。
