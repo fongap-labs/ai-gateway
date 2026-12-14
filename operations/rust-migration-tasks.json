@@ -1128,7 +1128,7 @@
       "decision_source": "User requirement dated 2026-12-14.",
       "decision_record": "docs/architecture/dual-language-architecture.md",
       "machine_record": "operations/rust-architecture-decision.json",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "74bfbcb",
       "last_accepted_sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
       "acceptance": [
         "Decision record names the Rust and TypeScript responsibilities and shared contracts.",
