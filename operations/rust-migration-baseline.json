@@ -780,14 +780,14 @@
     {
       "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
       "branch": "chore/rust-sync-p04-acceptance",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "400cec4",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
     "branch": "chore/rust-sync-p04-acceptance",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "400cec4",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
