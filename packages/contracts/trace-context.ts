@@ -13,8 +13,22 @@ export function parseTraceparent(value: string | null): TraceContext | null {
   return { traceId, spanId, flags };
 }
 
+const spanIdBytes = new Uint8Array(8);
+const HEX_DIGITS = '0123456789abcdef';
+
 function freshSpanId(): string {
-  return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  // 64-bit random span id as 16 lowercase hex chars; must not be all zeros.
+  let value = '';
+  do {
+    crypto.getRandomValues(spanIdBytes);
+    let hex = '';
+    for (let i = 0; i < spanIdBytes.length; i++) {
+      const byte = spanIdBytes[i] as number;
+      hex += HEX_DIGITS.charAt(byte >> 4) + HEX_DIGITS.charAt(byte & 15);
+    }
+    value = hex;
+  } while (value === '0000000000000000');
+  return value;
 }
 
 export function createInternalTraceparent(requestId: string): string | null {

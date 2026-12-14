@@ -24,6 +24,10 @@
       "observed": "throughput about +20%, gateway P95 about -10% to -15%; far below the +200%/-50% targets",
       "limitation": "Local Node run, not Cloudflare Workers; no credentials or production traffic harness available"
     },
+    "resolved_gate_blocker": {
+      "resolved_at": "2026-12-15T00:55Z",
+      "note": "PR #713 was merged as eba2a8d after central CI publication recovered; main moved to 7f67995 (#714). Historical failing run kept in gate_blocker below."
+    },
     "gate_blocker": {
       "observed_at": "2026-12-15T00:40Z",
       "pr": "https://github.com/fongap-labs/ai-gateway/pull/713",
@@ -63,10 +67,10 @@
       "id": "P03",
       "goal": "Optimize per-request hot path: one body parse, one response conversion, fewer allocations, no non-essential logging.",
       "status": "in_progress",
-      "actual_changes": "Removed per-request 'request authorized' console.log from apps/gateway/request-handler.ts; removed unconditional dynamic import of diagnostic-endpoints.ts from apps/gateway/preflight.ts (it was only needed on health/metrics/models routes, which import it locally).",
-      "verification": "npm run typecheck passed; npm test central pack passed 224/224 across 47 suites; static review confirms routeContext is reused and config loaders are memoized by env identity.",
-      "evidence": "typecheck exit 0; central pack: tests 224, pass 224, fail 0, 47 suites",
-      "remaining": "No gateway-CPU benchmark available locally; production throughput/CPU targets require Cloudflare Workers measurement."
+      "actual_changes": "Removed per-request 'request authorized' console.log from apps/gateway/request-handler.ts; removed unconditional dynamic import of diagnostic-endpoints.ts from apps/gateway/preflight.ts. Round 2: replaced per-pass generator recreation with one lookahead pass list; cached validated inferred credential-group metadata per node set; removed JSON key building from adaptive-concurrency hot path via nested scope maps; generated trace span ids with crypto.getRandomValues instead of randomUUID string transformation.",
+      "verification": "npm run typecheck, npm run check, npm test (224/224) and npm run validate:merge exit 0. Paired local gateway-only benchmark (Node 26, WASM initialized, mock upstream, 3000 requests x 5 alternating trials vs main@7f67995): best-batch mean latency main 0.1378 ms -> branch 0.1141 ms (-17.2%); CPU per request main 0.3834 ms -> branch 0.3187 ms (-16.9%), branch faster in 5/5 trials.",
+      "evidence": "typecheck/validate exit 0; central pack 224/224; paired benchmark 5/5 wins, ~17% lower local gateway overhead",
+      "remaining": "Local Node benchmark is not Cloudflare Workers; production throughput/CPU measurement still requires a deployed Worker with credentials."
     },
     {
       "id": "P04",
