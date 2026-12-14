@@ -5,6 +5,7 @@
 ## 架构
 
 - [架构概览](architecture/overview.md)：当前实现与主请求流
+- [双语言工程体系](architecture/dual-language-architecture.md)：Rust + TypeScript 职责与长期边界
 - [轻量网关与能力中心](architecture/edge-capability-boundaries.md)：待实施的职责边界与可迁移内部契约
 - [路由模型](architecture/routing-model.md)：Tier、亲和、尝试和对冲
 - [可靠性模型](architecture/reliability-model.md)：429、配额、冷却与恢复

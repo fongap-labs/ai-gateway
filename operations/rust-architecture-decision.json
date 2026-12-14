@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "decided_at": "2026-12-14",
+  "status": "accepted",
+  "decision": "rust-typescript-dual-language",
+  "source": "User requirement: the final AI-Gateway is a Rust + TypeScript engineering system; other languages are allowed for frontend where necessary.",
+  "roles": {
+    "typescript": [
+      "Public gateway authentication, admission, policy and model catalog",
+      "Private inference, perception and generation centers",
+      "D1 usage, dashboards, deployment and operations scripts"
+    ],
+    "rust": [
+      "WASM route planning and candidate ordering",
+      "Protocol conversion and SSE incremental conversion",
+      "First-event guard, body handling and cache-key computation",
+      "Usage buffering and other performance-sensitive hot paths"
+    ],
+    "frontend": [
+      "May use other languages or frameworks when necessary",
+      "Must not introduce a third backend execution language without a new decision"
+    ]
+  },
+  "boundaries": [
+    "TypeScript production request path remains until P08 approval.",
+    "Rust remains a first-class crate and Worker candidate; neither implementation is deleted as a losing candidate.",
+    "Both implementations share HTTP/SSE contracts, config schema, D1 tables and stable error codes.",
+    "Behavior differences must be recorded in operations/rust-parity-matrix.json.",
+    "P08 cutover targets the gateway hot path only; TypeScript private centers and control plane remain."
+  ],
+  "open_questions": [
+    "P05 real Worker CPU and heap measurements still require Cloudflare credentials and a reachable staging environment.",
+    "Rust must either bind to the private centers or keep direct node shards as an explicit alternate execution mode before P08.",
+    "Central CI does not yet run cargo tests or the WASM dry-run."
+  ],
+  "consequences": [
+    "P07 does not remove either implementation.",
+    "P06 parity matrix becomes a permanent contract.",
+    "P05 measurements decide hot-path allocation and optimization, not whether Rust exists."
+  ]
+}

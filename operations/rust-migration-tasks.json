@@ -86,9 +86,11 @@
     {
       "id": "P07",
       "name": "Final architecture decision",
-      "status": "pending",
+      "status": "accepted",
+      "decision": "rust-typescript-dual-language",
       "open_issues": [
-        "Decision must be based on the P05 and P06 evidence; Rust is not assumed to win."
+        "P05 measurements still prioritize hot-path allocation.",
+        "Rust center-binding versus direct-node topology remains open for P08."
       ]
     },
     {
@@ -1108,7 +1110,8 @@
         "Evidence is stored with fixed SHAs."
       ],
       "open_issues": [
-        "The matrix currently records 4 partial and 4 gap cases; error envelopes, diagnostics/admin, SSE cache replay and real Worker performance remain unresolved.",
+        "The matrix currently records 1 partial and 1 gap case; real D1 binding and real Worker performance remain unresolved.",
+        "The dual-language decision makes this matrix a permanent contract rather than a one-time migration check.",
         "Paired TypeScript and Rust runtime execution is not automated yet."
       ],
       "follow_ups": [
@@ -1118,18 +1121,24 @@
     {
       "id": "P07-DECISION",
       "phase": "P07",
-      "description": "Choose the final architecture from measured evidence and remove duplicate or unused implementations.",
-      "depends_on": [
-        "P06-PARITY"
-      ],
-      "status": "pending",
+      "description": "Adopt and record the final Rust + TypeScript dual-language architecture.",
+      "depends_on": [],
+      "status": "accepted",
+      "decision": "rust-typescript-dual-language",
+      "decision_source": "User requirement dated 2026-12-14.",
+      "decision_record": "docs/architecture/dual-language-architecture.md",
+      "machine_record": "operations/rust-architecture-decision.json",
+      "implementation_sha": "74bfbcb",
+      "last_accepted_sha": "b9867bb056b94f5b34e7bcf7ce369f62023e1cd5",
       "acceptance": [
-        "Decision record names the measured criteria and result.",
-        "Losing candidate code, compatibility layers, and duplicate dependencies are removed.",
-        "Rust is not assumed to win."
+        "Decision record names the Rust and TypeScript responsibilities and shared contracts.",
+        "Both implementations remain first-class; no losing candidate is deleted.",
+        "Frontend may use other necessary languages without adding a third backend execution language.",
+        "P05/P06 measurements remain inputs for hot-path allocation and parity, not for removing Rust."
       ],
       "open_issues": [
-        "No measured decision input exists."
+        "P05 real Worker measurements are still required to prioritize hot-path migration.",
+        "Rust must bind to private centers or keep direct node shards as an explicit alternate mode before P08."
       ],
       "follow_ups": [
         "P08-CUTOVER"
@@ -1194,7 +1203,8 @@
       "open_issues": [
         "Requires explicit production approval and Cloudflare credentials.",
         "P08 needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, AIG_IS_DEPLOY_ENABLED=true, AIG_PUBLIC_URL, AIG_AFFINITY_KV_ID, AIG_USAGE_D1_ID, node shards/credentials, access keys, AIG_EDGE_CACHE_HMAC_KEY and the private center bindings.",
-        "The prepared baseline and runbook exist, but staging deployment and rollback verification remain unexecuted."
+        "Only the gateway hot path is in scope; TypeScript private centers and control plane remain.",
+        "Rust must bind to private centers or keep direct node shards as an explicit alternate mode before cutover."
       ],
       "follow_ups": []
     }
