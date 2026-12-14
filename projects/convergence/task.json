@@ -16,7 +16,14 @@
       "equivalence": "identical results for sampled statuses and retry inputs",
       "conclusion": "WASM core has measurable benefit; retain and do not add duplicate TS implementation"
     },
-    "check_baseline": "npm run check passed (253 files)"
+    "check_baseline": "npm run check passed (253 files)",
+    "gateway_benchmark": {
+      "method": "Node 26.13.0, in-process mock upstream returning immediately, identical env/config and request body, gateway-only overhead (upstream inference time excluded), 800 requests x 3 trials per ref after warmup",
+      "v0_2_0": { "rps_trials": [2407.9, 2347.6, 2299.3], "p95_ms_trials": [0.772, 0.782, 0.776] },
+      "current": { "rps_trials": [3041.8, 2766.7, 2677.1], "p95_ms_trials": [0.649, 0.716, 0.736] },
+      "observed": "throughput about +20%, gateway P95 about -10% to -15%; far below the +200%/-50% targets",
+      "limitation": "Local Node run, not Cloudflare Workers; no credentials or production traffic harness available"
+    }
   },
   "tasks": [
     {
@@ -106,8 +113,8 @@
       "status": "in_progress",
       "actual_changes": "Established v0.2.0 baseline as legacy/v0.2.0@5fe97f6 (tag v0.2.1 and branch legacy/v0.2.0 exist; v0.2.0 tag does not). Ran local syntax check, typecheck and the full pinned central test pack.",
       "verification": "npm run check (253 files) and npm run typecheck passed; npm test 224/224 passed; WASM equivalence and microbenchmark recorded in baseline.",
-      "evidence": "see baseline.measurement_method and task P07 evidence",
-      "remaining": "Production build dry-run, real deploy artifact, live Cloudflare traffic, real coding clients and same-condition throughput/CPU comparison require Cloudflare credentials and an equivalent load harness (external blocker). No fabricated performance data."
+      "evidence": "see baseline.gateway_benchmark, baseline.measurement_method and task P07 evidence",
+      "remaining": "Production build dry-run, real deploy artifact, live Cloudflare traffic, real coding clients and Cloudflare same-condition throughput/CPU comparison require credentials (external blocker). Achieved gateway-only ~+20% throughput and ~-10% P95 locally; +200%/-50% targets not reached. Production code closure is 1,223,707 bytes on main vs 1,216,476 bytes on v0.2.0 with only 4,751 bytes unreachable, so a 50% production-code reduction is not achievable without removing live functionality (objective conflict with no-regression + 100% interface compatibility)."
     }
   ]
 }
