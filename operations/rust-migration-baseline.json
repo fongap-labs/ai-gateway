@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "0f23c65901569de53c937d779b51926e12362dff",
-    "note": "P04 protocol error envelopes merged via PR #700: Chat, Responses and Anthropic envelopes plus native Anthropic e2e. Main CI run 49184084928 succeeded. Production remains on the TypeScript path."
+    "sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+    "note": "P04 acceptance merge via PR #701. Main CI run 49185949820 succeeded. Production remains on the TypeScript path; P05/P08 still require concrete variable values and bindings."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -633,13 +633,22 @@
         "status": "merged"
       },
       {
-        "sha": "0f23c65901569de53c937d779b51926e12362dff",
+        "sha": "4006671131e120a042b8d5c19b7a2643c1391166",
         "items": [
-          "protocol-error-envelopes"
+          "p04-acceptance"
         ],
-        "verification": "workerd checks protocol-shaped 503 envelopes for Chat, Responses and Anthropic, conversion failure fail-closed and native Anthropic /v1/messages; parity matrix moved to 20 matched, 1 partial and 1 gap; production_path_unchanged true",
+        "verification": "P04 protocol/interface/storage acceptance recorded; parity matrix 20 matched, 1 partial and 1 gap; main CI run 49185949820 succeeded; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "merged"
+      },
+      {
+        "sha": "582c3a8",
+        "items": [
+          "runtime-variable-contract"
+        ],
+        "verification": "37 variables documented in 8 categories; shard indices restricted to 01..10; env-file validator passed P05/P08 fixtures and rejected shard 00; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "implemented_pending_merge"
       }
     ],
     "remaining": [
@@ -780,14 +789,20 @@
     {
       "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
       "branch": "chore/rust-sync-p04-acceptance",
-      "implementation_sha": "400cec4",
+      "merged_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+      "status": "merged"
+    },
+    {
+      "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+      "branch": "feat/rust-runtime-vars",
+      "implementation_sha": "582c3a8",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "0f23c65901569de53c937d779b51926e12362dff",
-    "branch": "chore/rust-sync-p04-acceptance",
-    "implementation_sha": "400cec4",
+    "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+    "branch": "feat/rust-runtime-vars",
+    "implementation_sha": "582c3a8",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }

@@ -69,8 +69,9 @@
       "status": "pending",
       "open_issues": [
         "No paired TypeScript versus Rust CPU or heap measurement exists in a real Worker isolate.",
-        "A temporary preview deploy succeeded, but this environment could not reach the workers.dev URL; no real Worker latency is claimed.",
-        "The candidate serializes route plans through JSON and retains 20 MiB body defaults; both need measurement before optimization claims."
+        "P05 needs at least one AIG_TIER1_NODES_01..10 shard with matching AIG_TIER1_CREDENTIALS_01..10, an AIG_ACCESS_KEY_* / AIG_ACCESS_MODELS_* pair, AIG_BUILD_SHA, AIG_EDGE_CACHE_HMAC_KEY and the TOKEN_STATS_DB binding.",
+        "The TypeScript gateway reads AIG_INFERENCE_SERVICE / AIG_INFERENCE_AUTH_KEY and other center bindings, while Rust reads node shards directly; paired runtime work must resolve this architecture difference.",
+        "A temporary preview deploy succeeded, but this environment could not reach the workers.dev URL; no real Worker latency is claimed."
       ]
     },
     {
@@ -984,6 +985,49 @@
       ]
     },
     {
+      "id": "P05-VARS-01",
+      "phase": "P05",
+      "description": "Document and validate the runtime and deployment variable contract shared by the TypeScript gateway, private centers and Rust candidate.",
+      "depends_on": ["P03-ROUTING-01"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+      "implementation_sha": "582c3a8",
+      "last_accepted_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+      "acceptance": [
+        "Every Rust runtime and deployment variable is documented with format, example, default and behavior.",
+        "Node shard indices are restricted to 01..10 in both documentation and the Rust Worker.",
+        "An env-file validator checks required P05/P08 keys without printing secret values.",
+        "The direct-node Rust path and the TypeScript private-center binding path are explicitly distinguished.",
+        "No real credential or provider value is stored in the repository."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 515.41,
+        "observed_gzip_kib": 158.52
+      },
+      "ci": {
+        "local_rust_tests": "105 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "operations/rust-runtime-variables.json documents 37 variables in 8 categories.",
+        "npm run check:rust-vars validates the inventory structure and optional env files without printing values.",
+        "A valid P05/P08 env fixture passed; a fixture using shard 00 failed as expected.",
+        "Rust node/credential shard parsing now accepts only 01..10, matching the TypeScript deployment contract."
+      ],
+      "open_issues": [
+        "Actual staging and production values are not available in this environment.",
+        "Service bindings cannot be validated from an env file and must be checked after deployment."
+      ],
+      "follow_ups": ["P05-PERF", "P08-CUTOVER"]
+    },
+    {
       "id": "P05-PERF",
       "phase": "P05",
       "description": "Measure and optimize CPU, memory, WASM size, streaming, routing, and storage access.",
@@ -1147,6 +1191,7 @@
       ],
       "open_issues": [
         "Requires explicit production approval and Cloudflare credentials.",
+        "P08 needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, AIG_IS_DEPLOY_ENABLED=true, AIG_PUBLIC_URL, AIG_AFFINITY_KV_ID, AIG_USAGE_D1_ID, node shards/credentials, access keys, AIG_EDGE_CACHE_HMAC_KEY and the private center bindings.",
         "The prepared baseline and runbook exist, but staging deployment and rollback verification remain unexecuted."
       ],
       "follow_ups": []
