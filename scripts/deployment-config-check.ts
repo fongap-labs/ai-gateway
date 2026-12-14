@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectRoute } from '../apps/gateway/policy/router.ts';
@@ -287,7 +286,10 @@ const beforeCenterAuth = oldGatewayNames.filter(({ name }) => !name.endsWith('_A
 assert.doesNotThrow(() => planGatewaySecretInheritance(beforeCenterAuth, deployPrepared.config, { pendingCenterAuth: true }));
 assert.throws(() => planGatewaySecretInheritance(beforeCenterAuth, deployPrepared.config), /AIG_INFERENCE_AUTH_KEY/);
 
-const inheritanceDir = fs.mkdtempSync(path.join(tmpdir(), 'gateway-inheritance-'));
+// Wrangler resolves the entry point relative to the config directory and walks
+// upward from there. A temp dir outside the repository breaks that traversal on
+// Windows, so keep the throwaway project inside the repository root.
+const inheritanceDir = fs.mkdtempSync(path.join(root, '.gateway-inheritance-'));
 try {
   const main = path.join(inheritanceDir, 'worker.ts');
   const configPath = path.join(inheritanceDir, 'wrangler.json');
@@ -297,7 +299,7 @@ try {
     configPath,
     JSON.stringify({
       name: 'ai-gateway',
-      main,
+      main: path.basename(main),
       compatibility_date: '2026-08-06',
       keep_vars: false,
       unsafe: inheritance.config.unsafe,
