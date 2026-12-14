@@ -12,7 +12,6 @@ concurrency:
 jobs:
   dispatch:
     name: Dispatch Central CI
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
 
@@ -22,6 +21,7 @@ jobs:
           AW_DISPATCH_TOKEN: ${{ secrets.AW_DISPATCH_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
           REQUEST_ID: ci-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
         shell: bash
         run: |
@@ -37,13 +37,15 @@ jobs:
               --arg request_id "$REQUEST_ID" \
               --arg repository "$REPOSITORY" \
               --arg head_sha "$HEAD_SHA" \
+              --arg target_branch "$TARGET_BRANCH" \
               '{
                 event_type: "run-central-ci-ref",
                 client_payload: {
                   schema_version: "1",
                   request_id: $request_id,
                   repository: $repository,
-                  head_sha: $head_sha
+                  head_sha: $head_sha,
+                  target_branch: $target_branch
                 }
               }'
           )"
