@@ -405,15 +405,6 @@ async function runAdmittedRequest(
     }
     return tier1ModelAvailability(tiers[1], modelRequest, now, knownModels, requestPolicy.maxInFlight ?? null, excludedNodeIds);
   };
-  const upcomingPasses = function* (roundIndex: number, pending: ReadonlyArray<ModelFallbackPass>) {
-    for (const pass of pending) yield pass;
-    for (let futureRoundIndex = roundIndex + 1; futureRoundIndex < pendingRounds.length; futureRoundIndex++) {
-      const futureRound = pendingRounds[futureRoundIndex];
-      if (futureRound) {
-        for (const pass of futureRound) yield pass;
-      }
-    }
-  };
   modelRoundsLoop: for (let roundIndex = 0; roundIndex < pendingRounds.length; roundIndex++) {
     const pending = pendingRounds[roundIndex] ?? [];
     while (pending.length > 0) {
@@ -453,8 +444,18 @@ async function runAdmittedRequest(
 
       state.requestedModel = effectiveModel;
       const modelKey = effectiveModel.trim().toLowerCase();
+      // Build the remaining pass sequence once for this model pass instead of
+      // recreating generators for each lookahead and reserve calculation.
+      const upcomingPasses: ModelFallbackPass[] = [];
+      for (const remaining of pending) upcomingPasses.push(remaining);
+      for (let futureRoundIndex = roundIndex + 1; futureRoundIndex < pendingRounds.length; futureRoundIndex++) {
+        const futureRound = pendingRounds[futureRoundIndex];
+        if (futureRound) {
+          for (const remaining of futureRound) upcomingPasses.push(remaining);
+        }
+      }
       let hasUntriedLater = false;
-      for (const later of upcomingPasses(roundIndex, pending)) {
+      for (const later of upcomingPasses) {
         const laterKey = later.model.trim().toLowerCase();
         if (laterKey !== modelKey && !triedModels.has(laterKey)) {
           hasUntriedLater = true;
@@ -469,7 +470,7 @@ async function runAdmittedRequest(
         }
       }
       triedModels.add(modelKey);
-      const futureAttemptReserve = futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling);
+      const futureAttemptReserve = futureAttemptReserveFor(upcomingPasses, passAttemptCeiling);
       const effectiveLoopCtx: LoopContext = {
         ...loopCtx,
         feasibility: effectiveFeasibility,
@@ -502,7 +503,7 @@ async function runAdmittedRequest(
 
       const fallbackLoopCtx: LoopContext = {
         ...effectiveLoopCtx,
-        futureAttemptReserve: futureAttemptReserveFor(upcomingPasses(roundIndex, pending), passAttemptCeiling),
+        futureAttemptReserve: futureAttemptReserveFor(upcomingPasses, passAttemptCeiling),
       };
       const fbResult = await runFallbackChain({
         loopCtx: fallbackLoopCtx,

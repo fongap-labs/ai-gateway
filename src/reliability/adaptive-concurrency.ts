@@ -22,7 +22,18 @@ type DomainState = {
   slowLatencySamples: number;
 };
 
-const domains = new Map<string, DomainState>();
+// Nested by scope so hot-path lookups avoid building a JSON key per attempt.
+const domains = new Map<ConcurrencyScope, Map<string, DomainState>>();
+
+function domainMap(scope: ConcurrencyScope): Map<string, DomainState> | undefined {
+  return domains.get(scope);
+}
+
+function domainCount(): number {
+  let count = 0;
+  for (const scopeDomains of domains.values()) count += scopeDomains.size;
+  return count;
+}
 
 export type ConcurrencyScope = Tier1ConcurrencyScope;
 export type ConcurrencyOutcome = Tier1ConcurrencyOutcome;
@@ -53,26 +64,41 @@ function emptyDomain(now: number): DomainState {
 }
 
 function evictInactiveDomain(): void {
-  if (domains.size < CONCURRENCY_DOMAIN_LIMIT) return;
+  let oldestScope: ConcurrencyScope | null = null;
   let oldestKey: string | null = null;
   let oldestAt = Infinity;
-  for (const [key, state] of domains) {
-    if (state.active > 0) continue;
-    if (state.lastObservedAt < oldestAt) {
-      oldestAt = state.lastObservedAt;
-      oldestKey = key;
+  for (const [scope, scopeDomains] of domains) {
+    for (const [key, state] of scopeDomains) {
+      if (state.active > 0) continue;
+      if (state.lastObservedAt < oldestAt) {
+        oldestAt = state.lastObservedAt;
+        oldestScope = scope;
+        oldestKey = key;
+      }
     }
   }
-  if (oldestKey !== null) domains.delete(oldestKey);
+  if (oldestScope !== null && oldestKey !== null) {
+    const scopeDomains = domains.get(oldestScope);
+    scopeDomains?.delete(oldestKey);
+    if (scopeDomains && scopeDomains.size === 0) domains.delete(oldestScope);
+  }
 }
 
-function getDomain(key: string, now: number): DomainState | null {
-  let state = domains.get(key);
-  if (state) return state;
-  evictInactiveDomain();
-  if (domains.size >= CONCURRENCY_DOMAIN_LIMIT) return null;
-  state = emptyDomain(now);
-  domains.set(key, state);
+function getDomain(scope: ConcurrencyScope, id: string, now: number): DomainState | null {
+  const scopeDomains = domains.get(scope);
+  const existing = scopeDomains?.get(id);
+  if (existing) return existing;
+  if (domainCount() >= CONCURRENCY_DOMAIN_LIMIT) {
+    evictInactiveDomain();
+    if (domainCount() >= CONCURRENCY_DOMAIN_LIMIT) return null;
+  }
+  let target = domains.get(scope);
+  if (!target) {
+    target = new Map<string, DomainState>();
+    domains.set(scope, target);
+  }
+  const state = emptyDomain(now);
+  target.set(id, state);
   return state;
 }
 
@@ -82,8 +108,7 @@ function effectiveLimit(state: DomainState, hardLimit?: number | null): number {
 }
 
 export function tryAcquireConcurrencySlot(scope: ConcurrencyScope, id: string, now: number = Date.now(), hardLimit?: number | null): boolean {
-  const key = concurrencyDomainKey(scope, id);
-  const state = getDomain(key, now);
+  const state = getDomain(scope, id, now);
   if (!state) return false;
   if (state.active >= effectiveLimit(state, hardLimit)) {
     state.deniedTotal++;
@@ -108,7 +133,7 @@ function decreaseLimit(state: DomainState, now: number, observedActive: number):
 }
 
 export function recordConcurrencyCongestion(scope: ConcurrencyScope, id: string, now: number = Date.now()): void {
-  const state = getDomain(concurrencyDomainKey(scope, id), now);
+  const state = getDomain(scope, id, now);
   if (!state) return;
   decreaseLimit(state, now, Math.max(1, state.active + 1));
 }
@@ -141,8 +166,7 @@ export function releaseConcurrencySlot(
   now: number = Date.now(),
   elapsedMs?: number | null,
 ): boolean {
-  const key = concurrencyDomainKey(scope, id);
-  const state = domains.get(key);
+  const state = domainMap(scope)?.get(id);
   if (!state || state.active === 0) return false;
   state.active--;
   state.completedTotal++;
@@ -174,7 +198,7 @@ export function snapshotConcurrencyDomain(
   latencyBaselineMs: number | null;
   slowLatencySamples: number;
 } | null {
-  const state = domains.get(concurrencyDomainKey(scope, id));
+  const state = domainMap(scope)?.get(id);
   if (!state) return null;
   return {
     softLimit: state.softLimit,
@@ -190,7 +214,7 @@ export function snapshotConcurrencyDomain(
 }
 
 export function recordConcurrencyDenial(scope: ConcurrencyScope, id: string, now: number = Date.now()): void {
-  const state = getDomain(concurrencyDomainKey(scope, id), now);
+  const state = getDomain(scope, id, now);
   if (!state) return;
   state.deniedTotal++;
   state.lastObservedAt = now;
