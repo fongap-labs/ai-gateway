@@ -20,7 +20,18 @@
       "rules": ["pull_request", "merge_queue", "required_status_checks:validate-merge", "non_fast_forward", "required_linear_history"],
       "current_user_can_bypass": "never",
       "decision": "No bypass or gate removal attempted: the revision forbids disabling organization quality gates. Requires an owner decision or an authorized merge-queue landing.",
-      "owner": "fongap-labs organization governance"
+      "owner": "fongap-labs organization governance",
+      "observed_push": {
+        "at": "2026-12-15",
+        "command": "git push origin main",
+        "local_commit": "0b8360a",
+        "result": "remote rejected: GH013 Repository rule violations found for refs/heads/main",
+        "violations": [
+          "Required status check validate-merge is expected",
+          "Changes must be made through a pull request",
+          "Changes must be made through the merge queue"
+        ]
+      }
     }
   },
   "baseline": {
