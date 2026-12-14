@@ -4,21 +4,20 @@ name: Notify Action Worker
 # centrally. It runs no pull request code, checks out nothing and must stay byte-identical to the
 # approved template (see policies/security.json approved_workflows).
 #
-#   pull request opened, synchronized, edited or reopened -> run-pr-governance
+#   pull request opened, synchronized, edited, reopened or marked ready -> run-pr-governance
 #   pull request closed                      -> cancel-pr-work
-#   push to main                             -> run-intake (central CI, main write attestation,
-#                                               changed task projects and automatic deploys)
+#   push to the default branch               -> run-intake (central reconciliation)
+#   push to another branch                   -> run-central-ci-ref (central branch policy decides)
 #   private source CI completed              -> run-pr-governance (re-verify exact PR snapshot)
 on:
   merge_group:
     types: [checks_requested]
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, closed]
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   workflow_run:
     workflows: ["Private source CI"]
     types: [completed]
   push:
-    branches: [main]
 
 permissions: {}
 
@@ -247,14 +246,14 @@ jobs:
 
           dispatch_with_diagnostics "$payload"
 
-  main:
-    name: Notify main change
+  push:
+    name: Notify branch change
     if: github.event_name == 'push'
     runs-on: ${{ fromJSON(vars.AW_DISPATCH_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 3
 
     steps:
-      - name: Wake Action Worker Intake
+      - name: Wake Action Worker
         env:
           AW_DISPATCH_TOKEN: ${{ secrets.AW_DISPATCH_TOKEN }}
         shell: bash
@@ -316,7 +315,24 @@ jobs:
             exit 77
           }
 
-          dispatch_with_diagnostics '{"event_type":"run-intake"}'
+          default_branch="$(jq -r '.repository.default_branch // empty' "$GITHUB_EVENT_PATH")"
+          [[ -n "$default_branch" && -n "$GITHUB_REF_NAME" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Push ref facts are unavailable." >&2
+            exit 65
+          }
+
+          if [[ "$GITHUB_REF_NAME" == "$default_branch" ]]; then
+            payload='{"event_type":"run-intake"}'
+          else
+            payload="$(jq -cn \
+              --arg request_id "push-${GITHUB_REPOSITORY_ID}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+              --arg repository "$GITHUB_REPOSITORY" \
+              --arg head_sha "$GITHUB_SHA" \
+              --arg target_branch "$GITHUB_REF_NAME" \
+              '{event_type:"run-central-ci-ref",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,head_sha:$head_sha,target_branch:$target_branch}}')"
+          fi
+
+          dispatch_with_diagnostics "$payload"
 
   private-ci-completed:
     name: Resume governance after private CI completion
@@ -342,27 +358,26 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          title_pattern='^private-ci-([1-9][0-9]*)-([A-Za-z0-9._-]+)-([0-9a-f]{40})-([0-9a-f]{40})$'
           run_title="$RUN_NAME"
-          if [[ ! "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]]; then
+          if [[ ! "$run_title" =~ $title_pattern ]]; then
             run_title="$RUN_DISPLAY_TITLE"
           fi
-          if [[ ! "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]]; then
+          if [[ ! "$run_title" =~ $title_pattern ]]; then
             echo "::error::Private source CI run title does not match its immutable identity." >&2
             exit 65
           fi
-          if [[ "$RUN_NAME" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ && "$RUN_DISPLAY_TITLE" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ && "$RUN_NAME" != "$RUN_DISPLAY_TITLE" ]]; then
+          if [[ "$RUN_NAME" =~ $title_pattern && "$RUN_DISPLAY_TITLE" =~ $title_pattern && "$RUN_NAME" != "$RUN_DISPLAY_TITLE" ]]; then
             echo "::error::Private source CI run title fields disagree." >&2
             exit 65
           fi
           [[ -z "$RUN_EVENT" || "$RUN_EVENT" == "pull_request_target" ]] || exit 65
           [[ -z "$RUN_PATH" || "$RUN_PATH" == ".github/workflows/private-source-ci.yml" || "$RUN_PATH" == ".github/workflows/private-source-ci.yml@"* ]] || exit 65
-          [[ "$run_title" =~ ^private-ci(-dev)?-([1-9][0-9]*)-([0-9a-f]{40})-([0-9a-f]{40})$ ]] || exit 65
-          lane="${BASH_REMATCH[1]}"
-          PR_NUMBER="${BASH_REMATCH[2]}"
+          [[ "$run_title" =~ $title_pattern ]] || exit 65
+          PR_NUMBER="${BASH_REMATCH[1]}"
+          EXPECTED_BRANCH="${BASH_REMATCH[2]}"
           BASE_SHA="${BASH_REMATCH[3]}"
           HEAD_SHA="${BASH_REMATCH[4]}"
-          EXPECTED_BRANCH=main
-          if [[ "$lane" == "-dev" ]]; then EXPECTED_BRANCH=dev; fi
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || exit 65
           [[ -n "$AW_DISPATCH_TOKEN" ]] || { echo "::error::AW_DISPATCH_TOKEN is not configured." >&2; exit 77; }
           pull="$(curl -fsS \
