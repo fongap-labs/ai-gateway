@@ -23,6 +23,19 @@
       "current": { "rps_trials": [3041.8, 2766.7, 2677.1], "p95_ms_trials": [0.649, 0.716, 0.736] },
       "observed": "throughput about +20%, gateway P95 about -10% to -15%; far below the +200%/-50% targets",
       "limitation": "Local Node run, not Cloudflare Workers; no credentials or production traffic harness available"
+    },
+    "gate_blocker": {
+      "observed_at": "2026-12-15T00:40Z",
+      "pr": "https://github.com/fongap-labs/ai-gateway/pull/713",
+      "head": "3cc1b2b8a0fd3c22335469a46dba4c8d0cbc2b89",
+      "symptom": "Commit statuses PR Governance, validate-merge and CI Evidence stay pending; mergeStateStatus BLOCKED while mergeable=MERGEABLE",
+      "central_ci_run": 49330546739,
+      "central_ci_jobs": "Prepare Central CI success, Security success, Linux success, Publish Central CI success",
+      "publish_refusal": "Publish target status log: 'Central CI PR direction or head changed; no verdict for the stale scope.' CI Evidence was never written to success",
+      "same_head": "Prepare Central CI logged EXPECTED_HEAD_SHA=3cc1b2b..., RESOLVED_HEAD_SHA=3cc1b2b..., PR_NUMBER=713, scope branch main; PR base and head were unchanged at publish time",
+      "follow_on": "A fresh PR Governance run re-dispatched CI and blocked in 'Collect CI evidence' waiting on the stale pending status (default timeout 20m)",
+      "owner": "fongap-labs/action-worker central governance; this repository has no authority to modify it",
+      "not_done": "No branch-protection bypass attempted; no forced push; no fabricated status"
     }
   },
   "tasks": [
