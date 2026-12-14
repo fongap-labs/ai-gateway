@@ -96,6 +96,8 @@
     "npm_test": { "result": "pass", "tests": 224, "failed": 0, "suites": 47 },
     "npm_run_validate_merge": { "result": "pass", "exit_code": 0, "check_stages": 54 },
     "npm_run_check_rust_wasm": { "result": "pass", "rust_tests": 7, "wasm_target": "wasm32-unknown-unknown" },
+    "npm_audit": { "result": "pass", "vulnerabilities": 0, "audit_level": "high" },
+    "npm_run_check_deploy": { "result": "pass", "exit_code": 0, "gateway_bundle": "102.02 KiB raw / 23.10 KiB gzip", "note": "current dry-run; historical baseline recorded 101.69 KiB / 22.95 KiB gzip" },
     "remote_combined_status": { "result": "success", "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"] },
     "production_telemetry": { "result": "unverified", "reason": "requires deployed Worker URL and Cloudflare credentials" }
   },
