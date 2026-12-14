@@ -22,8 +22,8 @@ let wasmExports = null;
 let configInstalled = false;
 let d1Binding = null;
 
-const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(\d{2})$/;
-const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(\d{2})$/;
+const TIER_NODES_PATTERN = /^AIG_TIER([12])_NODES_(0[1-9]|10)$/;
+const TIER_CREDENTIALS_PATTERN = /^AIG_TIER([12])_CREDENTIALS_(0[1-9]|10)$/;
 const ACCESS_GROUPS = ["AIR", "PRO", "MAX", "ULTRA", "AGENT"];
 
 function readClampedInt(env, name, fallback, min, max) {
