@@ -15,7 +15,7 @@ export {
   validateCapabilityEntry,
   validateCatalog,
   loadCatalogFile,
-} from './catalog-schema.js';
+} from './provider-catalog-schema.ts';
 
 export {
   normalizeCatalog,
@@ -23,30 +23,30 @@ export {
   normalizeCapabilityEntry,
   normalizeRuntimeView,
   canonicalizeBaseUrl,
-} from './normalize.js';
+} from './provider-catalog-normalize.ts';
 
 export {
   diffCatalogs,
   summarizeBySeverity,
   hasProtocolDowngrade,
-} from './diff.js';
+} from './provider-catalog-diff.ts';
 
 export {
   checkRuntimeAgainstCatalog,
   summarizeWarnings,
   aggregateCatalogCapabilities,
-} from './runtime-check.js';
+} from './provider-runtime-check.ts';
 
 export {
   formatChangesMarkdown,
   formatActionSummary,
   formatJsonReport,
-} from './report.js';
+} from './provider-discovery-report.ts';
 
 export {
   loadSnapshotFromFile,
   loadRuntimeViewFromFile,
-} from './load-snapshot.js';
+} from './provider-catalog-snapshot.ts';
 
 export {
   isDangerousHost,
@@ -56,7 +56,7 @@ export {
   readBoundedResponseText,
   enforceMaxModelCount,
   DISCOVERY_LIMITS,
-} from './ssrf-guard.js';
+} from './provider-ssrf-guard.ts';
 
 export {
   collectDiscoveryNodes,
@@ -64,4 +64,4 @@ export {
   scanDiscoveryEnv,
   diffModelSnapshots,
   formatDiscoveryMarkdown,
-} from '../model-discovery/live.js';
+} from '../model-discovery/model-discovery-live.ts';

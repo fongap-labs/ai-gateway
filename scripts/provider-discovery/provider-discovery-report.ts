@@ -2,7 +2,7 @@ import {
   SUPPORT_TRUE,
   SUPPORT_FALSE,
   SUPPORT_NULL,
-} from './catalog-schema.js';
+} from './provider-catalog-schema.ts';
 
 function supportWord(v) {
   if (v === SUPPORT_TRUE) return 'supported';

@@ -1,4 +1,5 @@
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
+import { type CoreEnv, coreReady } from '../../rust/core.ts';
 import { sanitizedInternalErrorForRoute } from '../../src/observability/diagnostic-endpoints.ts';
 import { gatewayStats, isCountedRoute, startGatewayStats, trackClientResponse } from '../../src/observability/gateway-stats.ts';
 import { startTokenStats } from '../../src/observability/token-usage.ts';
@@ -7,6 +8,15 @@ import { handleRequest } from './request-handler.ts';
 
 export default {
   async fetch(request: Request, env: GatewayEnv, ctx: ExecutionContextLike): Promise<Response> {
+    if (!coreReady()) {
+      try {
+        const { initRustCore } = await import('./rust-core-init.ts');
+        await initRustCore(env as unknown as CoreEnv);
+      } catch {
+        // The TypeScript control plane remains authoritative when the WASM binding
+        // is unavailable (local unit tests and non-Worker runtimes).
+      }
+    }
     const now = Date.now();
     startGatewayStats(now);
     startTokenStats(now);

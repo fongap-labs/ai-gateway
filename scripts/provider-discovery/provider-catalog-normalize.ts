@@ -9,8 +9,8 @@ import {
   isSupportTriState,
   isEvidence,
   EVIDENCE_LEVELS,
-} from './catalog-schema.js';
-import { isSafeDiscoveryUrl } from './ssrf-guard.js';
+} from './provider-catalog-schema.ts';
+import { isSafeDiscoveryUrl } from './provider-ssrf-guard.ts';
 
 
 export function canonicalizeBaseUrl(raw) {

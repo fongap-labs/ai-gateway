@@ -17,7 +17,7 @@ import {
   scanDiscoveryEnv,
   summarizeBySeverity,
   summarizeWarnings,
-} from './provider-discovery/index.js';
+} from './provider-discovery/provider-discovery-index.ts';
 
 function die(msg, code = 1) {
   console.error(`ERROR: ${msg}`);

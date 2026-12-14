@@ -4,7 +4,7 @@ import {
   SUPPORT_TRUE,
   SUPPORT_FALSE,
   SUPPORT_NULL,
-} from './catalog-schema.js';
+} from './provider-catalog-schema.ts';
 
 function directionOf(before, after) {
   const toRank = (v) => (v === SUPPORT_TRUE ? 2 : v === SUPPORT_FALSE ? 0 : 1);
@@ -118,7 +118,7 @@ export function diffCatalogs(before, after) {
       continue;
     }
 
-    let providerHadChange = false;
+    let hasProviderChange = false;
     const protocols = new Set([...Object.keys(bProv || {}), ...Object.keys(aProv || {})]);
     for (const protocol of protocols) {
       if (!PROTOCOLS.includes(protocol)) continue;
@@ -126,11 +126,11 @@ export function diffCatalogs(before, after) {
       const aEntry = aProv[protocol];
       const entryChanges = compareCapabilityEntry(provider, protocol, bEntry, aEntry);
       if (entryChanges.length > 0) {
-        providerHadChange = true;
+        hasProviderChange = true;
         changed.push(...entryChanges);
       }
     }
-    if (!providerHadChange) unchangedProviders.push(provider);
+    if (!hasProviderChange) unchangedProviders.push(provider);
   }
 
   const sortFn = (a, b) => {
