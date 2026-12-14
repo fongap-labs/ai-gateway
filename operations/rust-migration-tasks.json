@@ -989,11 +989,11 @@
       "phase": "P05",
       "description": "Document and validate the runtime and deployment variable contract shared by the TypeScript gateway, private centers and Rust candidate.",
       "depends_on": ["P03-ROUTING-01"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
-      "implementation_sha": "582c3a8",
-      "last_accepted_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
+      "implementation_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
+      "last_accepted_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
       "acceptance": [
         "Every Rust runtime and deployment variable is documented with format, example, default and behavior.",
         "Node shard indices are restricted to 01..10 in both documentation and the Rust Worker.",
@@ -1013,13 +1013,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #702 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49189007950 on f5764a12ea6f99a456c49365ede0f93e41a96841"
       },
       "verification_evidence": [
         "operations/rust-runtime-variables.json documents 37 variables in 8 categories.",
         "npm run check:rust-vars validates the inventory structure and optional env files without printing values.",
         "A valid P05/P08 env fixture passed; a fixture using shard 00 failed as expected.",
-        "Rust node/credential shard parsing now accepts only 01..10, matching the TypeScript deployment contract."
+        "Rust node/credential shard parsing now accepts only 01..10, matching the TypeScript deployment contract.",
+        "PR #702 merged through the required queue as f5764a12ea6f99a456c49365ede0f93e41a96841; main CI run 49189007950 succeeded."
       ],
       "open_issues": [
         "Actual staging and production values are not available in this environment.",
