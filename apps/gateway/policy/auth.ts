@@ -12,6 +12,10 @@ function sha256Digest(text: unknown): Promise<ArrayBuffer> {
 
 const MAX_CACHED_SECRET_DIGESTS = 32;
 const secretDigests = new Map<string, Promise<Uint8Array>>();
+const MAX_CACHED_PRESENTED_DIGESTS = 64;
+const presentedDigests = new Map<string, Promise<ArrayBuffer>>();
+const MAX_CACHED_AUTH_RESULTS = 64;
+const authResults = new WeakMap<object, Map<string, AuthResult>>();
 
 function secretDigest(secret: string): Promise<Uint8Array> {
   let digest = secretDigests.get(secret);
@@ -19,6 +23,16 @@ function secretDigest(secret: string): Promise<Uint8Array> {
     if (secretDigests.size >= MAX_CACHED_SECRET_DIGESTS) secretDigests.clear();
     digest = sha256Digest(secret).then((buffer) => new Uint8Array(buffer));
     secretDigests.set(secret, digest);
+  }
+  return digest;
+}
+
+function presentedDigest(secret: string): Promise<ArrayBuffer> {
+  let digest = presentedDigests.get(secret);
+  if (!digest) {
+    if (presentedDigests.size >= MAX_CACHED_PRESENTED_DIGESTS) presentedDigests.clear();
+    digest = sha256Digest(secret);
+    presentedDigests.set(secret, digest);
   }
   return digest;
 }
@@ -54,25 +68,42 @@ export async function authorizeCredentials(credentials: readonly string[], env: 
   const presented = credentials.map((c) => String(c ?? '').trim()).filter(Boolean);
   if (presented.length === 0) return { authorized: false, mode: 'none' };
 
+  const cacheKey = env && typeof env === 'object' ? presented.join('\0') : null;
+  const cache = cacheKey === null ? null : (authResults.get(env as object) ?? new Map<string, AuthResult>());
+  if (cache && cacheKey !== null) {
+    const cached = cache.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const access = loadAccessKeysConfig(env);
   if (access.keys.length === 0) return { authorized: false, mode: 'none' };
 
-  const candidateDigests = (await Promise.all(presented.map((c) => sha256Digest(c)))).map((digest) => new Uint8Array(digest));
+  const candidateDigests = (await Promise.all(presented.map((c) => presentedDigest(c)))).map((digest) => new Uint8Array(digest));
   for (const key of access.keys) {
     if (!key.secret) continue;
     const expected = await secretDigest(key.secret);
     for (const candidate of candidateDigests) {
       if (constantTimeEquals(candidate, expected)) {
-        return {
+        const result: AuthResult = {
           authorized: true,
           mode: 'grouped',
           group: key.group,
           allowAll: key.allowAll,
           allowlist: key.allowAll ? undefined : key.allowlist,
         };
+        if (cache && cacheKey !== null) rememberAuthResult(cache, cacheKey, result, env as object);
+        return result;
       }
     }
   }
 
-  return { authorized: false, mode: 'grouped' };
+  const denied: AuthResult = { authorized: false, mode: 'grouped' };
+  if (cache && cacheKey !== null) rememberAuthResult(cache, cacheKey, denied, env as object);
+  return denied;
+}
+
+function rememberAuthResult(cache: Map<string, AuthResult>, key: string, result: AuthResult, env: object): void {
+  if (cache.size >= MAX_CACHED_AUTH_RESULTS) cache.clear();
+  cache.set(key, result);
+  authResults.set(env, cache);
 }
