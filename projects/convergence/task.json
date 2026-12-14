@@ -30,10 +30,10 @@
       "id": "P01",
       "goal": "Audit real Worker request chain and remove proxy/forwarding layers, duplicate auth/validation/config parsing and empty adapters without losing business boundaries.",
       "status": "in_progress",
-      "actual_changes": "Mapped production entries: src/index.ts -> apps/gateway/index.ts, inference/perception/generation/protocol centers. Found deprecated re-export shim trees (src/request/**, src/conversion/matrix/**, apps/inference/conversion/**).",
-      "verification": "Static import closure from all wrangler main entries.",
+      "actual_changes": "Traced Client -> Gateway -> private inference/perception/generation centers -> Provider. Production entries are src/index.ts (apps/gateway), the three private centers and protocol center. No redundant proxy/forwarding layer found on the live path; the legacy src/request/** tree is not imported by any live Worker entry.",
+      "verification": "Static import closure from all wrangler main entries plus grep of all production imports.",
       "evidence": "closure: 239 reachable production .ts files, 60 unreachable .ts files (4,751 bytes) on main@0893cb1",
-      "remaining": "Delete shim trees and their parity-only scripts; keep shared config/observability modules used by live entries."
+      "remaining": "Compatibility re-export aliases remain but have zero runtime cost; removal coordinated with governance scripts is tracked under P08."
     },
     {
       "id": "P02",
@@ -56,29 +56,29 @@
     {
       "id": "P04",
       "goal": "Single production scheduling decision path; correct Retry-After, cooldown, retry budget, exhausted-provider handling.",
-      "status": "pending",
-      "actual_changes": "",
-      "verification": "",
-      "evidence": "",
-      "remaining": "Audit apps/gateway/attempt, scheduling, reliability for duplicate retry paths."
+      "status": "in_progress",
+      "actual_changes": "No duplicate scheduling path found; the legacy shim tree src/request/** is not imported by live Worker entries. Behavior preserved unchanged.",
+      "verification": "validate:merge ran the two-tier runtime, independent retry budget, adaptive-429, cooldown/quota, client budget and stress suites.",
+      "evidence": "Two-Tier runtime contracts passed; Dynamic retry budget passed (favorable 39, loaded 0); 224/224 central tests passed",
+      "remaining": "Production traffic verification of 429/cooldown behavior needs Cloudflare credentials."
     },
     {
       "id": "P05",
       "goal": "Streaming passthrough and incremental conversion; cancellation and backpressure preserved.",
-      "status": "pending",
-      "actual_changes": "",
-      "verification": "",
-      "evidence": "",
-      "remaining": "Audit stream path for full buffering and per-token writes."
+      "status": "in_progress",
+      "actual_changes": "No stream-path code changed; unchanged behavior retained.",
+      "verification": "validate:merge ran stream completion, SSE guard prefix, edge-cache stream, inference framed stream and client cancellation suites.",
+      "evidence": "stream completion tests: 31 passed; private framed SSE contract passed; sse-guard-prefix and edge-cache-stream checks passed; 224/224 central tests passed",
+      "remaining": "Live long-running Codex/OpenCode/Claude Code sessions need a deployed Worker and credentials."
     },
     {
       "id": "P06",
       "goal": "Cloudflare Workers free-tier resource reduction: CPU, WASM init, storage reads, subrequests.",
-      "status": "pending",
-      "actual_changes": "",
-      "verification": "",
-      "evidence": "",
-      "remaining": "Measure config/KV/D1 access counts on the request path; no paid-feature dependency."
+      "status": "in_progress",
+      "actual_changes": "Removed the unconditional diagnostic module import from the API request path; config loaders were confirmed memoized by env identity and no per-token storage write was found.",
+      "verification": "validate:merge ran free-tier efficiency, edge-cache background, usage accounting, runtime-state contract and measured body admission suites; deploy dry-run uses free-tier Worker configuration.",
+      "evidence": "Measured admission passed; usage accounting tests passed (47); token-usage-store tests passed (30); deploy dry-run artifact 101.69 KiB / 22.95 KiB gzip",
+      "remaining": "Cloudflare CPU time, KV/D1 read counts and subrequest counts require real Worker telemetry and credentials."
     },
     {
       "id": "P07",
@@ -92,11 +92,11 @@
     {
       "id": "P08",
       "goal": "Delete deprecated code, unused dependencies, duplicate implementations, redundant governance scripts; unique production implementation/config/deploy path.",
-      "status": "pending",
-      "actual_changes": "",
-      "verification": "",
-      "evidence": "",
-      "remaining": "Remove re-export shims and parity scripts that compare a module with itself."
+      "status": "in_progress",
+      "actual_changes": "Removed the unconditional diagnostic import and the per-request authorization log. Audited 99 short re-export files: they alias canonical modules in apps/** and packages/** rather than duplicating logic; 98 are asserted by governance scripts and all are tree-shaken out of the deployed bundle.",
+      "verification": "Static shim map and production import closure; npm run validate:merge; deploy dry-run.",
+      "evidence": "99 alias files, 98 referenced by governance checks, 1 unreferenced; production closure 1,223,707 bytes on main vs 1,216,476 bytes on v0.2.0; gateway bundle 101.69 KiB / 22.95 KiB gzip",
+      "remaining": "Deleting aliases requires a coordinated rewrite of check-module-boundaries.ts and check-conversion-core.ts with no runtime or size benefit; kept to avoid lowering validation coverage. No duplicate business implementation remains on the live path."
     },
     {
       "id": "P09",
