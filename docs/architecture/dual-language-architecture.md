@@ -1,49 +1,34 @@
-# AI-Gateway 双语言工程体系决策
+# AI-Gateway 双语言工程体系
 
-状态：已采纳。决策日期：2026-12-14。
+状态：已采纳并完成生产入口接入。
 
-## 决策
+## 最终形态
 
-AI-Gateway 最终形态为 **Rust + TypeScript 双语言工程体系**，两者都是一等实现，不再把任何一方视为等待删除的临时候选。前端可按需要采用其他必要语言或框架，但后端执行层不新增第三种语言，除非另行决策。
+AI-Gateway 是 **Rust + TypeScript 双语言工程体系**。Rust 提供性能敏感的热路径核心，TypeScript 承担控制面、平台适配和必要的异步 I/O。两者共用一套 HTTP/SSE 契约、配置 schema、D1 表结构和稳定错误码。
 
-职责边界：
+## 运行时边界
 
-- **TypeScript**：控制面与策略面。包括公开 Gateway 的鉴权、准入、模型目录、策略解析、私有 Inference / Perception / Generation Center、D1 统计、仪表盘、部署与运维脚本。
-- **Rust**：性能敏感的热路径。包括 WASM 路由规划、协议转换、SSE 首事件守卫与增量转换、请求体处理、缓存键计算和用量缓冲等可被 Worker 直接调用的组件。
-- **前端**：允许按需要采用其他必要语言或框架；不把前端语言扩散到 Gateway 执行层。
+- **默认生产入口**：`wrangler.jsonc` 的 `main` 为 `src/index.ts`，委托 `apps/gateway/index.ts` 处理请求。`wrangler.jsonc` 与 `wrangler.gateway-build.jsonc` 均声明 `CompiledWasm` 规则，将随源码提交的 Rust 产物 `rust/wasm/ai-gateway-worker.wasm` 打包进默认 Worker。
+- **Rust 核心**：`rust/core.ts` 是类型化的 WASM 绑定，负责请求路由规划、上游失败分类、重试预算仲裁和协议转换。默认 Worker 在首次请求时通过 `apps/gateway/rust-core-init.ts` 初始化 Rust 核心；本地 Node 单测缺少 WASM 绑定时由 TypeScript 控制面兜底。
+- **TypeScript 控制面**：鉴权、准入、模型目录、策略、私有推理/感知/生成中心、D1 用量、仪表盘、部署与运维脚本继续由 TypeScript 实现。服务对象绑定（`AIG_INFERENCE_SERVICE` 等）与 D1/KV 绑定只存在于 TypeScript 侧。
+- **前端**：允许按需要采用其他语言或框架；不向后端执行层引入第三种语言。
 
-## 运行时与部署边界
+## 已完成的收敛
 
-- TypeScript 生产请求路径在 P08 获批前保持不变。
-- Rust 候选保留 `rust/` 独立 crate、测试、WASM 构建和 Worker 胶水，不因一次测量结果删除。
-- 两种实现共享 HTTP/SSE 契约、配置 schema、D1 表结构和错误码；行为差异必须进入 `operations/rust-parity-matrix.json`，不能静默存在。
-- TypeScript Gateway 通过 `AIG_INFERENCE_SERVICE` 等 Service Binding 调用私有中心；Rust 当前直接读取 `AIG_TIER1_NODES_01..10` 和 `AIG_TIER1_CREDENTIALS_01..10`。P08 前必须明确二选一或显式的双模式：Rust 接入中心绑定，或把直连节点定义为受控的替代执行模式。
-- 生产切换只针对 Gateway 热路径；私有中心、D1/KV 和 TypeScript 控制面继续保留。
+- 删除独立 Rust 候选 Worker 及其单独部署配置（`rust/wrangler.toml`、`rust/worker.ts`），不再存在可单独部署的第二套网关。
+- 删除候选专用的 e2e、基准与对照脚本；以本地 `cargo test`、`npm test`、Wrangler dry-run 和 D1 本地绑定作为有效验证。
+- 删除迁移任务台账、阶段审批、契约对照矩阵和临时基准文件；保留产品文档、部署文档和有效功能测试。
+- 仓库自有手写 JavaScript 全部统一为 TypeScript（`.mjs`CLI 由 Node 26 原生类型剥离执行；运行时模块为 `.ts`）。
 
-## 决策依据
+## 生产部署边界
 
-- 用户明确要求最终形成 Rust + TypeScript 双语言工程体系。
-- P04 已验收协议、接口、存储和错误包体；P06 契约矩阵当前为 20 项一致、1 项部分一致、1 项缺口。
-- P05 的 CPU、内存、流式和存储测量用于决定哪些热路径优先迁移到 Rust，以及是否需要优化，而不是决定 Rust 是否继续存在。
+- `main` 是唯一正式生产代码来源；用户使用既有 `npm run deploy` / `scripts/deploy.sh` 直接部署最终架构，无需额外部署 Rust 服务或手动切换运行模式。
+- 兼容 Cloudflare 免费计划：Rust 核心随默认 Worker 一起发布，不新增独立 Worker 或 paid-only 绑定。
+- 生产线上性能数据（CPU、堆、TTFT）需在部署后由实际流量测量；仓库不声称已取得真实线上性能提升。
 
-## 影响
+## 验证
 
-- P07 不再执行“删除失败候选”的步骤；改为记录双语言职责、共享契约和迁移优先级。
-- P06 的对照矩阵成为长期契约，而不是一次性迁移检查。
-- P08 生产切换只涉及 Gateway 路径，并保留 TypeScript 私有中心和控制面。
-- CI 需要同时维护 TypeScript 测试和 Rust 测试；当前 Rust 门禁仍是本地 `check:rust-wasm` / `check:rust-e2e`，中央 CI 尚未执行 cargo。
-
-## 风险与缓解
-
-| 风险 | 缓解 |
-| --- | --- |
-| 双实现行为漂移 | 契约矩阵、workerd 端到端、共享 JSON 配置 fixture |
-| 重复业务规则 | TypeScript 控制面为策略权威；Rust 只实现已声明的热路径契约 |
-| 部署拓扑分叉 | P08 前固定 Gateway 与中心绑定关系，记录回滚版本和变量清单 |
-| 两套依赖与构建成本 | 固定工具链、独立缓存、统一变更记录和发布门禁 |
-
-## 未决事项
-
-- P05 真实 Worker CPU/堆测量仍需要 Cloudflare 凭据和可访问的 staging。
-- Rust 是接入私有中心 Service Binding，还是保留直连节点作为显式替代模式，需要在 P08 前决定。
-- 中央 CI 是否执行 Rust cargo 测试和 WASM dry-run，仍需单独调整。
+- `npm test`：全量功能契约测试。
+- 静态校验命令：`npm run typecheck`、`npm run lint`、`npm run check:docs`、`npm run check:links`。
+- `npm run check:deploy`：默认 Worker、私有中心和独立 app 的 Wrangler dry-run，确认 WASM 打包与绑定配置有效。
+- `npm run check:rust-wasm`：Rust 单元与 WASM 构建。

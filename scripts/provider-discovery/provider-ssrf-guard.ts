@@ -55,7 +55,7 @@ export function isDangerousHost(host) {
   return false;
 }
 
-export function isSafeDiscoveryUrl(raw, allowPrivate = false) {
+export function isSafeDiscoveryUrl(raw, isPrivateAllowed = false) {
   if (typeof raw !== 'string') return { safe: false, reason: 'not a string' };
   let u;
   try {
@@ -67,7 +67,7 @@ export function isSafeDiscoveryUrl(raw, allowPrivate = false) {
   if (u.username || u.password) return { safe: false, reason: 'userinfo forbidden' };
   const host = u.hostname;
   if (!host) return { safe: false, reason: 'missing host' };
-  if (!allowPrivate && isDangerousHost(host)) {
+  if (!isPrivateAllowed && isDangerousHost(host)) {
     return { safe: false, reason: `blocked host "${host}" (loopback/link-local/private/metadata)` };
   }
   return { safe: true, reason: null };
@@ -96,9 +96,9 @@ async function lookupAllWithTimeout(host, lookupImpl) {
   }
 }
 
-export async function isSafeDiscoveryTarget(raw, allowPrivate = false, lookupImpl = defaultDnsLookup) {
-  const basic = isSafeDiscoveryUrl(raw, allowPrivate);
-  if (!basic.safe || allowPrivate) return basic;
+export async function isSafeDiscoveryTarget(raw, isPrivateAllowed = false, lookupImpl = defaultDnsLookup) {
+  const basic = isSafeDiscoveryUrl(raw, isPrivateAllowed);
+  if (!basic.safe || isPrivateAllowed) return basic;
 
   const host = new URL(raw).hostname.replace(/^\[|]$/g, '');
   if (isIP(host)) return basic;
@@ -125,9 +125,9 @@ export async function isSafeDiscoveryTarget(raw, allowPrivate = false, lookupImp
   return basic;
 }
 
-export function redirectTargetIsSafe(locationHeader, allowPrivate = false) {
+export function redirectTargetIsSafe(locationHeader, isPrivateAllowed = false) {
   if (typeof locationHeader !== 'string' || !locationHeader.trim()) return false;
-  return isSafeDiscoveryUrl(locationHeader, allowPrivate).safe;
+  return isSafeDiscoveryUrl(locationHeader, isPrivateAllowed).safe;
 }
 
 export async function readBoundedResponseText(response, maxBytes = DISCOVERY_LIMITS.maxResponseBytes) {

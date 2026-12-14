@@ -1,3 +1,4 @@
+import { rustClassify } from '../../rust/core.ts';
 import { clampRetryAfterMs, getLimits, parseRetryAfterMs, QUOTA_RETRY_AFTER_MAX_MS } from '../config/timeouts.ts';
 import type { GatewayEnv } from '../types/runtime.ts';
 import { UPSTREAM_PROCESSING_ERROR, upstreamProcessingErrorCode } from '../types/upstream-processing.ts';
@@ -212,11 +213,15 @@ export function classifyUpstreamStatus(
   }
   if (status >= 500) {
     const retryAfterMs = status === 503 ? parseRetryAfterMs(headers, now) : 0;
+    // The Rust core owns the server-failure classification on the production hot path.
+    // TypeScript keeps the cooldown/header semantics and falls back when WASM is absent.
+    const rust = rustClassify(status, retryAfterMs);
+    const action = rust?.action === 'stop' ? 'stop' : 'rotate';
     return {
-      kind: KIND.SERVER,
-      action: 'rotate',
+      kind: rust?.kind === KIND.SERVER || rust?.kind === KIND.NETWORK ? (rust.kind as FailureKind) : KIND.SERVER,
+      action,
       cooldownMs: retryAfterMs,
-      counted: true,
+      counted: rust?.counted !== false,
       ...(retryAfterMs > 0 ? { retryAfterMs, explicitRetryAfter: true } : {}),
     };
   }

@@ -1,20 +1,22 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "decided_at": "2026-12-14",
   "status": "accepted",
   "decision": "rust-typescript-dual-language",
-  "source": "User requirement: the final AI-Gateway is a Rust + TypeScript engineering system; other languages are allowed for frontend where necessary.",
+  "production_path": "rust-core-with-typescript-control-plane",
+  "source": "User requirement: the final AI-Gateway is a Rust + TypeScript engineering system; the Rust core is on the default production request path and TypeScript owns the control plane.",
   "roles": {
     "typescript": [
       "Public gateway authentication, admission, policy and model catalog",
       "Private inference, perception and generation centers",
-      "D1 usage, dashboards, deployment and operations scripts"
+      "D1 usage, dashboards, deployment and operations scripts",
+      "Platform adaptation, fetch/streams and Service Binding transport"
     ],
     "rust": [
       "WASM route planning and candidate ordering",
+      "Upstream failure classification and retry-budget arbitration",
       "Protocol conversion and SSE incremental conversion",
-      "First-event guard, body handling and cache-key computation",
-      "Usage buffering and other performance-sensitive hot paths"
+      "First-event guard, body handling and cache-key computation"
     ],
     "frontend": [
       "May use other languages or frameworks when necessary",
@@ -22,20 +24,27 @@
     ]
   },
   "boundaries": [
-    "TypeScript production request path remains until P08 approval.",
-    "Rust remains a first-class crate and Worker candidate; neither implementation is deleted as a losing candidate.",
-    "Both implementations share HTTP/SSE contracts, config schema, D1 tables and stable error codes.",
-    "Behavior differences must be recorded in operations/rust-parity-matrix.json.",
-    "P08 cutover targets the gateway hot path only; TypeScript private centers and control plane remain."
+    "The default Worker bundles the Rust WASM core through a CompiledWasm rule.",
+    "rust/core.ts is the typed boundary; all pointer and memory handling stays inside it.",
+    "TypeScript remains authoritative for auth, policy, bindings and asynchronous I/O.",
+    "Node unit tests fall back to TypeScript when no WASM binding is available.",
+    "Both languages share HTTP/SSE contracts, config schema, D1 tables and stable error codes."
   ],
-  "open_questions": [
-    "P05 real Worker CPU and heap measurements still require Cloudflare credentials and a reachable staging environment.",
-    "Rust must either bind to the private centers or keep direct node shards as an explicit alternate execution mode before P08.",
-    "Central CI does not yet run cargo tests or the WASM dry-run."
+  "removed": [
+    "rust/wrangler.toml standalone candidate deployment entry",
+    "rust/worker.ts standalone second gateway implementation",
+    "Candidate-only e2e, benchmark and parity acceptance scripts",
+    "Migration task ledger, stage approvals, contract matrix and temporary benchmark records"
   ],
-  "consequences": [
-    "P07 does not remove either implementation.",
-    "P06 parity matrix becomes a permanent contract.",
-    "P05 measurements decide hot-path allocation and optimization, not whether Rust exists."
+  "verification": [
+    "npm test",
+    "npm run typecheck",
+    "npm run check:deploy",
+    "npm run check:rust-wasm"
+  ],
+  "post_deployment_measurements": [
+    "Worker CPU and heap",
+    "Time to first token",
+    "End-to-end latency under real traffic"
   ]
 }

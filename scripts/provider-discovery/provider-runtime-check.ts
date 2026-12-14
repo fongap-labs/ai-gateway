@@ -3,8 +3,8 @@ import {
   SUPPORT_TRUE,
   SUPPORT_FALSE,
   SUPPORT_NULL,
-} from './catalog-schema.js';
-import { SURFACES_BY_PROTOCOL } from './normalize.js';
+} from './provider-catalog-schema.ts';
+import { SURFACES_BY_PROTOCOL } from './provider-catalog-normalize.ts';
 
 function checkNodeAgainstCatalog(node, catalog) {
   const warnings = [];

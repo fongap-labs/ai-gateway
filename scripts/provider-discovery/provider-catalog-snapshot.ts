@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { normalizeCatalog } from './normalize.js';
-import { validateCatalog } from './catalog-schema.js';
+import { normalizeCatalog } from './provider-catalog-normalize.ts';
+import { validateCatalog } from './provider-catalog-schema.ts';
 
 export function loadSnapshotFromFile(filePath) {
   const text = fs.readFileSync(filePath, 'utf8');

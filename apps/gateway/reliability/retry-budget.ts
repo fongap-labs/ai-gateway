@@ -1,3 +1,4 @@
+import { rustRetryLimit } from '../../../rust/core.ts';
 import { type FailureKind, KIND } from '../../../src/reliability/classify.ts';
 import { credentialSlotId } from '../../../src/reliability/shared-credential-group.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
@@ -255,12 +256,26 @@ export class RetrySlot {
   tryAcquireWithDomains(independentKey: boolean, independentDomainCount: number, signals?: RetryBudgetSignals): boolean {
     if (this.isEnded) return false;
     if (this.isHeld) return true;
-    const baseRatio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
-    const hardLaneLimit = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));
-    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(hardLaneLimit * retryBudgetMultiplier(signals, activeRequests, retryingRequests)));
     const validDomainCount = Number.isFinite(independentDomainCount)
       ? Math.max(0, Math.min(RETRY_DOMAIN_EXPANSION_MAX, Math.trunc(independentDomainCount)))
       : 0;
+    // The Rust core owns retry-budget arbitration when no adaptive signals are present.
+    // Adaptive decisions stay in TypeScript so their evidence semantics are unchanged.
+    if (signals === undefined) {
+      const ceiling = rustRetryLimit(activeRequests, retryingRequests, independentKey, validDomainCount);
+      if (ceiling !== null) {
+        if (retryingRequests >= ceiling) {
+          deniedTotal++;
+          return false;
+        }
+        retryingRequests++;
+        this.isHeld = true;
+        return true;
+      }
+    }
+    const baseRatio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
+    const hardLaneLimit = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));
+    const maxRetrying = Math.max(RETRY_BUDGET_MIN, Math.ceil(hardLaneLimit * retryBudgetMultiplier(signals, activeRequests, retryingRequests)));
     const domainExpansion = independentKey
       ? Math.min(validDomainCount * RETRY_DOMAIN_EXPANSION_PER_KEY, activeRequests - hardLaneLimit, activeRequests - maxRetrying)
       : 0;

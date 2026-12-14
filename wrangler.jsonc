@@ -9,6 +9,13 @@
   "observability": {
     "enabled": true
   },
+  "rules": [
+    {
+      "type": "CompiledWasm",
+      "globs": ["rust/wasm/*.wasm"],
+      "fallthrough": true
+    }
+  ],
   "triggers": {
     "crons": ["0 3 * * *"]
   }

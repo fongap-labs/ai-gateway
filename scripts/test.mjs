@@ -29,5 +29,16 @@ if (!workerRoot) {
   }
 }
 
-const result = spawnSync(process.execPath, [join(workerRoot, 'tests', 'run-pack.mjs'), config.pack, root, tier], { stdio: 'inherit' });
+// Git Bash provides the POSIX shell used by the source-owned deploy script on Windows.
+const childEnv = { ...process.env };
+if (process.platform === 'win32') {
+  const gitBashBin = 'C:\\Program Files\\Git\\usr\\bin';
+  const gitCmd = 'C:\\Program Files\\Git\\cmd';
+  const additions = [gitBashBin, gitCmd].filter((dir) => existsSync(dir));
+  if (additions.length) childEnv.PATH = `${additions.join(';')};${childEnv.PATH ?? ''}`;
+}
+const result = spawnSync(process.execPath, [join(workerRoot, 'tests', 'run-pack.mjs'), config.pack, root, tier], {
+  stdio: 'inherit',
+  env: childEnv,
+});
 process.exit(result.status ?? 1);
