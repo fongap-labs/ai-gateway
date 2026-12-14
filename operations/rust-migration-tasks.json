@@ -56,10 +56,11 @@
     {
       "id": "P04",
       "name": "Full feature migration",
-      "status": "in_progress",
+      "status": "accepted",
       "open_issues": [
-        "Cross-protocol error envelopes remain open; usage storage still lacks a real D1 Worker binding test.",
-        "The parity matrix records 2 partial and 2 gap cases against the TypeScript implementation."
+        "Native upstream error bodies are forwarded unchanged when no conversion is active.",
+        "Subscription and daily/weekly usage remain on the TypeScript store.",
+        "The parity matrix records 1 partial and 1 gap case, both tied to real-environment measurement."
       ]
     },
     {
@@ -337,11 +338,11 @@
       "phase": "P04",
       "description": "Return protocol-aware error envelopes for direct gateway errors and conversion failures.",
       "depends_on": ["P04-PROTOCOLS-05"],
-      "status": "implemented_pending_merge",
+      "status": "accepted",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
-      "implementation_sha": "53d8875",
-      "last_accepted_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+      "implementation_sha": "0f23c65901569de53c937d779b51926e12362dff",
+      "last_accepted_sha": "0f23c65901569de53c937d779b51926e12362dff",
       "acceptance": [
         "OpenAI Chat errors use an error.message envelope with a stable x-gateway-error-code.",
         "Responses errors include type, message, param and code fields.",
@@ -361,13 +362,15 @@
         "local_wasm_build": "passed",
         "local_wrangler_dry_run": "passed",
         "local_workerd_e2e": "passed",
-        "central_ci": "pending merge"
+        "central_ci": "passed: PR #700 validate-merge, PR Governance and CI Evidence",
+        "main_ci": "passed: run 49184084928 on 0f23c65901569de53c937d779b51926e12362dff"
       },
       "verification_evidence": [
         "npm run check:rust-e2e: unknown models return protocol-shaped 503 envelopes for Chat, Responses and Anthropic.",
         "A conversion failure returns 503 conversion_failed without a partial success body.",
         "A native Anthropic /v1/messages request returns the upstream message with stop_reason tool_use.",
-        "The parity matrix moved to 20 matched, 1 partial and 1 gap case."
+        "The parity matrix moved to 20 matched, 1 partial and 1 gap case.",
+        "PR #700 merged through the required queue as 0f23c65901569de53c937d779b51926e12362dff; main CI run 49184084928 succeeded."
       ],
       "open_issues": [
         "Native upstream error bodies are still forwarded unchanged when no conversion is active."
@@ -921,15 +924,15 @@
       "depends_on": [
         "P03-ROUTING-01"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "acceptance": [
         "OpenAI Chat, OpenAI Responses, Anthropic Messages, count_tokens, and image generation surfaces match the TypeScript contract.",
         "Streaming and non-streaming conversion cover tools, images, usage, finish reasons, and error envelopes.",
         "Conversion failures never commit a partial success response."
       ],
       "open_issues": [
-        "The final protocol error-envelope batch is pending merge.",
-        "Native upstream errors are forwarded unchanged when no conversion is active."
+        "Native upstream error bodies are still forwarded unchanged when no conversion is active.",
+        "Responses clients convert through Chat rather than directly to Anthropic."
       ],
       "follow_ups": [
         "P04-INTERFACES",
