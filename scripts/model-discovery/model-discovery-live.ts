@@ -1,5 +1,5 @@
 import { providerWire } from '../../src/providers/registry.ts';
-import { normalizeNodeConfigJsonText } from '../node-config-json-normalizer.mjs';
+import { normalizeNodeConfigJsonText } from '../node-config-json-normalizer.ts';
 import {
   DISCOVERY_LIMITS,
   enforceMaxModelCount,
@@ -20,7 +20,9 @@ function parseJson(text, label) {
 }
 
 function cleanBaseUrl(value) {
-  return String(value || '').trim().replace(/\/+$/, '');
+  return String(value || '')
+    .trim()
+    .replace(/\/+$/, '');
 }
 
 function buildTargetUrl(baseUrl, path) {
@@ -139,10 +141,16 @@ async function guardedFetch(url, init, fetchImpl, allowPrivate, lookupImpl) {
 
 async function fetchModels(node, fetchImpl, allowPrivate, lookupImpl) {
   const url = buildTargetUrl(node.baseUrl, '/v1/models');
-  const response = await guardedFetch(url, {
-    method: 'GET',
-    headers: authHeaders(node.protocol, node.credential),
-  }, fetchImpl, allowPrivate, lookupImpl);
+  const response = await guardedFetch(
+    url,
+    {
+      method: 'GET',
+      headers: authHeaders(node.protocol, node.credential),
+    },
+    fetchImpl,
+    allowPrivate,
+    lookupImpl,
+  );
   const text = await readBoundedResponseText(response);
   if (!response.ok) {
     const err = new Error(`/models HTTP ${response.status}`);
@@ -150,7 +158,11 @@ async function fetchModels(node, fetchImpl, allowPrivate, lookupImpl) {
     throw err;
   }
   let payload;
-  try { payload = JSON.parse(text); } catch { throw new Error('/models returned non-JSON content'); }
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error('/models returned non-JSON content');
+  }
   return normalizeModelsPayload(payload);
 }
 
@@ -171,12 +183,20 @@ function classifyProbeStatus(status) {
 async function probeSurface(node, surface, fetchImpl, allowPrivate, lookupImpl) {
   const url = buildTargetUrl(node.baseUrl, surfacePath(node.protocol, surface));
   try {
-    const response = await guardedFetch(url, {
-      method: 'POST',
-      headers: authHeaders(node.protocol, node.credential),
-      body: '{}',
-    }, fetchImpl, allowPrivate, lookupImpl);
-    try { await readBoundedResponseText(response, 64 * 1024); } catch {   }
+    const response = await guardedFetch(
+      url,
+      {
+        method: 'POST',
+        headers: authHeaders(node.protocol, node.credential),
+        body: '{}',
+      },
+      fetchImpl,
+      allowPrivate,
+      lookupImpl,
+    );
+    try {
+      await readBoundedResponseText(response, 64 * 1024);
+    } catch {}
     return { status: classifyProbeStatus(response.status), http_status: response.status };
   } catch (error) {
     return { status: 'unknown', error: String(error?.message || error).slice(0, 160) };
@@ -241,7 +261,9 @@ export function diffModelSnapshots(previous, current) {
         provider: node.provider,
         status: node.status,
         baseline: false,
-        added: [], removed: [], unchanged: [],
+        added: [],
+        removed: [],
+        unchanged: [],
       });
       continue;
     }
@@ -252,7 +274,9 @@ export function diffModelSnapshots(previous, current) {
         provider: node.provider,
         status: node.status,
         baseline: true,
-        added: [], removed: [], unchanged: before.models || [],
+        added: [],
+        removed: [],
+        unchanged: before.models || [],
       });
       continue;
     }
@@ -266,7 +290,9 @@ export function diffModelSnapshots(previous, current) {
       provider: node.provider,
       status: node.status,
       baseline: true,
-      added, removed, unchanged,
+      added,
+      removed,
+      unchanged,
     });
   }
   return {
@@ -288,7 +314,9 @@ export function formatDiscoveryMarkdown(previous, current, diff) {
     }
     const c = diff.changes.find((x) => x.node_id === node.node_id);
     lines.push(`Models: ${node.models.length}`);
-    const caps = Object.entries(node.capabilities || {}).map(([name, result]) => `${name}=${result.status}`).join(', ');
+    const caps = Object.entries(node.capabilities || {})
+      .map(([name, result]) => `${name}=${result.status}`)
+      .join(', ');
     if (caps) lines.push(`Protocol surfaces: ${caps}`);
     if (c?.baseline) {
       lines.push(`Added: ${c.added.length}; Removed: ${c.removed.length}; Unchanged: ${c.unchanged.length}`);

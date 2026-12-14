@@ -98,10 +98,10 @@ buildCalendarHeatmap({
 
 ## 测试
 
-测试位于中央测试包中，其中热力图相关的测试已合并进 `action-worker:tests/packs/ai-gateway/dashboard-test.mjs`：
+测试位于中央测试包中，其中热力图相关的测试已合并进 `action-worker:tests/packs/ai-gateway/dashboard-test.ts`：
 
-- 工具函数契约（原 `calendar-heatmap-test.mjs` 段落）：rolling-52-weeks、calendar-year（包括 54 列年份在内的精确列数）、月份标签锚定、月份边界、闰年、UTC+8 日界、范围内/范围外/未来/历史边界。
-- HTML 输出契约（原 `calendar-heatmap-view-test.mjs` 段落）：单元格数量、等级量化、未来单元格的工具提示、显式的单元格位置、右边缘标签保留、属性集合。
-- C01–C15 规范表（原 `calendar-heatmap-contract-test.mjs` 段落）：52 列、周一为首、YYYY-MM-DD 键、未来 ≠ 零、monthStart 锚定、无边缘丢失、calendar-year 的精确列数、填充/未来/历史语义、UTC+8 边界、渲染器与构建器的列一致性、共享的 `--week-count` CSS grid。
+- 工具函数契约（原 `calendar-heatmap-test.ts` 段落）：rolling-52-weeks、calendar-year（包括 54 列年份在内的精确列数）、月份标签锚定、月份边界、闰年、UTC+8 日界、范围内/范围外/未来/历史边界。
+- HTML 输出契约（原 `calendar-heatmap-view-test.ts` 段落）：单元格数量、等级量化、未来单元格的工具提示、显式的单元格位置、右边缘标签保留、属性集合。
+- C01–C15 规范表（原 `calendar-heatmap-contract-test.ts` 段落）：52 列、周一为首、YYYY-MM-DD 键、未来 ≠ 零、monthStart 锚定、无边缘丢失、calendar-year 的精确列数、填充/未来/历史语义、UTC+8 边界、渲染器与构建器的列一致性、共享的 `--week-count` CSS grid。
 
-「364 个单元格 / 12 个月份标签」的适配器契约通过 `buildHeatmap` 的薄适配器保留，相关测试见 `action-worker:tests/packs/ai-gateway/usage-accounting-test.mjs`。
+「364 个单元格 / 12 个月份标签」的适配器契约通过 `buildHeatmap` 的薄适配器保留，相关测试见 `action-worker:tests/packs/ai-gateway/usage-accounting-test.ts`。

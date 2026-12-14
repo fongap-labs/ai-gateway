@@ -44,8 +44,25 @@ const FAILURE_PRESSURE: Readonly<Partial<Record<FailureKind, number>>> = Object.
   [KIND.EMPTY_200]: 0.65,
 });
 
+const RETRY_FAILURE_SIGNAL_CODE: Readonly<Partial<Record<FailureKind, number>>> = Object.freeze({
+  [KIND.SERVER]: 1,
+  [KIND.NETWORK]: 2,
+  [KIND.HEADERS_TIMEOUT]: 3,
+  [KIND.FIRST_EVENT_TIMEOUT]: 4,
+  [KIND.STREAM_INTERRUPTED]: 5,
+  [KIND.NON_JSON_BODY]: 6,
+  [KIND.EMPTY_200]: 7,
+});
+
 function clamp01(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function wasmSignal(value: unknown, minimum?: number, maximum?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return Number.NaN;
+  if (minimum !== undefined && value < minimum) return Number.NaN;
+  if (maximum !== undefined && value > maximum) return Number.NaN;
+  return value;
 }
 
 function retryBudgetMultiplier(signals: RetryBudgetSignals | undefined, active: number, retrying: number): number {
@@ -259,19 +276,30 @@ export class RetrySlot {
     const validDomainCount = Number.isFinite(independentDomainCount)
       ? Math.max(0, Math.min(RETRY_DOMAIN_EXPANSION_MAX, Math.trunc(independentDomainCount)))
       : 0;
-    // The Rust core owns retry-budget arbitration when no adaptive signals are present.
-    // Adaptive decisions stay in TypeScript so their evidence semantics are unchanged.
-    if (signals === undefined) {
-      const ceiling = rustRetryLimit(activeRequests, retryingRequests, independentKey, validDomainCount);
-      if (ceiling !== null) {
-        if (retryingRequests >= ceiling) {
-          deniedTotal++;
-          return false;
-        }
-        retryingRequests++;
-        this.isHeld = true;
-        return true;
+    const signalValues = signals;
+    const failureKind = typeof signalValues?.failureKind === 'string' ? (RETRY_FAILURE_SIGNAL_CODE[signalValues.failureKind as FailureKind] ?? 0) : 0;
+    const ceiling = rustRetryLimit(
+      activeRequests,
+      retryingRequests,
+      independentKey,
+      validDomainCount,
+      signalValues !== undefined,
+      failureKind,
+      wasmSignal(signalValues?.retrySuccessProbability, 0, 1),
+      wasmSignal(signalValues?.retrySuccessConfidence, 0, 1),
+      wasmSignal(signalValues?.remainingFreeCapacityFraction, 0, 1),
+      wasmSignal(signalValues?.remainingDeadlineMs, 0),
+      wasmSignal(signalValues?.expectedAttemptMs, Number.MIN_VALUE),
+      wasmSignal(signalValues?.dispatchAmplification),
+    );
+    if (ceiling !== null) {
+      if (retryingRequests >= ceiling) {
+        deniedTotal++;
+        return false;
       }
+      retryingRequests++;
+      this.isHeld = true;
+      return true;
     }
     const baseRatio = independentKey ? RETRY_INDEPENDENT_KEY_RATIO : RETRY_BUDGET_RATIO;
     const hardLaneLimit = Math.max(RETRY_BUDGET_MIN, Math.ceil(activeRequests * baseRatio));

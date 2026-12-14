@@ -44,7 +44,7 @@ if [[ ! -f "${previous_file}" ]]; then
 ' '{"schema_version":1,"generated_at":null,"nodes":[]}' > "${PREVIOUS_DIR}/current-models.json"
 fi
 
-node scripts/provider-discovery.mjs live   --previous "${PREVIOUS_DIR}/current-models.json"   --out-dir "${CURRENT_DIR}"
+node scripts/provider-discovery.ts live   --previous "${PREVIOUS_DIR}/current-models.json"   --out-dir "${CURRENT_DIR}"
 
 if [[ -f "${CURRENT_DIR}/changes.md" ]]; then
   cat "${CURRENT_DIR}/changes.md" >> "${GITHUB_STEP_SUMMARY}"

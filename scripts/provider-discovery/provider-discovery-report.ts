@@ -1,8 +1,4 @@
-import {
-  SUPPORT_TRUE,
-  SUPPORT_FALSE,
-  SUPPORT_NULL,
-} from './provider-catalog-schema.ts';
+import { SUPPORT_FALSE, SUPPORT_NULL, SUPPORT_TRUE } from './provider-catalog-schema.ts';
 
 function supportWord(v) {
   if (v === SUPPORT_TRUE) return 'supported';
@@ -161,10 +157,14 @@ export function formatActionSummary({ diff, warnings, capability: capabilityAgg,
 }
 
 export function formatJsonReport({ diff, warnings, catalog, generatedAt }) {
-  return JSON.stringify({
-    generated_at: generatedAt || null,
-    diff,
-    warnings,
-    catalog,
-  }, null, 2);
+  return JSON.stringify(
+    {
+      generated_at: generatedAt || null,
+      diff,
+      warnings,
+      catalog,
+    },
+    null,
+    2,
+  );
 }

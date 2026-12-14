@@ -1,13 +1,7 @@
 import { lookup as defaultDnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
-
-const LOOPBACK_HOSTS = new Set([
-  'localhost',
-  'localhost.localdomain',
-  'ip6-localhost',
-  'ip6-loopback',
-]);
+const LOOPBACK_HOSTS = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback']);
 
 function isLoopbackHostname(host) {
   const h = String(host || '').toLowerCase();
@@ -31,18 +25,25 @@ function isPrivateIpv4(host) {
 }
 
 function isLinkLocalIpv6(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|]$/g, '');
+  const h = String(host || '')
+    .toLowerCase()
+    .replace(/^\[|]$/g, '');
   return h.startsWith('fe80:') || h === '::' || h.startsWith('fc') || h.startsWith('fd');
 }
 
 function mappedIpv4FromIpv6(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|]$/g, '');
+  const h = String(host || '')
+    .toLowerCase()
+    .replace(/^\[|]$/g, '');
   const match = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
   return match ? match[1] : null;
 }
 
 export function isDangerousHost(host) {
-  const h = String(host || '').trim().toLowerCase().replace(/^\[|]$/g, '');
+  const h = String(host || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|]$/g, '');
   if (!h) return true;
   const mappedIpv4 = mappedIpv4FromIpv6(h);
   if (mappedIpv4 && isDangerousHost(mappedIpv4)) return true;
@@ -73,11 +74,10 @@ export function isSafeDiscoveryUrl(raw, isPrivateAllowed = false) {
   return { safe: true, reason: null };
 }
 
-
 export const DISCOVERY_LIMITS = Object.freeze({
   connectTimeoutMs: 10_000,
   responseTimeoutMs: 30_000,
-  maxResponseBytes: 5 * 1024 * 1024,  
+  maxResponseBytes: 5 * 1024 * 1024,
   maxModelCount: 1_000,
   maxRedirects: 3,
 });
@@ -144,7 +144,9 @@ export async function readBoundedResponseText(response, maxBytes = DISCOVERY_LIM
     if (done) break;
     received += value.byteLength;
     if (received > maxBytes) {
-      try { reader.cancel(); } catch {   }
+      try {
+        reader.cancel();
+      } catch {}
       throw new Error(`response exceeds ${maxBytes} bytes (received ${received})`);
     }
     chunks.push(value);

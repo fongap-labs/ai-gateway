@@ -8,7 +8,7 @@ Cloudflare Workers 已内置 OpenTelemetry 自动追踪和自定义 Span。本�
 
 部署任务可显式设置 **`AIG_TRACE_HEAD_SAMPLE_RATE=0.01`**，使四个 Worker 的 Wrangler 配置各自以 1% 采样开启原生追踪；不设置则保持现有仅记录日志的状态，`0` 表示关闭，非法值会在发布预检中拒绝。该值仅用于生成部署配置，不下发为 Worker 运行时变量。
 
-如已在 Cloudflare Observability 中创建 OpenTelemetry 追踪目标，可额外设置 **`AIG_TRACE_EXPORT_DESTINATION=<destination-name>`**；它要求正数采样比例，否则拒绝。未指定目标时仅使用 Cloudflare 内置追踪存储。两项均为部署侧非 Secret 参数，无需分别配置四套。生产仍须按现有审批门禁部署，配置生成不意味着已切换生产。低比例采样只保证**部分**请求被采集，不保证所有跨 Worker 调用均出现在同一条完整 Trace 中；可以按内部 `aig.request_id` 关联已采集 Span。
+如已在 Cloudflare Observability 中创建 OpenTelemetry 追踪目标，可额外设置 **`AIG_TRACE_EXPORT_DESTINATION=<destination-name>`**；它要求正数采样比例，否则拒绝。未指定目标时仅使用 Cloudflare 内置追踪存储。两项均为部署侧非 Secret 参数，无需分别配置四套。生产部署由运营者使用现有部署入口执行；本地配置生成不会访问 Cloudflare。低比例采样只保证**部分**请求被采集，不保证所有跨 Worker 调用均出现在同一条完整 Trace 中；可以按内部 `aig.request_id` 关联已采集 Span。
 
 ## 配置来源
 
@@ -28,7 +28,7 @@ Tier 1 节点亲和性优先读取 `x-session-id`，再读取 `AIG_SESSION_HEADE
 
 `src/config/runtime-vars.ts` 是运行时变量默认值与取值范围的唯一来源。生产发布会在修改 Cloudflare 之前，对推理、感知、生成三个中心统一执行只读预检。策略 `default`、`fast`、`long-reasoning`、`chat` 和 `coding` 由代码内置，无需配置 `AIG_POLICIES_CONFIG`；仅引用其他自定义策略时才需要在该变量中定义。每个中心仍必须有至少一个符合能力要求的真实节点；不能用空节点替代生产能力。
 
-**生产切换状态**：2026-11-09 新两层源码已合并，但不代表线上配置已切换。当前仓库仍保留部署清单，但 `automatic: false` 暂时冻结自动生产派发；历史 Environment 部署请求需独立核实。发布前请按[两层 Tier 生产切换门禁](../architecture/two-tier-cutover.md)确认旧版凭据与中心绑定；不要直接批准等待中的自动部署。边缘缓存只能使用独立的 `AIG_EDGE_CACHE_HMAC_KEY` Secret（至少 32 字符），不得恢复旧会员 Token 密钥。
+默认 Gateway 已在生产源码路径中接入 Rust WASM；`npm run deploy` 会按现有配置打包该核心，无需额外服务或运行模式。Cloudflare 线上 CPU、内存、TTFT 和流量收益仍未测量，部署后再观测。边缘缓存只能使用独立的 `AIG_EDGE_CACHE_HMAC_KEY` Secret（至少 32 字符），不得复用旧会员 Token 密钥。
 
 ## 访问分组
 
@@ -100,7 +100,7 @@ reasoning
 
 当前只有一种节点结构。不保留任何备用或兼容的 schema。
 
-被拒绝的节点只排除它自己：其余可用节点继续服务，网关状态为 `degraded`，原因列在 `/health` 的 `diagnostics` 中；只有一个可用节点都没有时才是 `invalid`。重复的 node id 或重复定义的凭据有歧义，该 id 的所有副本都会被排除。任何配置错误都会让部署预检失败（参见[故障排查](troubleshooting.md#网关处于-degraded-或-invalid-状态)）。
+被拒绝的节点只排除它自己：其余可用节点继续服务，网关状态为 `degraded`，原因列在 `/health` 的 `diagnostics` 中；只有一个可用节点都没有时才是 `invalid`。重复的 node id 或重复定义的凭据有歧义，该 id 的所有副本都会被排除。任何配置错误都会让部署预检失败（参见[故障排查](troubleshooting.md)）。
 
 ### Tier 2 API Token 节点
 
@@ -158,7 +158,13 @@ Tier 1 → Tier 2
 
 旧会员订阅代理、OAuth、Token 刷新及专有适配器已删除。所有 `/oauth/*` 路由返回 404。旧 `AIG_OAUTH_*`、`AIG_TOKEN_ENCRYPTION_KEY` 和 `AIG_IS_SUBSCRIPTION_ENABLED` 配置被拒绝，不可重新启用。
 
-将原 Tier 3 静态 Token 迁移到新 Tier 2 之前，在受保护环境中给 `npm run config:cutover:plan` 提供旧 Tier 1/2/3 节点、节点 ID 凭据索引、`AIG_POLICIES_CONFIG` 和 `AIG_MODELS_CONFIG`（不存在时显式提供空对象）。报告核对 Tier 2 静态 Key 保留、OAuth 节点退役、ID/凭据引用冲突、模型映射指纹和策略额度改写；不输出上游模型名或凭据值。它无法验证不同节点是否引用了相同真实 Secret 值。系统不会自动读取、复制或删除旧生产 Secret，也不会更改历史 D1 迁移记录。
+仍持有旧 Tier 3 配置的运营者可选用只读报告梳理节点和策略映射：
+
+```bash
+npm run config:cutover:plan -- --tier1 ./old-tier1.json --tier2 ./old-tier2.json --tier3 ./old-tier3.json --credential-index ./credential-ids.json --policies ./old-policies.json --model-catalog ./old-model-catalog.json
+```
+
+报告不输出上游模型名或凭据值，也不访问 Cloudflare。将仍需使用的静态节点手动映射到当前 Tier 1 / Tier 2 配置；旧会员 OAuth 节点不属于当前运行时。该报告仅用于旧配置整理，不是构建、PR 或部署门禁。系统不会自动读取、复制或删除 Cloudflare Secrets，也不会更改历史 D1 记录。
 
 ## 运行时变量
 
@@ -177,19 +183,19 @@ Tier 1 → Tier 2
 - `AIG_AUTH_ATTEMPT_RPM`
 - `AIG_EDGE_CACHE_TTL_SEC`
 
-`AIG_AUTH_FAILURE_COOLDOWN_MS` 默认 1 小时，是凭据失效时的冷却时长：401 直接使用它；Tier 1 的 403 先走 `0 -> 60s -> 10m` 的模型级阶梯，连续多次才达到它（参见[可靠性模型](../architecture/reliability-model.md#冷却与半开恢复)）。
+`AIG_AUTH_FAILURE_COOLDOWN_MS` 默认 1 小时，是凭据失效时的冷却时长：401 直接使用它；Tier 1 的 403 先走 `0 -> 60s -> 10m` 的模型级阶梯，连续多次才达到它（参见[可靠性模型](../architecture/reliability-model.md)）。
 
 `AIG_REQUEST_BODY_MAX_BYTES` 默认 20 MiB，最大 32 MiB。它限制的是单个请求；多个大请求同时进入同一个 isolate 时，另有一个 32 MiB 的「在途请求体」预算（按声明的 `Content-Length` 计）。实测一个请求在准备阶段占用的内存约为请求体的 2–3 倍（文本、解析后的 JSON、发往上游的副本），而一个 Worker isolate 只有约 128 MB；超出就会整个 isolate 被终止，连同其中所有请求、流与学到的 Tier 1 状态。因此超过预算的新请求会收到可重试的 503（`Retry-After: 1`，错误码 `gateway_body_budget_exhausted`）；没有其他请求在途时，单个达到上限的请求总能进入。声明了有效 `Content-Length`（有限且大于 0）的请求体按该值计入预算；没有有效 `Content-Length`（缺失、非数字或不大于 0，例如分块传输）的请求体按最坏情况计入，即 `AIG_REQUEST_BODY_MAX_BYTES`；没有请求体的请求不计入预算。请求体会先作为文本读取再解析，超大请求更容易触及 Worker 的内存上限；除非上游确实需要，否则不要提高该值。超过 256 KiB 的请求不参与边缘缓存，超过 1 MiB 的请求不启动 hedge。未修改的 native 请求直接复用原始 JSON 文本，避免二次 `JSON.stringify`；超过 1 MiB 的原始文本在构建或发出首个上游请求体后释放，不跨流式响应或后续重试保留；大型流式响应提交后，已解析的请求体及协议转换后的请求体也会被释放，避免在整个流期间保留 prompt 树。
 
 边缘缓存只响应显式 `x-gateway-cache: true` 的请求；`temperature: 0` 不会自动启用缓存。`AIG_EDGE_CACHE_TTL_SEC` 控制 Cache API 条目寿命，默认普通配置为 4 小时；启用 `AIG_COST_GUARDS` 且未显式设 TTL 时为 1 小时，设为 `0` 时跳过查找和写入。缓存键使用当前请求域名，并包含路由、模型、请求体、流式选择、key group 和由独立 `AIG_EDGE_CACHE_HMAC_KEY` 派生的调用凭据指纹。流式与非流式响应不共享条目。只有安全的 200 JSON 或协议终止完整的 SSE 流会缓存；工具调用、畸形/截断/不完整输出、观察超限和超过 256 KiB 的响应都不会存储。客户端取消会停止缓存填充。命中与未命中响应发送给客户端时都使用 `Cache-Control: private, no-store`，内部条目使用显式 `public, max-age`。Cloudflare Cache API 是按数据中心本地缓存，不会在不同数据中心间复制；生产部署需使用支持 Cache API 的自定义域名。轮换 `AIG_EDGE_CACHE_HMAC_KEY` 会改变调用凭据指纹，使旧缓存条目不再匹配。
 
-`AIG_RATE_LIMIT_COOLDOWN_MS` 是 Tier 2 节点在 429 未携带任何提示时的回退等待时间。Tier 1 不使用它：Tier 1 的 key 遵循自适应阶梯 `15s -> 30s -> 1m -> 2m -> 5m -> 10m -> 20m -> 30m`（参见[可靠性模型](../architecture/reliability-model.md#429-处理)）。若要修改该阶梯，请将 `AIG_RATE_LIMIT_STEPS_MS` 设置为以逗号分隔的毫秒数，例如 `15000,30000,60000,300000`。除非某个 provider 需要不同的设置，否则请保持其未设置；缺失或格式错误的值会保持默认值。
+`AIG_RATE_LIMIT_COOLDOWN_MS` 是 Tier 2 节点在 429 未携带任何提示时的回退等待时间。Tier 1 不使用它：Tier 1 的 key 遵循自适应阶梯 `15s -> 30s -> 1m -> 2m -> 5m -> 10m -> 20m -> 30m`（参见[可靠性模型](../architecture/reliability-model.md)）。若要修改该阶梯，请将 `AIG_RATE_LIMIT_STEPS_MS` 设置为以逗号分隔的毫秒数，例如 `15000,30000,60000,300000`。除非某个 provider 需要不同的设置，否则请保持其未设置；缺失或格式错误的值会保持默认值。
 
-当 429 被分类为短期窗口类（分钟级限流，依据响应措辞或不超过 90 秒的显式等待提示）时，Tier 1 改用封顶 5 分钟的温和阶梯 `15s -> 30s -> 45s -> 1m -> 1.5m -> 2m -> 3m -> 5m`；若要修改该阶梯，请将 `AIG_RATE_LIMIT_WINDOW_STEPS_MS` 设置为同样格式的逗号分隔毫秒数（默认阶梯、长期配额起步与分类规则见[可靠性模型](../architecture/reliability-model.md#429-处理)）。同样地，缺失或格式错误的值会保持内置窗口阶梯。
+当 429 被分类为短期窗口类（分钟级限流，依据响应措辞或不超过 90 秒的显式等待提示）时，Tier 1 改用封顶 5 分钟的温和阶梯 `15s -> 30s -> 45s -> 1m -> 1.5m -> 2m -> 3m -> 5m`；若要修改该阶梯，请将 `AIG_RATE_LIMIT_WINDOW_STEPS_MS` 设置为同样格式的逗号分隔毫秒数（默认阶梯、长期配额起步与分类规则见[可靠性模型](../architecture/reliability-model.md)）。同样地，缺失或格式错误的值会保持内置窗口阶梯。
 
 当 429 被分类为长期配额类（小时级、日级窗口，依据响应措辞，或不低于 10 分钟的显式等待提示）时，Tier 1 使用长期配额阶梯 `5m -> 10m -> 20m -> 30m`，并让整个 key 一起冷却。这类窗口要等 provider 重置才会恢复，但 Tier 1 最多只冷却 30 分钟：provider 声明的等待（`Retry-After`、正文里的 "resets in 4 hours"）超过 30 分钟时也只冷却 30 分钟，之后由单次恢复探测确认，避免已经恢复的 key 在池外白白多待几个小时。被归为短期窗口类的 429（例如每分钟限额）不会升级为长期配额类，只会停留在封顶 5 分钟的窗口阶梯上。若要修改长期配额阶梯，请将 `AIG_RATE_LIMIT_QUOTA_STEPS_MS` 设置为同样格式的逗号分隔毫秒数，例如 `300000,600000,1200000,1800000`；运营者显式写入的阶梯按原样使用，缺失或格式错误的值会保持内置阶梯。
 
-超时与 hedge 的内置默认值会随请求体大小和回复方式自适应（参见[可靠性模型](../architecture/reliability-model.md#随请求体大小自适应)与[路由模型](../architecture/routing-model.md#hedge)）：请求体超过 50000 字符后，请求预算、响应头等待和首事件等待每 25000 字符各增加 1 秒（上限 45 秒）；非流式请求的响应头等待改为整个 attempt 窗口；内置的 3 秒 hedge 延迟会随大提示词、主节点的 TTFT 以及非流式回复（至少 10 秒）而推后。显式设置 `AIG_HEDGE_DELAY_MS` 或策略的 `hedge.delay_ms` 会按原值使用。
+超时与 hedge 的内置默认值会随请求体大小和回复方式自适应（参见[可靠性模型](../architecture/reliability-model.md)与[路由模型](../architecture/routing-model.md)）：请求体超过 50000 字符后，请求预算、响应头等待和首事件等待每 25000 字符各增加 1 秒（上限 45 秒）；非流式请求的响应头等待改为整个 attempt 窗口；内置的 3 秒 hedge 延迟会随大提示词、主节点的 TTFT 以及非流式回复（至少 10 秒）而推后。显式设置 `AIG_HEDGE_DELAY_MS` 或策略的 `hedge.delay_ms` 会按原值使用。
 
 `AIG_PUBLIC_DASHBOARD`（布尔值，默认为 `true`）决定是否公开仪表盘 `/` 与 `/readme-status.svg`；设为 `false` 时返回 404。
 
@@ -223,7 +229,7 @@ Tier 1 使用观测到的运行时事实，而非猜测的 Provider 额度：
 
 配置 Tier 1 节点时，GitHub 部署预检强制要求 `AIG_AFFINITY_KV_ID`；运行时若未绑定该 KV，亲和会静默禁用，主链路仍可用。生产环境建议至少两个独立 Tier 1 账号，并将 `AIG_ACCESS_KEY_RPM` 设为非 0、为策略设置有限的 `max_in_flight`；这些不是硬编码默认值。
 
-访问密钥分组不会增加路由评分因子。`AIG_ACCESS_KEY_RPM` 用于保护网关访问密钥；它不是 Provider 额度模型。其默认值为 `0`，即不限制；设为正数才会按分组每分钟限制请求数。`AIG_AUTH_ATTEMPT_RPM`（默认 `60`，`0` 关闭）限制鉴权失败的请求，超限返回 429（`gateway_auth_throttled`），详见 [SECURITY.md](../../SECURITY.md#认证失败节流)。
+访问密钥分组不会增加路由评分因子。`AIG_ACCESS_KEY_RPM` 用于保护网关访问密钥；它不是 Provider 额度模型。其默认值为 `0`，即不限制；设为正数才会按分组每分钟限制请求数。`AIG_AUTH_ATTEMPT_RPM`（默认 `60`，`0` 关闭）限制鉴权失败的请求，超限返回 429（`gateway_auth_throttled`），详见 [SECURITY.md](../../SECURITY.md)。
 
 ## 策略
 
@@ -253,7 +259,7 @@ Tier 1 使用观测到的运行时事实，而非猜测的 Provider 额度：
 
 中央部署默认启用已有的请求准入、流式透传、热路径保护、成本保护与恢复探测开关，并将流式和非流式尝试上限都设为 8、每个 isolate 的在途请求上限设为 8、hedge 上限设为 0。部署时的显式变量可以覆盖这些值；直接部署应自行设置对应变量。模型策略仍保留其原有定义，启用 `AIG_REQUEST_ADMISSION` 时再应用尝试上限。这里的并发限制只在单个 isolate 生效，不能当作 provider 的全局额度。
 
-Agent 客户端应让网关承担一次请求内的有限回退，客户端最多补一次有界重试；同一步的重试复用 `x-gateway-deadline-ms`，并遵守 `Retry-After`。不要仅按 HTTP 503/504 判断是否重试，应读取网关错误元数据。Cloudflare 返回的 1102 可能绕过 Worker 的错误处理器：客户端需另外识别资源错误，停止原样重试并保存进度。协议响应头和截止时间的完整说明见[协议模型](../architecture/protocol-model.md#错误信封)。
+Agent 客户端应让网关承担一次请求内的有限回退，客户端最多补一次有界重试；同一步的重试复用 `x-gateway-deadline-ms`，并遵守 `Retry-After`。不要仅按 HTTP 503/504 判断是否重试，应读取网关错误元数据。Cloudflare 返回的 1102 可能绕过 Worker 的错误处理器：客户端需另外识别资源错误，停止原样重试并保存进度。协议响应头和截止时间的完整说明见[协议模型](../architecture/protocol-model.md)。
 
 ## 用量计费
 

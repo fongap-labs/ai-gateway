@@ -50,21 +50,9 @@ Cloudflare Worker 部署
 
 清单表达的是部署意图。它本身并不授予 runner 访问权限、凭据或生产环境的操作权限。
 
-**两层架构切换保护**：AG #312 已合并；在生产凭据和 Inference、Perception、Generation 三个私有中心未验收前，`.github/deploy.json` 的 `automatic` 暂时设为 `false`，停止合并后自动派发生产部署。2026-11-09 核查到 [Action Worker 生产部署请求 #42612960426](https://github.com/fongap-labs/action-worker/actions/runs/42612960426)，其验证作业通过，实际部署作业先进入 `waiting`，随后于 `Resolve deploy Secret plan` 失败，原因是缺少 `CLOUDFLARE_ACCOUNT_ID_SECONDARY` 的受控变量来源；因此没有进入 `scripts/deploy.sh` 和 Cloudflare 发布步骤。未完成旧 Tier 3→新 Tier 2 凭据迁移、私有中心验收、回滚准备和独立生产审批前，不得因补齐该变量而重新发起生产部署。后续部署历史仍需重新核查。详见[两层生产切换检查单](../architecture/two-tier-cutover.md)。
+## 自动部署策略
 
-## 自动部署（切换期间已禁用）
-
-在中央 CI 对当前默认分支 HEAD 运行成功之后，Action Worker 会解析源码所有的部署清单。只有同时满足以下条件，才会进行自动部署：
-
-- 源码 SHA 是当前默认分支的 HEAD；
-- 仓库具备中央 `deploy` 能力；
-- 受信任的 Action Worker `CI Evidence` 为成功；
-- Main Write Guard 证明该源码经过了受治理的合并路径；
-- 清单中 `automatic: true`；
-- 所选的 runner profile 解析到特权信任域；
-- 当 `ignore_docs_only: true` 时，本次变更不仅限于文档。
-
-Pull Request 的 CI 不会触发生产部署。仅修改 `docs/` 的合并应由 `ignore_docs_only: true` 排除自动部署；仍需在合并后核对中央调度日志，确认没有将其错误归类为可部署的代码变更。
+当前 `.github/deploy.json` 的 `automatic: false` 表示合并到 `main` 不会自动调用 Cloudflare。生产部署由运营者执行；这项设置不阻止源码进入 `main`，也不要求额外部署 Rust 服务、staging 环境、线上 D1 或预先取得 Worker 性能数据。`npm run deploy` 与组织的中央手动部署路径都使用默认 Worker 入口，其中已打包 Rust WASM 核心。
 
 ## 中央手动部署
 
@@ -81,7 +69,9 @@ source_sha        = <精确的 40 位当前 main SHA>
 
 AI Gateway 只保留根清单 `.github/deploy.json`，其目标环境为 `production`。不能再同时存在 `projects/*/deploy.json`、`projects/*/release.manifest.json` 或 `projects/*/follows.json` 等产品清单；`projects/model-discovery/task.json` 不属于产品清单，仍用于中央任务能力。
 
-已撤销旧 `inference-center-ops` 的源码部署合同，原 `product=inference-center` 不再有效。现有 `scripts/inference-center-deployment.mjs` 仅作为后续复用的构建配置准备工具，不能据此宣称中心已上线。
+`scripts/deploy.sh` 与 `scripts/private-center-config.ts` 是唯一源码部署路径：部署脚本根据同一 SHA 为 Inference、Perception、Generation 生成私有配置，依次部署三个中心，再发布组合 Gateway。Operations 的定时任务由 Gateway 的 `scheduled` 入口运行，不部署独立 Worker。
+
+`npm run deploy` 仍是默认 Gateway 的部署命令，并通过 `scripts/cloudflare-wrangler.ts` 读取标准 Wrangler 配置和操作者覆盖配置。默认 Worker 的 `CompiledWasm` 规则会将仓库内 Rust WASM 产物一并打包；无需运行 Rust 服务、设置运行模式开关或改用候选清单。部署后按本页的就绪检查核对实际发布版本。
 
 生产发布使用同一个 `ai-gateway-ops` 环境中的 Cloudflare 发布凭据、内部认证密钥和 Provider 凭据分片。网关访问密钥保存在 Cloudflare Worker Secrets 中。
 
@@ -179,7 +169,7 @@ ORDER BY node, calls DESC
 11. 若部署后验证失败，只在发布身份仍匹配时回滚到明确的历史版本 UUID，并通过 Cloudflare 核验已恢复的版本。
 
 
-**统一入口**：仍然只从 Action Worker 的 `手动 · 部署服务` 选择 `fongap-labs/ai-gateway`、`production`，或使用原来经过准入的自动部署触发。禁止另起一个私有中心代码发布工作流。
+**统一入口**：由用户从 Action Worker 的 `手动 · 部署服务` 选择 `fongap-labs/ai-gateway`、`production` 启动部署。`.github/deploy.json` 当前关闭自动 Cloudflare 部署。禁止另起一个私有中心代码发布工作流。
 
 **首次迁移提示**：由同一次部署建立私有 Worker 并同步 `ai-gateway-ops` 中的 Provider 凭据。部署脚本在失败时报告已尝试更新的中心和 Gateway 阶段。恢复前须核实每个 Worker 的版本并选择兼容 SHA。
 
@@ -207,7 +197,7 @@ AIG_ACCESS_KEY_AGENT     + AIG_ACCESS_MODELS_AGENT
 
 已部署的 Git commit SHA 会被传入 Worker 构建。公开的 `/health/ready` 会暴露该构建标识；完整 `/health` 诊断仍要求授权访问。
 
-部署前，`scripts/deployment-recovery.mjs` 使用 Cloudflare API Token 记录当前 `ai-gateway` 的部署和版本 UUID。回滚目标必须是当前承载 100% 流量的单一版本。旧 Worker 的公开就绪接口和源码 SHA 注记不参与这一步。Wrangler 为本次发布添加 `action-worker:deploy:<SHA>` 注记，发布后核对该注记、版本 UUID 和部署 UUID。
+部署前，`scripts/deployment-recovery.ts` 使用 Cloudflare API Token 记录当前 `ai-gateway` 的部署和版本 UUID。回滚目标必须是当前承载 100% 流量的单一版本。旧 Worker 的公开就绪接口和源码 SHA 注记不参与这一步。Wrangler 为本次发布添加 `action-worker:deploy:<SHA>` 注记，发布后核对该注记、版本 UUID 和部署 UUID。
 
 部署后验证要求 `/health/ready` 返回的线上构建 SHA 与准入 SHA 一致，随后再核对 Cloudflare 当前 UUID 与本次发布记录一致，才允许成功审计。就绪检查失败时先确认当前版本仍属于本次发布，再向 Wrangler 传入部署前记录的版本 UUID。Cloudflare 必须确认该历史版本重新承载 100% 流量。即使成功恢复旧版本，发布任务仍为失败。Gateway 代码上传不携带 Secret 值。
 
@@ -222,7 +212,7 @@ D1 迁移不会因 Worker 回滚而被事务性地撤销。因此，迁移变更
 - `npm run deploy`——从已配置好的检出副本直接部署；
 - `npm run cf:login`、`npm run cf:whoami`、`npm run tail`——Cloudflare 运营者命令。
 
-所有直接的 Cloudflare CLI 调用都通过 `scripts/cloudflare-wrangler.mjs` 进行。受版本控制的 `wrangler.jsonc` 仍是仓库基线；本地覆盖配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
+所有直接的 Cloudflare CLI 调用都通过 `scripts/cloudflare-wrangler.ts` 进行。受版本控制的 `wrangler.jsonc` 仍是仓库基线；本地覆盖配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
 
 ## 仓库保护
 

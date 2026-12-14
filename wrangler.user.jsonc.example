@@ -1,6 +1,7 @@
 {
   // Operator-specific configuration. Copy to wrangler.user.jsonc (gitignored) and fill in.
-  // This file is inherited by wrangler.jsonc via "inherit": "wrangler.user.jsonc"
+  // This file is merged with the fixed wrangler.jsonc entry by scripts/cloudflare-wrangler.ts.
+  // Worker identity, WASM rules, Service Bindings, and Cron are fixed by the repository.
 
   // Production custom domain (optional). If set, the worker is attached to this domain.
   // "routes": [
@@ -10,11 +11,7 @@
   //   }
   // ],
 
-  // After the private inference center and its contract tests are deployed,
-  // the gateway can bind it internally. Do not enable this during PR #209.
-  // "services": [{ "binding": "AIG_INFERENCE_SERVICE", "service": "ai-inference-center" }],
-  // "services": [{ "binding": "AIG_GENERATION_SERVICE", "service": "ai-generation-center" }],
-  // "vars": { "AIG_GENERATION_ACTIVE": "true" },
+  // The three private service bindings are fixed in wrangler.jsonc; do not add mode selectors here.
 
   // Production-specific vars that differ from wrangler.jsonc defaults
   // "vars": {

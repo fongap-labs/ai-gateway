@@ -1,67 +1,60 @@
 export {
-  PROTOCOLS,
-  SURFACES_BY_PROTOCOL,
-  EVIDENCE_LEVELS,
-  RUNTIME_NODE_SURFACES,
-  SUPPORT_TRUE,
-  SUPPORT_FALSE,
-  SUPPORT_NULL,
-  CATALOG_SCHEMA_VERSION,
-  CAPABILITY_ENTRY_FIELDS,
-  isProtocol,
-  isSurfaceFor,
-  isEvidence,
-  isSupportTriState,
-  validateCapabilityEntry,
-  validateCatalog,
-  loadCatalogFile,
-} from './provider-catalog-schema.ts';
-
-export {
-  normalizeCatalog,
-  normalizeProvider,
-  normalizeCapabilityEntry,
-  normalizeRuntimeView,
-  canonicalizeBaseUrl,
-} from './provider-catalog-normalize.ts';
-
-export {
-  diffCatalogs,
-  summarizeBySeverity,
-  hasProtocolDowngrade,
-} from './provider-catalog-diff.ts';
-
-export {
-  checkRuntimeAgainstCatalog,
-  summarizeWarnings,
-  aggregateCatalogCapabilities,
-} from './provider-runtime-check.ts';
-
-export {
-  formatChangesMarkdown,
-  formatActionSummary,
-  formatJsonReport,
-} from './provider-discovery-report.ts';
-
-export {
-  loadSnapshotFromFile,
-  loadRuntimeViewFromFile,
-} from './provider-catalog-snapshot.ts';
-
-export {
-  isDangerousHost,
-  isSafeDiscoveryUrl,
-  isSafeDiscoveryTarget,
-  redirectTargetIsSafe,
-  readBoundedResponseText,
-  enforceMaxModelCount,
-  DISCOVERY_LIMITS,
-} from './provider-ssrf-guard.ts';
-
-export {
   collectDiscoveryNodes,
-  scanDiscoveryNode,
-  scanDiscoveryEnv,
   diffModelSnapshots,
   formatDiscoveryMarkdown,
+  scanDiscoveryEnv,
+  scanDiscoveryNode,
 } from '../model-discovery/model-discovery-live.ts';
+export {
+  diffCatalogs,
+  hasProtocolDowngrade,
+  summarizeBySeverity,
+} from './provider-catalog-diff.ts';
+export {
+  canonicalizeBaseUrl,
+  normalizeCapabilityEntry,
+  normalizeCatalog,
+  normalizeProvider,
+  normalizeRuntimeView,
+} from './provider-catalog-normalize.ts';
+export {
+  CAPABILITY_ENTRY_FIELDS,
+  CATALOG_SCHEMA_VERSION,
+  EVIDENCE_LEVELS,
+  isEvidence,
+  isProtocol,
+  isSupportTriState,
+  isSurfaceFor,
+  loadCatalogFile,
+  PROTOCOLS,
+  RUNTIME_NODE_SURFACES,
+  SUPPORT_FALSE,
+  SUPPORT_NULL,
+  SUPPORT_TRUE,
+  SURFACES_BY_PROTOCOL,
+  validateCapabilityEntry,
+  validateCatalog,
+} from './provider-catalog-schema.ts';
+export {
+  loadRuntimeViewFromFile,
+  loadSnapshotFromFile,
+} from './provider-catalog-snapshot.ts';
+export {
+  formatActionSummary,
+  formatChangesMarkdown,
+  formatJsonReport,
+} from './provider-discovery-report.ts';
+export {
+  aggregateCatalogCapabilities,
+  checkRuntimeAgainstCatalog,
+  summarizeWarnings,
+} from './provider-runtime-check.ts';
+export {
+  DISCOVERY_LIMITS,
+  enforceMaxModelCount,
+  isDangerousHost,
+  isSafeDiscoveryTarget,
+  isSafeDiscoveryUrl,
+  readBoundedResponseText,
+  redirectTargetIsSafe,
+} from './provider-ssrf-guard.ts';

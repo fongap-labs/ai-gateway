@@ -1,6 +1,6 @@
 # 免费额度预算与统计边界
 
-本文用于评估当前统计设计，数字是说明模型的假设，不是生产测量。上线前必须从 Cloudflare 账户指标和 D1 查询 `meta.rows_read`、`meta.rows_written` 验证；本次无法访问账户遥测，因此实际 CPU、读写行数、缓存命中率、隔离区数量和可持续请求量均未知。
+本文说明当前设计与公开套餐额度的关系。文中的容量估算是模型假设，不是生产测量；Cloudflare CPU、D1 读写行数、缓存命中率、隔离区数量和可持续请求量尚未测量。它们由用户部署后结合账户指标评估，不是本地构建或代码合并门槛。
 
 ## 平台额度
 
@@ -28,4 +28,4 @@ D1 索引更新也可能增加计费写入；维护、其他数据库和账户�
 
 Worker 无法直接知道账户剩余额度。运营者应检查 Cloudflare 账户指标：使用到 50% 时核对增长趋势；70% 时降低可选模型 Token 明细采样并检查其他消费者；90% 时将该采样降至 0 并减少非必要查询；100% 时 D1 查询失败，推理继续，写失败批次仅在隔离区存活时重试，持久化统计可能滞后或丢失。将采样设为 0 不会停写模型成功证据与 TTFT。仪表盘对读取失败显示不可用；上游未报告 usage 时不估算 Token。上述阈值是人工操作建议，不是自动账户级限流。
 
-Cache API 条目按数据中心隔离，需显式 opt-in 和有效域名；它不保证跨地区命中。单次缓存填充限制 256 KiB。SSE 观察器的行和帧各有 64 KiB 上限，按 16 KiB 输入片段解码；队列、请求体、D1 缓冲、转换和运行时开销另计，实际峰值必须在现有并发限制下测量。[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) 和 [Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) 描述平台行为。
+Cache API 条目按数据中心隔离，需显式 opt-in 和有效域名；它不保证跨地区命中。单次缓存填充限制 256 KiB。SSE 观察器的行和帧各有 64 KiB 上限，按 16 KiB 输入片段解码；队列、请求体、D1 缓冲、转换和运行时开销另计。实际峰值可在部署后结合目标并发测量。[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) 和 [Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) 描述平台行为。
