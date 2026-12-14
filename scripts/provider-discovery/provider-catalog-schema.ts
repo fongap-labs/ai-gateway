@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 
-
 export const PROTOCOLS = Object.freeze(['openai', 'anthropic']);
 
 export const SURFACES_BY_PROTOCOL = Object.freeze({
@@ -8,28 +7,17 @@ export const SURFACES_BY_PROTOCOL = Object.freeze({
   anthropic: Object.freeze(['messages', 'count_tokens']),
 });
 
-export const RUNTIME_NODE_SURFACES = Object.freeze([
-  'chat_completions',
-  'responses',
-  'messages',
-]);
+export const RUNTIME_NODE_SURFACES = Object.freeze(['chat_completions', 'responses', 'messages']);
 
-export const EVIDENCE_LEVELS = Object.freeze([
-  'configured',
-  'official',
-  'verified',
-  'unknown',
-]);
+export const EVIDENCE_LEVELS = Object.freeze(['configured', 'official', 'verified', 'unknown']);
 
 export const SUPPORT_TRUE = true;
 export const SUPPORT_FALSE = false;
 export const SUPPORT_NULL = null;
 
-
 export const CAPABILITY_ENTRY_FIELDS = Object.freeze(['supported', 'base_url', 'surfaces', 'evidence']);
 
 export const CATALOG_SCHEMA_VERSION = '1.1';
-
 
 export function isProtocol(value) {
   return typeof value === 'string' && PROTOCOLS.includes(value);
@@ -48,7 +36,6 @@ export function isEvidence(value) {
 export function isSupportTriState(value) {
   return value === SUPPORT_TRUE || value === SUPPORT_FALSE || value === SUPPORT_NULL;
 }
-
 
 export function validateCapabilityEntry(protocol, entry) {
   const errors = [];
@@ -129,7 +116,6 @@ export function validateCatalog(catalog) {
   return { ok: errors.length === 0, errors };
 }
 
-
 export function loadCatalogFile(filePath) {
   const text = fs.readFileSync(filePath, 'utf8');
   let parsed;
@@ -141,5 +127,3 @@ export function loadCatalogFile(filePath) {
   const { ok, errors } = validateCatalog(parsed);
   return { catalog: parsed, loadWarnings: ok ? [] : errors, valid: ok };
 }
-
-

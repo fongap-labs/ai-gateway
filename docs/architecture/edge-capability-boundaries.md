@@ -2,15 +2,15 @@
 
 ## 当前状态
 
-本页定义四个计算 Worker（Gateway、Inference、Perception、Generation）及独立统计 Operations 的职责。只读运行盘点因此包含五个 Worker。本页说明源码和离线合同，不代表 Cloudflare 生产切换已完成；生产资源状态须由受保护的只读盘点及独立运行时证据确认。`.github/deploy.json` 的 `automatic:false` 必须保持，源码合并或 Mock 通过不得标记为生产上线。
+本页定义 Gateway、Inference、Perception、Generation 与 Operations 的源码职责。默认 Gateway Worker 已加载 Rust WASM 可靠性核心；Rust 负责上游 5xx 分类和重试预算计算，TypeScript 负责鉴权、策略、路由、协议适配、流与平台 I/O。其余 Worker 继续使用 TypeScript。源码验证不会声称 Cloudflare 已部署；CPU、内存、TTFT 与流量收益由运营者部署后测量。
 
 | Worker | 职责与边界 |
 | --- | --- |
 | Gateway | 唯一公开 API 入口；鉴权、模型授权、额度准入、两层调度、限流与故障恢复。通过私有 Service Binding 调用执行中心，不直接执行 Provider 请求。 |
-| Inference Center | 私有原生/兼容推理执行、Provider 协议适配与文本请求处理；保留现有模型池以兼容未切换 Gateway；只持有其 Worker Secret 中的 Provider 凭据。 |
+| Inference Center | 私有原生/兼容推理执行、Provider 协议适配与文本请求处理；只持有其 Worker Secret 中的 Provider 凭据。 |
 | Perception Center | 私有执行现有 Chat、Responses、Messages 图像输入；仅接受目录明确标记 vision 的模型及明确支持图像输入的 Provider Profile；纯文本模型即使存在视觉后备也不能自动识图，图片请求直接拒绝；复用现有执行合同。 |
 | Generation Center | 私有生成能力执行与结果归一化；只持有生成所需 Provider 凭据。 |
-| Operations | 独立定时维护入口；使用与 Gateway 相同的 `TOKEN_STATS_DB`，不提供公开 `fetch` 路由且不持有 Provider 凭据。Cron 所有权按受控交接计划变更。 |
+| Operations | 由默认 Gateway Worker 的 `scheduled` 导出调用；复用同一 `TOKEN_STATS_DB` 绑定，不是独立 Worker，也没有公开 `fetch` 路由或 Provider 凭据。 |
 
 当前运行时固定为 Tier 1 免费 API Key → Tier 2 API Token；无旧会员 OAuth 执行，也无 Tier 3。Perception 不增加 OCR 专用接口，也不实现 audio/video 处理。
 
@@ -23,10 +23,11 @@ flowchart LR
     Gateway -->|授权的视觉节点 + 图像请求| Perception[Perception Center：已有多模态图像输入]
     Gateway -->|私有 Service Binding| Generation[Generation Center：生成能力]
     Gateway --> Stats[(共享 TOKEN_STATS_DB)]
-    Operations[Operations：定时维护] --> Stats
+    Gateway -->|scheduled Cron| Operations[Operations：定时维护模块]
+    Operations --> Stats
 ```
 
-Gateway 的 `TIER1_AFFINITY` KV 是独立 Tier 1 调度状态；它不能替代共享 D1。Inference、Perception、Generation 和 Operations 不应配置 Gateway 公网域名。模型 ID 和节点映射是配置数据，源码与文档示例应使用占位值，不应固化运营者的模型别名。详细请求形状和发布顺序见[Perception 源码范围与发布边界](../operations/perception-center-deployment.md)。
+Gateway 的 `TIER1_AFFINITY` KV 是独立 Tier 1 调度状态；它不能替代共享 D1。Inference、Perception 和 Generation 不应配置 Gateway 公网域名。模型 ID 和节点映射是配置数据，源码与文档示例应使用占位值，不应固化运营者的模型别名。详细请求形状见[Perception 执行合同](../operations/perception-center-deployment.md)。
 
 网关必须保留零信任边界、路由决策及其所需的**最小请求元数据**。对于现有 JSON 接口，提取 `model` 可能仍需有界解析；“原样透传”不等于跳过大小限制、认证、权限或基本有效性校验。避免在网关中对大图像、音视频 Base64 内容做完整解析/重新序列化；大型文件采用能力中心直传或授权的对象存储方案，并明确客户端兼容性。
 
@@ -75,7 +76,7 @@ content-type: application/json
 ## 模型与额度
 
 - 请求按 Tier 1 免费 API Key → Tier 2 静态 API Token 有界回退；Tier 2 是终点，不存在会员 OAuth 额度或隐式 Tier 3。旧 Tier 3 配置在预检中必须显式迁移。
-- 模型资格与回退候选由当前模型目录和 Gateway 有界策略共同决定；只使用目录中已配置的逻辑模型 ID。变更候选关系时需通过配置迁移预检和请求合同测试，不把运营者模型别名写入文档或代码。
+- 模型资格与回退候选由当前模型目录和 Gateway 有界策略共同决定；只使用目录中已配置的逻辑模型 ID。变更候选关系时更新配置校验与请求合同，不把运营者模型别名写入文档或代码。
 - 额度来源包含运营者硬配置、上游可信的窗口信号及 429 冷却；未知额度不得当成无限或确定的 0。
 - isolate 本地计数与 KV 提示**不是全局硬限流**。若未来需要跨中心、跨隔离实例的严格原子额度，先给出成本与负载证据，再使用独立的原子协调机制，不在热路径对每条流写 D1。
 - 不能因为某一中心、账号或仓库失效而停止其他独立中心/节点；按失败域隔离。

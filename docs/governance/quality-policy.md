@@ -1,10 +1,10 @@
 # 质量策略
 
-质量门禁在部署之前保护运行时行为。仓库将合并门禁（merge gate）与完整的生产门禁（production gate）区分开来。
+质量门禁验证代码和部署构件。Cloudflare 生产部署由用户在 `main` 上按组织流程启动，不是源码改造的前置条件。
 
 ## 持续集成模型
 
-本仓库的 `.github/workflows/ci.yml` 仅在 `main` 分支推送与 `workflow_dispatch` 时运行，它只负责将运行请求分发给 Action Worker（`fongap-labs/action-worker`）。实际的中央执行契约位于 `.github/scripts/central-ci.sh`，由 Action Worker 调用。测试套件由 Action Worker（`tests/packs/ai-gateway`）拥有，并针对本仓库的检出结果运行。
+本仓库的 `.github/workflows/ci.yml` 仅做薄分发；实际中央执行契约和测试套件由 Action Worker（`fongap-labs/action-worker`）拥有，并针对本仓库的检出结果运行。
 
 ### 合并门禁
 
@@ -15,19 +15,15 @@ npm ci
 npx --no-install biome check .
 npx --no-install tsc --noEmit
 npm run validate:merge
-node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
+node "$CENTRAL_CI_AW_ROOT/tests/run-pack.ts" ai-gateway "$TARGET_ROOT" all
 npm run check:deploy
 ```
 
-`npm run validate:merge` 本地执行以下检查：语法、部署配置、迁移治理、安全扫描（secret scanning）、文档检查、Markdown 链接检查，以及 TypeScript 类型检查（均通过 `package.json` 中的脚本运行）。Biome 检查与单元/契约测试套件则由中央契约执行。`npm run check:deploy` 执行 Worker bundle 的 dry-run。
+`npm run validate:merge` 本地执行语法、部署配置、安全扫描、文档、链接与 TypeScript 类型检查。Biome 与功能/契约测试由中央契约执行。`npm run check:deploy` 对默认 Worker 和私有能力中心执行 Wrangler dry-run。
 
-### 生产门禁
+### 部署
 
-生产门禁在非 PR 的中央运行（例如 `main` 分支推送）中执行 `npm run validate:deploy`。当 `CENTRAL_CI_PR_NUMBER` 为 `0` 时，中央契约会执行该步骤。
-
-在本仓库中，`npm run validate:deploy` 与 `npm run validate:merge` 的脚本内容完全相同。额外的单元、集成、压力、Codex 与 Claude 契约测试属于 Action Worker 测试包的一部分，而不是本地 `validate:deploy` 脚本的内容。
-
-仅当 `main` 分支的推送触发的 CI 运行成功时，才允许自动部署到生产环境（`.github/deploy.json` 中 `automatic: true`）。部署入口 `scripts/deploy.sh`（由 `.github/deploy.json` 引用）在触碰生产环境之前，会先运行 `npm run validate:deploy` 与 `npm run check:deploy`，并在部署后通过公开的 `/health/ready` 验证部署标识（commit SHA）。
+`.github/deploy.json` 当前设置 `automatic: false`，因此合并不会自动操作 Cloudflare。用户可在 `main` 上启动中央手动部署；`scripts/deploy.sh` 会先执行本地校验和 Wrangler dry-run，再部署三个私有能力中心与默认 Gateway，并按已配置的健康合同验证部署 SHA。没有 staging、线上 D1 或预先测量的性能数据门槛。
 
 ## 行为契约
 

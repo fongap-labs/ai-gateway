@@ -46,7 +46,7 @@ ai-gateway 将 Worker 运行时的依赖面保持在有意的最小范围内。�
 
 ## 部署工具
 
-Wrangler 以固定版本的 CLI 形式调用，而不是作为生产依赖安装。规范的部署包装器为 `scripts/cloudflare-wrangler.mjs`，它负责固定 Wrangler 版本，以及本地的部署与迁移行为。
+Wrangler 以固定版本的 CLI 形式调用，而不是作为生产依赖安装。规范的部署包装器为 `scripts/cloudflare-wrangler.ts`，它负责固定 Wrangler 版本，以及本地的部署与迁移行为。
 
 当 Wrangler 版本锁定发生变化时：
 

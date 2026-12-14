@@ -66,7 +66,7 @@ sync_runtime_secrets() (
   if (( ${#provider_secret_names[@]} )); then
     export "${provider_secret_names[@]}"
   fi
-  exec node scripts/sync-runtime-secrets.mjs "$@"
+  exec node scripts/sync-runtime-secrets.ts "$@"
 )
 
 export DEPLOYED_SHA="$DEPLOY_SOURCE_SHA"
@@ -76,36 +76,36 @@ npm ci
 npm run validate:deploy
 npm run check:deploy
 
-node scripts/private-center-config.mjs preflight
-node scripts/persistent-deployment.mjs preflight
-node scripts/persistent-deployment.mjs prepare \
+node scripts/private-center-config.ts preflight
+node scripts/persistent-deployment.ts preflight
+node scripts/persistent-deployment.ts prepare \
   --wrangler "$RUNNER_TEMP/wrangler.github.json" \
   --summary "$RUNNER_TEMP/deployment-summary.txt"
 
 for center in ai-inference-center ai-perception-center ai-generation-center; do
   config="$RUNNER_TEMP/private-center-$center.json"
   manifest="$RUNNER_TEMP/private-center-$center-manifest.json"
-  node scripts/private-center-config.mjs prepare \
+  node scripts/private-center-config.ts prepare \
     --worker "$center" --output "$config" --manifest "$manifest"
 done
 
 read_gateway_secret_names() {
-  node scripts/cloudflare-wrangler.mjs secret list \
+  node scripts/cloudflare-wrangler.ts secret list \
     --format json --config "$RUNNER_TEMP/wrangler.github.json" > "$RUNNER_TEMP/worker-secrets.json"
 }
 
 read_gateway_secret_names
-node scripts/persistent-deployment.mjs check-secret-source \
+node scripts/persistent-deployment.ts check-secret-source \
   --file "$RUNNER_TEMP/worker-secrets.json" --wrangler "$RUNNER_TEMP/wrangler.github.json"
 
 sync_runtime_secrets preflight
 
-node scripts/deployment-recovery.mjs snapshot "$recovery_evidence"
+node scripts/deployment-recovery.ts snapshot "$recovery_evidence"
 
 for center in ai-inference-center ai-perception-center ai-generation-center; do
   config="$RUNNER_TEMP/private-center-$center.json"
   center_update_attempted+=("$center")
-  node scripts/cloudflare-wrangler.mjs deploy \
+  node scripts/cloudflare-wrangler.ts deploy \
     --message "action-worker:center:$center:$DEPLOY_SOURCE_SHA" \
     --config "$config"
 done
@@ -116,28 +116,28 @@ for center in ai-inference-center ai-perception-center ai-generation-center; do
   config="$RUNNER_TEMP/private-center-$center.json"
   manifest="$RUNNER_TEMP/private-center-$center-manifest.json"
   inventory="$RUNNER_TEMP/private-center-$center-inventory.json"
-  node scripts/cloudflare-wrangler.mjs secret list \
+  node scripts/cloudflare-wrangler.ts secret list \
     --format json --config "$config" > "$inventory"
-  node scripts/private-center-config.mjs verify-inventory \
+  node scripts/private-center-config.ts verify-inventory \
     --worker "$center" --inventory "$inventory" --manifest "$manifest"
 done
 
 read_gateway_secret_names
-node scripts/persistent-deployment.mjs prepare-publish \
+node scripts/persistent-deployment.ts prepare-publish \
   --file "$RUNNER_TEMP/worker-secrets.json" --wrangler "$RUNNER_TEMP/wrangler.github.json"
 
 gateway_update_attempted=true
-node scripts/cloudflare-wrangler.mjs deploy \
+node scripts/cloudflare-wrangler.ts deploy \
   --message "action-worker:deploy:$DEPLOY_SOURCE_SHA" \
   --config "$RUNNER_TEMP/wrangler.github.json"
-node scripts/deployment-recovery.mjs capture-published "$recovery_evidence"
+node scripts/deployment-recovery.ts capture-published "$recovery_evidence"
 
 health_ok=false
 for attempt in 1 2 3; do
   if read_gateway_secret_names &&
-    node scripts/persistent-deployment.mjs verify-secrets \
+    node scripts/persistent-deployment.ts verify-secrets \
       --file "$RUNNER_TEMP/worker-secrets.json" --wrangler "$RUNNER_TEMP/wrangler.github.json" &&
-    node scripts/persistent-deployment.mjs health-check --expected-build "$DEPLOYED_SHA"; then
+    node scripts/persistent-deployment.ts health-check --expected-build "$DEPLOYED_SHA"; then
     health_ok=true
     break
   fi
@@ -149,17 +149,17 @@ done
 
 if [[ "$health_ok" != "true" ]]; then
   echo "Post-deploy Secret or readiness verification failed; checking exact rollback eligibility." >&2
-  if ! rollback_version="$(node scripts/deployment-recovery.mjs rollback-target "$recovery_evidence")"; then
+  if ! rollback_version="$(node scripts/deployment-recovery.ts rollback-target "$recovery_evidence")"; then
     echo "ERROR: Rollback refused: production no longer matches this deployment." >&2
     exit 77
   fi
-  if ! node scripts/cloudflare-wrangler.mjs rollback "$rollback_version" \
+  if ! node scripts/cloudflare-wrangler.ts rollback "$rollback_version" \
     --message "action-worker:rollback:$DEPLOY_SOURCE_SHA" \
     --config "$RUNNER_TEMP/wrangler.github.json"; then
     echo "ERROR: Targeted rollback was not confirmed by Cloudflare." >&2
     exit 77
   fi
-  if ! node scripts/deployment-recovery.mjs verify-restored "$recovery_evidence"; then
+  if ! node scripts/deployment-recovery.ts verify-restored "$recovery_evidence"; then
     echo "ERROR: Cloudflare did not verify the restored Gateway version." >&2
     exit 77
   fi
@@ -168,7 +168,7 @@ if [[ "$health_ok" != "true" ]]; then
   exit 1
 fi
 
-node scripts/deployment-recovery.mjs verify-published "$recovery_evidence"
+node scripts/deployment-recovery.ts verify-published "$recovery_evidence"
 
 if [[ -f "$RUNNER_TEMP/deployment-summary.txt" ]]; then
   {

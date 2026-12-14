@@ -18,6 +18,7 @@ release/
 .wrangler-*-config*.jsonc
 .wrangler-local-*.jsonc
 wrangler.user.jsonc
+wrangler.operator.generated.jsonc
 .plan.json
 .preview-dashboard.html
 

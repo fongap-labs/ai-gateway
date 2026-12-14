@@ -5,7 +5,7 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 ## 设计目标
 
 - 统一 OpenAI Chat / Responses 与 Anthropic Messages 入口；保持物理上游执行与逻辑尝试、Hedge 及响应交付解耦。
-- 能力清晰分层：Gateway（策略）→ Inference / Perception / Generation（执行）→ Operations（统计与维护）。
+- 能力清晰分层：Gateway（策略）→ Inference / Perception / Generation（执行）；Operations 由 Gateway 的 `scheduled` 入口执行统计维护。
 - 遵循失败关闭：旧三层配置、会员 OAuth 节点、过时权限和未迁移的额度预算不得被静默忽略。
 - 不将 Provider Token 放入公开 Gateway 的配置解析器、日志或客户端回复。
 
@@ -32,13 +32,13 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 - `apps/inference`：凭据绑定、Provider HTTP 请求、矩阵转换和推理响应。
 - `apps/perception` 与 `src/perception`：已有 Chat / Responses / Messages 图像输入的私有执行入口；共享执行合同、预算和用量路径，不实现 OCR/audio/video 专用处理。
 - `apps/generation`：图像能力检查、物理生成与结果归一化。
-- `operations/`：独立的定时统计维护入口；需要 Gateway 已有的共享 `TOKEN_STATS_DB`，无公开 `fetch` 路由且不持有 Provider 凭据。
+- `operations/`：Gateway `scheduled` 使用的定时统计维护模块；共享默认 Worker 的 `TOKEN_STATS_DB`，没有独立部署入口，也不持有 Provider 凭据。
 - `packages/contracts` 与 `packages/transport`：中立协议契约和传输原语，不持有会员订阅执行路径。
 - `src/config`、`src/reliability`：逐步收敛的兼容核心与共享可靠性状态；不通过兼容层恢复 OAuth 实现。
 
 ## 源码与生产部署状态
 
-本页描述仓库内的职责边界及离线合同。真实生产状态须由当前 Cloudflare Worker、健康响应、绑定身份、Secret 名称所有权、D1/KV 和 Cron 运行证据确认；源码合并、Mock 或配置 API 读回本身都不能证明生产迁移完成。部署保持手动受控，`.github/deploy.json` 的 `automatic` 必须为 `false`。发布前检查与回滚流程见[能力中心迁移计划](../operations/center-migration-plan.md)和[只读环境盘点](../operations/cloudflare-read-only-inventory.md)。
+本页描述仓库内的当前实现与部署合同。默认 Gateway Worker 已包含 Rust WASM 可靠性核心；用户可按[部署文档](../operations/deployment.md)使用现有部署入口发布。源码验证不代表线上已部署。Cloudflare CPU、内存、TTFT 与流量收益在实际部署观测前均为未测量，不作为源码交付条件。
 
 ## 当前不变式
 
@@ -50,11 +50,11 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 
 ## 配置权威来源
 
-节点配置来自 `AIG_TIER{1,2}_NODES_XX`，其私有凭据来自 `AIG_TIER{1,2}_CREDENTIALS_XX`。逻辑模型、策略与协议后备来自单一配置加载器；旧 `tier3` 重试预算和对冲目标必须显式迁移。具体请见[两层迁移预检](two-tier-cutover.md)和[配置文档](../operations/configuration.md)。
+节点配置来自 `AIG_TIER{1,2}_NODES_XX`，其私有凭据来自 `AIG_TIER{1,2}_CREDENTIALS_XX`。逻辑模型、策略与协议后备来自单一配置加载器；旧 `tier3` 重试预算和对冲目标必须显式迁移。仍使用旧配置的运营者可参考[配置文档](../operations/configuration.md)生成本地迁移报告。
 
 ## 稳定期
 
-保留已有请求预算、Hedge 实际物理调用、429 恢复和流式交付行为，变化仅限 Tier 所有权和订阅执行面退役。中心迁移与生产部署独立验收，实际 Secret/绑定改造不得隐式随合并发生。
+Rust WASM 负责生产链路中的 5xx 分类与重试预算计算；TypeScript 保留路由策略、协议转换、流式响应和平台 I/O。已有 API、节点配置、D1 schema 与客户端行为保持兼容。Cloudflare 部署由运营者使用现有部署入口执行，线上 CPU、内存与真实性能收益在部署后测量。
 
 ## 持久化边界
 

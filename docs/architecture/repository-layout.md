@@ -27,11 +27,11 @@ tests/                       （不存在）受控测试套件位于 action-work
 
 scripts/                     仓库/运营者/CI 工具
 ├── README.md                受支持的工具入口与边界
-├── cloudflare-wrangler.mjs  唯一的 Wrangler 版本锁定 + 直接的 CLI/部署行为
-├── config-cli.mjs           配置检查/差异 CLI
-├── node-config-shards.mjs   节点配置规划/分片
-├── plan-node-configuration.mjs
-├── github-deployment-config.mjs
+├── cloudflare-wrangler.ts  唯一的 Wrangler 版本锁定 + 直接的 CLI/部署行为
+├── config-cli.ts           配置检查/差异 CLI
+├── node-config-shards.ts   节点配置规划/分片
+├── plan-node-configuration.ts
+├── github-deployment-config.ts
 ├── *-check.*                校验/运营者检查
 └── provider-discovery/      只读的 provider 目录/差异/报告实现
 
@@ -62,10 +62,10 @@ docs/                        长期有效的当前文档
 ## 工具入口归属
 
 - 直接的本地代码部署：`npm run deploy`。
-- Wrangler 登录、身份、tail、开发与部署调用均通过 `scripts/cloudflare-wrangler.mjs` 路由。
-- `scripts/cloudflare-wrangler.mjs` 是仓库中唯一的 Wrangler 版本锁定所有者。
+- Wrangler 登录、身份、tail、开发与部署调用均通过 `scripts/cloudflare-wrangler.ts` 路由。
+- `scripts/cloudflare-wrangler.ts` 是仓库中唯一的 Wrangler 版本锁定所有者。
 - 诸如 `setup-and-deploy.*`、`install.*`、`reconfigure.*`、`update.*` 以及重复的 `deploy.*` 包装器等兼容别名不是独立职责，不应被重新引入。
-- `wrangler.jsonc` 是受版本控制的基线；运营者特定的配置应放在被 git 忽略的 `wrangler.user.jsonc` 中。
+- `wrangler.jsonc` 是受版本控制的默认生产入口；运营者的路由、资源 ID 和本地 Variables 可放在被 git 忽略的 `wrangler.user.jsonc` 中，由 Wrangler 包装脚本合并。
 
 生产部署仍由 GitHub Actions 负责，而非任何本地脚本。
 
@@ -93,7 +93,7 @@ Tier 1 的访问密钥分组仅用于授权，不拥有调度优先级路径。T
 
 `src/request/`、`src/conversion/`、`src/inference/`、`src/generation/` 中的纯转发文件不代表第二套执行实现。真正的运行时所有者分别位于 `apps/` 和 `packages/`；兼容导出仍可能被中央 Action Worker 测试包或外部工具引用。删除前必须核查源码导入、中央测试与构建入口，并以精确提交 SHA 通过完整 CI，不能仅凭文件薄或本仓库内没有调用就删除。
 
-`src/index.ts` 是当前已部署 Gateway 的最小组合入口，只转发 Gateway `fetch` 与 Operations `scheduled`。在受控 Cron 转移完成并验证新 Operations 独立运行之前，不得删除 `scheduled` 或提前改用 Gateway-only 入口；源码边界检查强制其保持纯转发，生产切换后的退役另走独立验证。
+`src/index.ts` 是唯一默认 Gateway 入口，将 `fetch` 委托给 `apps/gateway/index.ts`，并将 `scheduled` 委托给 `operations/index.ts`。Gateway HTTP 请求和定时维护随同一 Worker 部署。
 
 ## 转换归属
 
@@ -111,7 +111,7 @@ Tier 1 的访问密钥分组仅用于授权，不拥有调度优先级路径。T
 ## 文件规则
 
 - 可执行测试与仅供测试使用的辅助代码位于中央测试包中，而非本仓库（没有 `tests/` 目录）。
-- `scripts/` 中不得积累 `*-test.mjs` 文件。
+- `scripts/` 中不得积累 `*-test.ts` 文件。
 - `.githooks/` 不纳入提交；本地 hook 仅属于开发者本地的、建议性质的设置。
 - `docs/**/*.md` 使用小写的 `kebab-case.md` 命名，约定的 `README.md` 除外。
 - `.dev.vars`、`.env*`、`secrets*.json` 与 `wrangler.user.jsonc` 仅保留在本地，并被 git 忽略。

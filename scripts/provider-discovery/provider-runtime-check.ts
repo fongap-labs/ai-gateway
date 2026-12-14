@@ -1,10 +1,5 @@
-import {
-  RUNTIME_NODE_SURFACES,
-  SUPPORT_TRUE,
-  SUPPORT_FALSE,
-  SUPPORT_NULL,
-} from './provider-catalog-schema.ts';
 import { SURFACES_BY_PROTOCOL } from './provider-catalog-normalize.ts';
+import { RUNTIME_NODE_SURFACES, SUPPORT_FALSE, SUPPORT_NULL, SUPPORT_TRUE } from './provider-catalog-schema.ts';
 
 function checkNodeAgainstCatalog(node, catalog) {
   const warnings = [];
@@ -35,19 +30,13 @@ function checkNodeAgainstCatalog(node, catalog) {
   }
 
   const supported = capabilityEntry.supported;
-  const confirmedUnsupportedSurfaces = new Set(
-    Array.isArray(capabilityEntry.surfaces)
-      ? capabilityEntry.surfaces.filter((s) => supported === SUPPORT_TRUE)  
-      : [],
-  );
-
   for (const surface of node.surfaces) {
     if (!RUNTIME_NODE_SURFACES.includes(surface)) continue;
     if (
-      supported === SUPPORT_TRUE
-      && Array.isArray(capabilityEntry.surfaces)
-      && capabilityEntry.surfaces.length > 0
-      && !capabilityEntry.surfaces.includes(surface)
+      supported === SUPPORT_TRUE &&
+      Array.isArray(capabilityEntry.surfaces) &&
+      capabilityEntry.surfaces.length > 0 &&
+      !capabilityEntry.surfaces.includes(surface)
     ) {
       warnings.push({
         kind: 'runtime_surface_mismatch',
@@ -73,11 +62,7 @@ function checkNodeAgainstCatalog(node, catalog) {
 
   const catalogBaseUrl = capabilityEntry.base_url;
   const runtimeBaseUrl = node.base_url;
-  if (
-    catalogBaseUrl
-    && runtimeBaseUrl
-    && catalogBaseUrl !== runtimeBaseUrl
-  ) {
+  if (catalogBaseUrl && runtimeBaseUrl && catalogBaseUrl !== runtimeBaseUrl) {
     warnings.push({
       kind: 'runtime_base_url_differs',
       severity: 'P3',

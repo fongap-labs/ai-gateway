@@ -1,17 +1,16 @@
 import {
-  PROTOCOLS,
-  SURFACES_BY_PROTOCOL,
   CAPABILITY_ENTRY_FIELDS,
+  EVIDENCE_LEVELS,
+  isEvidence,
   isProtocol,
-  SUPPORT_TRUE,
+  isSupportTriState,
+  PROTOCOLS,
   SUPPORT_FALSE,
   SUPPORT_NULL,
-  isSupportTriState,
-  isEvidence,
-  EVIDENCE_LEVELS,
+  SUPPORT_TRUE,
+  SURFACES_BY_PROTOCOL,
 } from './provider-catalog-schema.ts';
 import { isSafeDiscoveryUrl } from './provider-ssrf-guard.ts';
-
 
 export function canonicalizeBaseUrl(raw) {
   if (typeof raw !== 'string') return { value: null, warning: null };
@@ -42,7 +41,6 @@ function stripCredentialLikeUrl(raw) {
   if (SENSITIVE_TOKEN_HINT.test(raw)) return { value: null, suspect: true };
   return { value: raw, suspect: false };
 }
-
 
 export function normalizeCapabilityEntry(protocol, entry) {
   const warnings = [];
@@ -112,7 +110,6 @@ export function normalizeCapabilityEntry(protocol, entry) {
   };
 }
 
-
 export function normalizeProvider(providerName, rawProvider) {
   const warnings = [];
   const out = {};
@@ -125,16 +122,12 @@ export function normalizeProvider(providerName, rawProvider) {
       warnings.push(`provider "${providerName}": unknown protocol "${protocol}" dropped`);
       continue;
     }
-    const { entry, warnings: entryWarnings } = normalizeCapabilityEntry(
-      protocol,
-      rawProvider[protocol],
-    );
+    const { entry, warnings: entryWarnings } = normalizeCapabilityEntry(protocol, rawProvider[protocol]);
     for (const w of entryWarnings) warnings.push(`provider "${providerName}" protocol "${protocol}": ${w}`);
     out[protocol] = entry;
   }
   return { provider: out, warnings };
 }
-
 
 export function normalizeCatalog(catalog) {
   const warnings = [];
@@ -164,7 +157,6 @@ export function normalizeCatalog(catalog) {
     warnings,
   };
 }
-
 
 export function normalizeRuntimeView(nodes) {
   if (!Array.isArray(nodes)) return [];
@@ -196,7 +188,7 @@ export function normalizeRuntimeView(nodes) {
             const guard = isSafeDiscoveryUrl(trimmed);
             if (guard.safe) baseUrl = u.toString();
           }
-        } catch {   }
+        } catch {}
       }
     }
     out.push({ id, provider, protocol, surfaces, base_url: baseUrl });
@@ -209,4 +201,4 @@ export function normalizeRuntimeView(nodes) {
   return out;
 }
 
-export { PROTOCOLS, SURFACES_BY_PROTOCOL, EVIDENCE_LEVELS };
+export { EVIDENCE_LEVELS, PROTOCOLS, SURFACES_BY_PROTOCOL };

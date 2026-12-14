@@ -92,8 +92,8 @@ docs/architecture/routing-model.md → 路由设计
 先执行确定性测试，再核对文字。
 
 ```bash
-node scripts/docs-check.mjs
-node scripts/link-check.mjs
+node scripts/docs-check.ts
+node scripts/link-check.ts
 ```
 
 文档和测试应在同一合并请求中更新。中央测试位于 `action-worker/tests/packs/ai-gateway/`；文档检查不等于行为正确，仍须核对运行时证据。

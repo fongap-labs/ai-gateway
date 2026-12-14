@@ -1,10 +1,4 @@
-import {
-  PROTOCOLS,
-  SURFACES_BY_PROTOCOL,
-  SUPPORT_TRUE,
-  SUPPORT_FALSE,
-  SUPPORT_NULL,
-} from './provider-catalog-schema.ts';
+import { PROTOCOLS, SUPPORT_FALSE, SUPPORT_NULL, SUPPORT_TRUE, SURFACES_BY_PROTOCOL } from './provider-catalog-schema.ts';
 
 function directionOf(before, after) {
   const toRank = (v) => (v === SUPPORT_TRUE ? 2 : v === SUPPORT_FALSE ? 0 : 1);
@@ -110,11 +104,27 @@ export function diffCatalogs(before, after) {
     const aProv = aProviders[provider];
 
     if (bProv && !aProv) {
-      removed.push({ provider, kind: 'protocol_support_changed', protocol: '*', before: SUPPORT_TRUE, after: SUPPORT_NULL, severity: 'P1', direction: 'down' });
+      removed.push({
+        provider,
+        kind: 'protocol_support_changed',
+        protocol: '*',
+        before: SUPPORT_TRUE,
+        after: SUPPORT_NULL,
+        severity: 'P1',
+        direction: 'down',
+      });
       continue;
     }
     if (!bProv && aProv) {
-      added.push({ provider, kind: 'protocol_support_changed', protocol: '*', before: SUPPORT_NULL, after: SUPPORT_TRUE, severity: 'P2', direction: 'up' });
+      added.push({
+        provider,
+        kind: 'protocol_support_changed',
+        protocol: '*',
+        before: SUPPORT_NULL,
+        after: SUPPORT_TRUE,
+        severity: 'P2',
+        direction: 'up',
+      });
       continue;
     }
 

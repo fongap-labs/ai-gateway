@@ -4,7 +4,6 @@
   "compatibility_date": "2026-08-06",
   "compatibility_flags": ["enable_request_signal"],
   "workers_dev": false,
-  "inherit": "wrangler.user.jsonc",
   "keep_vars": true,
   "observability": {
     "enabled": true
@@ -15,6 +14,11 @@
       "globs": ["rust/wasm/*.wasm"],
       "fallthrough": true
     }
+  ],
+  "services": [
+    { "binding": "AIG_INFERENCE_SERVICE", "service": "ai-inference-center" },
+    { "binding": "AIG_PERCEPTION_SERVICE", "service": "ai-perception-center" },
+    { "binding": "AIG_GENERATION_SERVICE", "service": "ai-generation-center" }
   ],
   "triggers": {
     "crons": ["0 3 * * *"]

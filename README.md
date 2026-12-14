@@ -45,7 +45,7 @@ flowchart LR
 
 图示为容量顺序，不代表无限次重试。请求共享尝试次数和时间预算；**流式响应开始输出后不会再透明切换上游**。不同接口和模型能力可能限制回退路径。
 
-## 四个计算 Worker + Operations（共五个 Worker）
+## Gateway 与私有能力中心
 
 ```mermaid
 flowchart LR
@@ -54,20 +54,21 @@ flowchart LR
     Gateway -->|私有 Service Binding| Perception[Perception Center：图像识别]
     Gateway -->|私有 Service Binding| Generation[Generation Center：图片生成]
     Gateway --> Stats[(共享用量 D1)]
-    Operations[Operations：定时维护] --> Stats
+    Gateway -->|scheduled Cron| Operations[Operations：定时维护]
+    Operations --> Stats
 ```
 
 - Gateway 只处理鉴权、额度、调度、限流和故障恢复，不直接请求 Provider。
 - 图片请求只允许明确声明视觉能力的模型，经 Perception 原生透传；纯文本模型收到图片直接返回 400，不自动识图或注入识别文本。
 - Inference、Perception 和 Generation 三个私有中心按能力执行，分别持有对应 Provider 凭据；Gateway 通过 Service Binding 调用它们。
-- Operations 只运行定时维护，通过共享 D1 汇总和保留用量数据；它没有公开请求路由，也不持有 Provider 凭据。
+- Operations 由默认 Gateway Worker 的 `scheduled` 入口运行，通过同一个 D1 绑定汇总和保留用量数据；它没有独立 Worker 或公开请求路由，也不持有 Provider 凭据。
 - 调度固定为 Tier 1 免费 API Key → Tier 2 API Token；会员 OAuth 与第三层 Tier 不属于当前运行时。
 
-这描述的是仓库架构和离线发布合同。生产 Cloudflare 上的 Worker 存在性、健康状态、Secret 所有权、Service Binding、D1/KV 与 Cron 交接必须依据最新只读盘点和运行证据核验；源码合并或 Mock 通过不等于生产切换完成。当前仓库保持 `.github/deploy.json` 的 `automatic:false`。操作步骤见[四 Worker 迁移与回滚计划](docs/operations/center-migration-plan.md)及[Cloudflare 只读盘点说明](docs/operations/cloudflare-read-only-inventory.md)。
+默认部署入口已接入 Rust WASM 可靠性核心，现有部署脚本会先发布三个私有能力中心，再发布组合 Gateway。Cloudflare 线上 CPU、内存、TTFT 与真实性能收益需部署后测量；当前源码不宣称已取得这些生产数据。部署和回滚步骤见[部署文档](docs/operations/deployment.md)。
 
 ## 快速开始
 
-需要 Node.js **22.18.0 或更高版本**、Cloudflare 账户、一个可用的上游节点，以及部署后可访问的 HTTPS 域名。直接部署需要创建并绑定名为 `TIER1_AFFINITY` 的 Cloudflare KV 命名空间；D1 用量统计为可选功能。
+需要 Node.js **26.13.1**、Cloudflare 账户、一个可用的上游节点，以及部署后可访问的 HTTPS 域名。直接部署需要创建并绑定名为 `TIER1_AFFINITY` 的 Cloudflare KV 命名空间；D1 用量统计为可选功能。
 
 ~~~bash
 git clone https://github.com/fongap-labs/ai-gateway.git
@@ -81,7 +82,7 @@ npm run cf:login
 1. 参考 [节点示例](config/tier1-nodes.example.json) 准备自己的节点 JSON，并为需要静态凭据的节点准备本地凭据 JSON；节点配置不得包含密钥。
 2. 参考 [本地配置示例](wrangler.user.jsonc.example) 创建不提交到 Git 的 `wrangler.user.jsonc`，配置 Worker、`TIER1_AFFINITY` 绑定，以及按需使用的 D1 与域名。
 3. 配置 `AIG_TIER1_NODES_01` 等节点变量、`AIG_TIER1_CREDENTIALS_01` 等凭据密钥，以及至少一组 `AIG_ACCESS_KEY_<GROUP>` 与 `AIG_ACCESS_MODELS_<GROUP>`。节点 Config 和凭据 Secret 的分片相互独立，按 **Tier + 节点 ID** 关联，无需按分片后缀对应；分组之间不继承模型权限。
-4. 按 [配置文档](docs/operations/configuration.md) 校验全部生产变量、密钥和部署条件；旧三层生产配置必须先运行两层迁移预检再做受控切换。
+4. 按 [配置文档](docs/operations/configuration.md) 准备变量、密钥和绑定。仅当你仍使用旧三层配置时，才需要运行配置迁移报告并将旧节点映射到当前 Tier 1 / Tier 2 格式。
 
 完成配置后，使用自己的文件路径运行：
 
@@ -90,7 +91,7 @@ npm run config:check -- --tier1 ./my-nodes.json --secrets ./my-secrets.json
 npm run deploy
 ~~~
 
-`config:check` 只校验本地节点与凭据文件，不会自动把它们上传到 Cloudflare。`npm run deploy` 是运营者的直接部署入口；仓库正式生产环境采用 [Action Worker 中央 CI、受控部署和回滚](docs/operations/deployment.md)，不应使用直接部署绕过其门禁。
+`config:check` 只校验本地节点与凭据文件，不会自动把它们上传到 Cloudflare。`npm run deploy` 使用默认 Worker 入口并打包 Rust WASM 核心，无需额外部署 Rust 服务或切换运行模式。最终 Cloudflare 部署由运营者执行；如通过组织的 Action Worker 部署路径发布，入口、校验和回滚步骤见[部署文档](docs/operations/deployment.md)。
 
 ### 验证与客户端接入
 
@@ -113,7 +114,7 @@ curl -H "Authorization: Bearer YOUR_GATEWAY_KEY" https://your-gateway.example/v1
 
 ~~~bash
 # 先在本地安全地设置 AIG_ACCESS_KEY_MAX，切勿将密钥写入命令参数或日志。
-node scripts/check-live-gateway-capabilities.mjs \
+node scripts/check-live-gateway-capabilities.ts \
   --url https://your-gateway.example \
   --chat-model YOUR_LOGICAL_TEXT_MODEL
 ~~~
@@ -123,7 +124,7 @@ node scripts/check-live-gateway-capabilities.mjs \
 若需要保存可审计、脱敏的真实验收证据，使用封装脚本（仍调用上述现有测试，不重新实现请求链路）：
 
 ~~~bash
-node scripts/run-live-acceptance-report.mjs \
+node scripts/run-live-acceptance-report.ts \
   --url https://your-gateway.example \
   --chat-model YOUR_LOGICAL_TEXT_MODEL \
   --expected-sha YOUR_APPROVED_40_CHARACTER_GIT_SHA \
@@ -143,7 +144,7 @@ Tier 2 仅接受静态 API Token，不使用会员登录或 OAuth；可用性受
 
 | 内容 | 文档 |
 | --- | --- |
-| 系统架构、路由与协议 | [架构概览](docs/architecture/overview.md) · [四 Worker 边界](docs/architecture/edge-capability-boundaries.md) · [路由模型](docs/architecture/routing-model.md) · [协议模型](docs/architecture/protocol-model.md) · [源码迁移记录](docs/architecture/module-boundaries.md) |
+| 系统架构、路由与协议 | [架构概览](docs/architecture/overview.md) · [Worker 边界](docs/architecture/edge-capability-boundaries.md) · [路由模型](docs/architecture/routing-model.md) · [协议模型](docs/architecture/protocol-model.md) |
 | 配置与故障排查 | [配置](docs/operations/configuration.md) · [故障排查](docs/operations/troubleshooting.md) |
 | 部署、CI 与回滚 | [部署](docs/operations/deployment.md) |
 | 贡献、安全及全部文档 | [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [文档索引](docs/README.md) |

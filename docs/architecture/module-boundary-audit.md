@@ -28,5 +28,5 @@ All material P1/P2 ownership findings from the baseline audit are resolved. 当�
 - OpenAI 与 Anthropic 的流结束/EOF 规则不同，保留各自状态机。
 - 模型、策略、协议回退配置解析器的 schema 与失败合同不同，不抽象为一个通用解析器。
 
-中央测试包 `action-worker:tests/packs/ai-gateway/governance-contract-test.mjs` 锁定上述依赖方向。后续删除应以调用关系和测试证据为依据，而非按行数判断。
+中央测试包 `action-worker:tests/packs/ai-gateway/governance-contract-test.ts` 锁定上述依赖方向。后续删除应以调用关系和测试证据为依据，而非按行数判断。
 
