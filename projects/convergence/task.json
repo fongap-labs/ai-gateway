@@ -112,7 +112,7 @@
       "goal": "Real acceptance: build, deploy artifact, interfaces, streaming, failover, quota, real coding clients, free-tier limits, v0.2.0 comparison, main compatibility.",
       "status": "in_progress",
       "actual_changes": "Established v0.2.0 baseline as legacy/v0.2.0@5fe97f6 (tag v0.2.1 and branch legacy/v0.2.0 exist; v0.2.0 tag does not). Ran local syntax check, typecheck and the full pinned central test pack.",
-      "verification": "npm run check (253 files), npm run typecheck, npm test 224/224 and npm run validate:merge all passed; WASM equivalence and microbenchmark recorded in baseline.",
+      "verification": "npm run check (253 files), npm run typecheck, npm test 224/224, npm run validate:merge and npm run check:deploy all passed; deploy dry-run produced a usable gateway artifact (101.69 KiB, 22.95 KiB gzip) plus inference/perception/generation/protocol center and app artifacts; WASM equivalence and microbenchmark recorded in baseline.",
       "evidence": "see baseline.gateway_benchmark, baseline.measurement_method and task P07 evidence",
       "remaining": "Production build dry-run, real deploy artifact, live Cloudflare traffic, real coding clients and Cloudflare same-condition throughput/CPU comparison require credentials (external blocker). Achieved gateway-only ~+20% throughput and ~-10% P95 locally; +200%/-50% targets not reached. Production code closure is 1,223,707 bytes on main vs 1,216,476 bytes on v0.2.0 with only 4,751 bytes unreachable, so a 50% production-code reduction is not achievable without removing live functionality (objective conflict with no-regression + 100% interface compatibility)."
     }
