@@ -103,11 +103,77 @@ function tokenStatsD1(env) {
   return d1;
 }
 
-function jsonError(status, code) {
-  return new Response(JSON.stringify({ error: code }), {
-    status,
-    headers: { "content-type": "application/json", "x-gateway-error-code": code },
+function protocolForPath(pathname) {
+  const path = String(pathname || "").toLowerCase();
+  if (path.endsWith("/messages/count_tokens") || path.endsWith("/messages")) return "anthropic";
+  if (path.endsWith("/responses")) return "responses";
+  return "openai";
+}
+
+function protocolErrorType(status, protocol) {
+  if (protocol === "anthropic") {
+    if (status === 400 || status === 413 || status === 415 || status === 422) {
+      return "invalid_request_error";
+    }
+    if (status === 401) return "authentication_error";
+    if (status === 403) return "permission_error";
+    if (status === 404) return "not_found_error";
+    if (status === 429) return "rate_limit_error";
+    if (status === 529) return "overloaded_error";
+    return "api_error";
+  }
+  if (protocol === "responses") {
+    if (status === 400 || status === 422) return "invalid_request_error";
+    if (status === 401) return "authentication_error";
+    if (status === 403) return "permission_error";
+    if (status === 404) return "not_found_error";
+    if (status === 413) return "request_too_large";
+    if (status === 415) return "unsupported_media_type_error";
+    if (status === 429) return "rate_limit_error";
+    if (status === 402) return "billing_error";
+    if (status === 529) return "overloaded_error";
+    if (status === 408 || status === 504) return "timeout_error";
+    return "api_error";
+  }
+  return "api_error";
+}
+
+function protocolErrorResponse(pathname, status, code, requestId = "", extraHeaders = {}) {
+  const protocol = protocolForPath(pathname);
+  const errorType = protocolErrorType(status, protocol);
+  let body;
+  if (protocol === "anthropic") {
+    body = { type: "error", error: { type: errorType, message: code } };
+  } else if (protocol === "responses") {
+    body = { error: { message: code, type: errorType, param: null, code: null } };
+  } else {
+    body = { error: { message: code } };
+  }
+  const headers = new Headers({
+    "content-type": "application/json;charset=UTF-8",
+    "cache-control": "no-store",
+    "x-gateway-error-code": code,
+    "x-should-retry": status === 429 || status >= 500 ? "true" : "false",
+    ...extraHeaders,
   });
+  if (requestId) {
+    headers.set("x-request-id", requestId);
+    if (protocol === "anthropic") headers.set("request-id", requestId);
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function errorCodeFromPlan(plan) {
+  const headers = plan.headers || {};
+  const headerCode = headers["x-gateway-error-code"] || headers["X-Gateway-Error-Code"];
+  if (typeof headerCode === "string" && headerCode) return headerCode;
+  try {
+    const parsed = JSON.parse(plan.body || "{}");
+    if (typeof parsed.error === "string") return parsed.error;
+    if (parsed.error && typeof parsed.error.code === "string") return parsed.error.code;
+    if (parsed.error && typeof parsed.error.message === "string") return parsed.error.message;
+  } catch {}
+  return "gateway_error";
 }
 
 async function readBoundedBody(request, limitBytes) {
@@ -568,7 +634,7 @@ async function dispatchWithFallback(request, initialPlan, bodyText, env, ctx, us
     return { response: lastResponse, plan: initialPlan, candidate: null, attempts, exhausted: true };
   }
   return {
-    response: jsonError(503, "gateway_unavailable"),
+    response: protocolErrorResponse(new URL(request.url).pathname, 503, "gateway_unavailable"),
     plan: initialPlan,
     candidate: null,
     attempts,
@@ -585,7 +651,7 @@ async function streamAnthropicFromOpenAi(upstreamResponse, plan, request) {
   const { ptr: initPtr, len: initLen } = writeString(init);
   const streamId = wasmExports.gateway_stream_anthropic_new(initPtr, initLen);
   freeMemory(initPtr, initLen);
-  if (!streamId) return jsonError(500, "stream_init_failed");
+  if (!streamId) return protocolErrorResponse(new URL(request.url).pathname, 500, "stream_init_failed", plan.request_id);
 
   const { readable, writable } = new TransformStream();
   const writer = writable.getWriter();
@@ -653,7 +719,7 @@ async function streamResponsesFromOpenAi(upstreamResponse, plan, request) {
   const { ptr: initPtr, len: initLen } = writeString(init);
   const streamId = wasmExports.gateway_stream_responses_new(initPtr, initLen);
   freeMemory(initPtr, initLen);
-  if (!streamId) return jsonError(500, "stream_init_failed");
+  if (!streamId) return protocolErrorResponse(new URL(request.url).pathname, 500, "stream_init_failed", plan.request_id);
 
   const { readable, writable } = new TransformStream();
   const writer = writable.getWriter();
@@ -754,13 +820,15 @@ async function streamSseResponse(upstreamResponse, requestSignal) {
 }
 
 async function dispatchRequest(request, env, ctx, usageContext) {
+    const pathname = new URL(request.url).pathname;
+    const requestId = request.headers.get("x-gateway-request-id") || "";
     try {
       await initWasm(env);
       installConfig(env);
 
       const bodyResult = await readBoundedBody(request, wasmExports.gateway_max_body_bytes());
       if (bodyResult.tooLarge) {
-        return jsonError(413, "request_too_large");
+        return protocolErrorResponse(pathname, 413, "request_too_large", requestId);
       }
       const bodyText = bodyResult.body;
       let requestedBody = null;
@@ -774,10 +842,18 @@ async function dispatchRequest(request, env, ctx, usageContext) {
       }
       const plan = await buildRoutePlan(request, null, bodyText);
       if (!plan) {
-        return jsonError(500, "routing_failed");
+        return protocolErrorResponse(pathname, 500, "routing_failed", requestId);
       }
 
       if (plan.type === "direct") {
+        if (plan.status >= 400) {
+          return protocolErrorResponse(
+            pathname,
+            plan.status,
+            errorCodeFromPlan(plan),
+            requestId,
+          );
+        }
         return new Response(plan.body, { status: plan.status, headers: plan.headers });
       }
       if (plan.type === "forward") {
@@ -805,18 +881,11 @@ async function dispatchRequest(request, env, ctx, usageContext) {
         if (conversion === "responses_to_chat") {
           if (!upstreamResponse.ok) {
             await upstreamResponse.body?.cancel().catch(() => {});
-            const errorCode = "upstream_error";
-            return new Response(
-              JSON.stringify({
-                error: { message: errorCode, type: "api_error", code: errorCode },
-              }),
-              {
-                status: upstreamResponse.status,
-                headers: {
-                  "content-type": "application/json",
-                  "x-gateway-error-code": errorCode,
-                },
-              },
+            return protocolErrorResponse(
+              pathname,
+              upstreamResponse.status,
+              "upstream_error",
+              plan.request_id,
             );
           }
           const contentType = upstreamResponse.headers.get("content-type") || "";
@@ -828,7 +897,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
             upstreamBody = await upstreamResponse.json();
           } catch (err) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(502, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
           const convertInput = JSON.stringify({
             body: upstreamBody,
@@ -842,7 +911,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
           const ptr = Number(packed);
           if (ptr === 0) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(502, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
           const outLen = wasmExports.gateway_output_len();
           const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
@@ -860,19 +929,11 @@ async function dispatchRequest(request, env, ctx, usageContext) {
         if (conversion === "anthropic_to_openai") {
           if (!upstreamResponse.ok) {
             await upstreamResponse.body?.cancel().catch(() => {});
-            const errorCode = "upstream_error";
-            return new Response(
-              JSON.stringify({
-                type: "error",
-                error: { type: "api_error", message: errorCode },
-              }),
-              {
-                status: upstreamResponse.status,
-                headers: {
-                  "content-type": "application/json",
-                  "x-gateway-error-code": errorCode,
-                },
-              },
+            return protocolErrorResponse(
+              pathname,
+              upstreamResponse.status,
+              "upstream_error",
+              plan.request_id,
             );
           }
           const contentType = upstreamResponse.headers.get("content-type") || "";
@@ -884,7 +945,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
             upstreamBody = await upstreamResponse.json();
           } catch (err) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(502, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
           const convertInput = JSON.stringify({
             body: upstreamBody,
@@ -898,7 +959,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
           const ptr = Number(packed);
           if (ptr === 0) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(502, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
           const outLen = wasmExports.gateway_output_len();
           const outBytes = new Uint8Array(wasmMemory.buffer, ptr, outLen);
@@ -914,6 +975,15 @@ async function dispatchRequest(request, env, ctx, usageContext) {
         }
 
         // Check if protocol conversion is needed (OpenAI Chat to Anthropic).
+        if (conversion === "openai_to_anthropic" && !upstreamResponse.ok) {
+          await upstreamResponse.body?.cancel().catch(() => {});
+          return protocolErrorResponse(
+            pathname,
+            upstreamResponse.status,
+            "upstream_error",
+            plan.request_id,
+          );
+        }
         if (conversion === "openai_to_anthropic" && upstreamResponse.ok) {
           const contentType = upstreamResponse.headers.get("content-type") || "";
 
@@ -929,7 +999,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
             freeMemory(initPtr, initLen);
 
             if (!streamId) {
-              return jsonError(500, "stream_init_failed");
+              return protocolErrorResponse(pathname, 500, "stream_init_failed", plan.request_id);
             }
 
             const { readable, writable } = new TransformStream();
@@ -998,7 +1068,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
             anthropicBody = await upstreamResponse.json();
           } catch (err) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(502, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
           const convertInput = JSON.stringify({
             body: anthropicBody,
@@ -1013,7 +1083,7 @@ async function dispatchRequest(request, env, ctx, usageContext) {
           const ptr = Number(packed);
           if (ptr === 0) {
             recordUpstreamFailure(env, ctx, plan.model);
-            return jsonError(500, "conversion_failed");
+            return protocolErrorResponse(pathname, 502, "conversion_failed", plan.request_id);
           }
 
           const outLen = wasmExports.gateway_output_len();
@@ -1034,13 +1104,13 @@ async function dispatchRequest(request, env, ctx, usageContext) {
 
         return upstreamResponse;
       }
-      return jsonError(500, "unknown_plan_type");
+      return protocolErrorResponse(pathname, 500, "unknown_plan_type", requestId);
     } catch (err) {
       if (request.signal?.aborted) {
-        return jsonError(499, "client_abort");
+        return protocolErrorResponse(pathname, 499, "client_abort", requestId);
       }
       console.error("Worker error:", err);
-      return jsonError(500, "internal_error");
+      return protocolErrorResponse(pathname, 500, "internal_error", requestId);
     }
 }
 
@@ -1083,7 +1153,11 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/metrics" || url.pathname === "/metrics/")) {
       if (!canReadDiagnostics(env, request.headers.get("authorization"))) {
-        return withCors(jsonError(403, "diagnostics_forbidden"), request, env);
+        return withCors(
+          protocolErrorResponse(url.pathname, 403, "diagnostics_forbidden"),
+          request,
+          env,
+        );
       }
       return withCors(
         new Response(renderMetrics(), {
@@ -1121,11 +1195,19 @@ export default {
     } catch (err) {
       if (request.signal?.aborted) {
         status = 499;
-        return withCors(jsonError(499, "client_abort"), request, env);
+        return withCors(
+          protocolErrorResponse(url.pathname, 499, "client_abort"),
+          request,
+          env,
+        );
       }
       console.error("Worker error:", err);
       status = 500;
-      return withCors(jsonError(500, "internal_error"), request, env);
+      return withCors(
+        protocolErrorResponse(url.pathname, 500, "internal_error"),
+        request,
+        env,
+      );
     } finally {
       endRequest(counted, status, request.signal?.aborted);
     }

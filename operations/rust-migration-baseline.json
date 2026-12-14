@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
-    "note": "P08 cutover readiness merge via PR #698: baseline, WASM checksum and rollback runbook prepared without production deployment. Main CI run 49174573652 succeeded. Production remains on the TypeScript path."
+    "sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+    "note": "Cutover record sync merged via PR #699. Main CI run 49176171616 succeeded. Production remains on the TypeScript path; P05/P08 still require credentials and approval."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -631,10 +631,19 @@
         "verification": "cutover baseline records TypeScript/Rust SHAs, WASM SHA-256 and rollback; runbook documents approvals, staging checks and rollback; no production deployment executed; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "protocol-error-envelopes"
+        ],
+        "verification": "workerd checks protocol-shaped 503 envelopes for Chat, Responses and Anthropic, conversion failure fail-closed and native Anthropic /v1/messages; parity matrix moved to 20 matched, 1 partial and 1 gap; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "implemented_pending_merge"
       }
     ],
     "remaining": [
-      "P04 protocol, interface and storage parity",
+      "P04 protocol parent acceptance",
       "P05 paired TypeScript/Rust performance measurements",
       "P06 full functional and resource comparison",
       "P07 measured architecture decision",
@@ -756,13 +765,25 @@
       "branch": "chore/rust-cutover-readiness",
       "merged_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
       "status": "merged"
+    },
+    {
+      "start_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
+      "branch": "chore/rust-sync-cutover-evidence",
+      "merged_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+      "status": "merged"
+    },
+    {
+      "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+      "branch": "feat/rust-error-envelopes",
+      "implementation_sha": "pending_merge",
+      "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
-    "branch": "main",
-    "implementation_sha": "eb6e671895aafb59dddaa0c032e8efbe7fe97acd",
-    "status": "merged",
+    "start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+    "branch": "feat/rust-error-envelopes",
+    "implementation_sha": "pending_merge",
+    "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
 }
