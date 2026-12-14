@@ -992,7 +992,7 @@
       "status": "implemented_pending_merge",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "582c3a8",
       "last_accepted_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
       "acceptance": [
         "Every Rust runtime and deployment variable is documented with format, example, default and behavior.",

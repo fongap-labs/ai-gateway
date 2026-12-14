@@ -642,7 +642,7 @@
         "status": "merged"
       },
       {
-        "sha": "pending_merge",
+        "sha": "582c3a8",
         "items": [
           "runtime-variable-contract"
         ],
@@ -795,14 +795,14 @@
     {
       "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
       "branch": "feat/rust-runtime-vars",
-      "implementation_sha": "pending_merge",
+      "implementation_sha": "582c3a8",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
     "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
     "branch": "feat/rust-runtime-vars",
-    "implementation_sha": "pending_merge",
+    "implementation_sha": "582c3a8",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
