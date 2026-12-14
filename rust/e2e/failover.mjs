@@ -614,6 +614,102 @@ try {
   }
   if (calls[12]?.url !== "/n9/v1/images/generations") failures.push(`image call ${calls[12]?.url}`);
 
+  const chatError = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "missing", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const chatErrorBody = await chatError.json();
+  if (chatError.status !== 503) failures.push(`chat error status ${chatError.status}`);
+  if (chatError.headers.get("x-gateway-error-code") !== "gateway_unavailable") {
+    failures.push(`chat error code ${chatError.headers.get("x-gateway-error-code")}`);
+  }
+  if (chatErrorBody.error?.message !== "gateway_unavailable") {
+    failures.push(`chat error body ${JSON.stringify(chatErrorBody)}`);
+  }
+
+  const anthropicError = await fetch(`${base}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "missing",
+      max_tokens: 16,
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  });
+  const anthropicErrorBody = await anthropicError.json();
+  if (anthropicError.status !== 503) failures.push(`anthropic error status ${anthropicError.status}`);
+  if (anthropicErrorBody.type !== "error" || anthropicErrorBody.error?.type !== "api_error") {
+    failures.push(`anthropic error body ${JSON.stringify(anthropicErrorBody)}`);
+  }
+  if (anthropicErrorBody.error?.message !== "gateway_unavailable") {
+    failures.push(`anthropic error message ${JSON.stringify(anthropicErrorBody)}`);
+  }
+
+  const responsesError = await fetch(`${base}/v1/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "missing", input: "hi" }),
+  });
+  const responsesErrorBody = await responsesError.json();
+  if (responsesError.status !== 503) failures.push(`responses error status ${responsesError.status}`);
+  if (responsesErrorBody.error?.type !== "api_error" || responsesErrorBody.error?.param !== null) {
+    failures.push(`responses error body ${JSON.stringify(responsesErrorBody)}`);
+  }
+  if (responsesErrorBody.error?.message !== "gateway_unavailable") {
+    failures.push(`responses error message ${JSON.stringify(responsesErrorBody)}`);
+  }
+
+  const conversionError = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "tool-model",
+      messages: [
+        {
+          role: "assistant",
+          tool_calls: [
+            {
+              id: "call_bad",
+              type: "function",
+              function: { name: "lookup", arguments: "not-json" },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  const conversionErrorBody = await conversionError.json();
+  if (conversionError.status !== 503) failures.push(`conversion error status ${conversionError.status}`);
+  if (conversionError.headers.get("x-gateway-error-code") !== "conversion_failed") {
+    failures.push(`conversion error code ${conversionError.headers.get("x-gateway-error-code")}`);
+  }
+  if (conversionErrorBody.error?.message !== "conversion_failed") {
+    failures.push(`conversion error body ${JSON.stringify(conversionErrorBody)}`);
+  }
+
+  const nativeAnthropic = await fetch(`${base}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "m",
+      max_tokens: 16,
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  });
+  const nativeAnthropicBody = await nativeAnthropic.json();
+  if (nativeAnthropic.status !== 200) failures.push(`native anthropic status ${nativeAnthropic.status}`);
+  if (nativeAnthropicBody.type !== "message") {
+    failures.push(`native anthropic type ${JSON.stringify(nativeAnthropicBody)}`);
+  }
+  if (nativeAnthropicBody.content?.[0]?.text !== "calling") {
+    failures.push(`native anthropic content ${JSON.stringify(nativeAnthropicBody)}`);
+  }
+  if (nativeAnthropicBody.stop_reason !== "tool_use") {
+    failures.push(`native anthropic stop ${nativeAnthropicBody.stop_reason}`);
+  }
+  if (calls[13]?.url !== "/anthropic/v1/messages") failures.push(`native anthropic call ${calls[13]?.url}`);
+
   const prepared = [];
   const fakeDb = {
     prepare(sql) {
@@ -795,13 +891,13 @@ try {
 
   const metricsAfter = await fetch(`${base}/metrics`);
   const metricsAfterBody = await metricsAfter.text();
-  if (!metricsAfterBody.includes("gateway_client_requests_total 14")) {
+  if (!metricsAfterBody.includes("gateway_client_requests_total 19")) {
     failures.push(`final metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_successes_total 14")) {
+  if (!metricsAfterBody.includes("gateway_client_successes_total 15")) {
     failures.push(`success metrics ${metricsAfterBody.slice(0, 300)}`);
   }
-  if (!metricsAfterBody.includes("gateway_client_failures_total 0")) {
+  if (!metricsAfterBody.includes("gateway_client_failures_total 4")) {
     failures.push(`failure metrics ${metricsAfterBody.slice(0, 300)}`);
   }
 } finally {

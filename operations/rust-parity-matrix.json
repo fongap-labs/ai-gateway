@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-12-14",
   "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
-  "rust_baseline_sha": "d58a018e572842a1fd7ac77788c867f5ac0fee55",
+  "rust_baseline_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
   "production_path": "typescript",
   "method": "Map each public contract to existing TypeScript tests or scripts and to Rust unit/workerd checks. No contract is marked matched without executable evidence on both sides.",
   "cases": [
@@ -80,8 +80,8 @@
       "id": "anthropic-native",
       "contract": "POST /v1/messages forwards a native Anthropic request.",
       "typescript_evidence": "npm test Anthropic route tests",
-      "rust_evidence": "cargo test test_anthropic_forward_headers",
-      "status": "partial"
+      "rust_evidence": "cargo test test_anthropic_forward_headers plus check:rust-e2e native /v1/messages 200",
+      "status": "matched"
     },
     {
       "id": "anthropic-to-chat",
@@ -136,8 +136,8 @@
       "id": "error-envelopes",
       "contract": "OpenAI, Responses and Anthropic error envelopes preserve status, retryability and codes.",
       "typescript_evidence": "npm test gateway error response tests",
-      "rust_evidence": "Direct errors exist, but conversion and exhausted envelopes are not fully mapped.",
-      "status": "gap"
+      "rust_evidence": "check:rust-e2e covers OpenAI, Responses and Anthropic envelopes, status codes, x-gateway-error-code and conversion failure fail-closed",
+      "status": "matched"
     },
     {
       "id": "diagnostics-admin",
@@ -162,9 +162,9 @@
     }
   ],
   "summary": {
-    "matched": 18,
-    "partial": 2,
-    "gap": 2,
+    "matched": 20,
+    "partial": 1,
+    "gap": 1,
     "total": 22
   }
 }

@@ -333,6 +333,48 @@
       "follow_ups": ["P05-PERF", "P06-PARITY"]
     },
     {
+      "id": "P04-PROTOCOLS-06",
+      "phase": "P04",
+      "description": "Return protocol-aware error envelopes for direct gateway errors and conversion failures.",
+      "depends_on": ["P04-PROTOCOLS-05"],
+      "status": "implemented_pending_merge",
+      "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
+      "round_start_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+      "implementation_sha": "53d8875",
+      "last_accepted_sha": "63cd8cbcf2e28cc65be42a36b5d32c20102df6ca",
+      "acceptance": [
+        "OpenAI Chat errors use an error.message envelope with a stable x-gateway-error-code.",
+        "Responses errors include type, message, param and code fields.",
+        "Anthropic errors use the type=error envelope with a status-derived error type.",
+        "Conversion failures fail closed without committing a partial success response.",
+        "Native Anthropic and all three protocol error envelopes are covered in workerd."
+      ],
+      "resource_budget": {
+        "free_plan_cpu_per_request_ms": 10,
+        "free_plan_memory_mb": 128,
+        "worker_upload_limit_kib": 3072,
+        "observed_upload_kib": 515.41,
+        "observed_gzip_kib": 158.52
+      },
+      "ci": {
+        "local_rust_tests": "105 passed",
+        "local_wasm_build": "passed",
+        "local_wrangler_dry_run": "passed",
+        "local_workerd_e2e": "passed",
+        "central_ci": "pending merge"
+      },
+      "verification_evidence": [
+        "npm run check:rust-e2e: unknown models return protocol-shaped 503 envelopes for Chat, Responses and Anthropic.",
+        "A conversion failure returns 503 conversion_failed without a partial success body.",
+        "A native Anthropic /v1/messages request returns the upstream message with stop_reason tool_use.",
+        "The parity matrix moved to 20 matched, 1 partial and 1 gap case."
+      ],
+      "open_issues": [
+        "Native upstream error bodies are still forwarded unchanged when no conversion is active."
+      ],
+      "follow_ups": ["P06-PARITY", "P05-PERF"]
+    },
+    {
       "id": "P04-PROTOCOLS-05",
       "phase": "P04",
       "description": "Complete OpenAI Chat to Anthropic tool and vision request conversion plus Anthropic tool_use response mapping.",
@@ -879,14 +921,15 @@
       "depends_on": [
         "P03-ROUTING-01"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "acceptance": [
         "OpenAI Chat, OpenAI Responses, Anthropic Messages, count_tokens, and image generation surfaces match the TypeScript contract.",
         "Streaming and non-streaming conversion cover tools, images, usage, finish reasons, and error envelopes.",
         "Conversion failures never commit a partial success response."
       ],
       "open_issues": [
-        "Tool/vision conversion and the Responses matrix are not implemented in Rust."
+        "The final protocol error-envelope batch is pending merge.",
+        "Native upstream errors are forwarded unchanged when no conversion is active."
       ],
       "follow_ups": [
         "P04-INTERFACES",
