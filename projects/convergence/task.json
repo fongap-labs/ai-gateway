@@ -34,6 +34,8 @@
       "publish_refusal": "Publish target status log: 'Central CI PR direction or head changed; no verdict for the stale scope.' CI Evidence was never written to success",
       "same_head": "Prepare Central CI logged EXPECTED_HEAD_SHA=3cc1b2b..., RESOLVED_HEAD_SHA=3cc1b2b..., PR_NUMBER=713, scope branch main; PR base and head were unchanged at publish time",
       "follow_on": "A fresh PR Governance run re-dispatched CI and blocked in 'Collect CI evidence' waiting on the stale pending status (default timeout 20m)",
+      "systemic_evidence": "Same publish refusal reproduced on unrelated pull requests in the same minutes: PR 640, PR 127 and PR 211 all logged 'Central CI PR direction or head changed; no verdict for the stale scope.' with their own successful Linux/Security jobs. Prepare Central CI resolved the correct head SHA for each run.",
+      "conclusion": "Central CI verdict publication is broken for all repositories, so no PR can obtain a CI Evidence success and the merge gate cannot pass. Not caused by this branch.",
       "owner": "fongap-labs/action-worker central governance; this repository has no authority to modify it",
       "not_done": "No branch-protection bypass attempted; no forced push; no fabricated status"
     }
