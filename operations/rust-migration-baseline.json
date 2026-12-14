@@ -15,8 +15,8 @@
     "branch": "main"
   },
   "latest_accepted": {
-    "sha": "4006671131e120a042b8d5c19b7a2643c1391166",
-    "note": "P04 acceptance merge via PR #701. Main CI run 49185949820 succeeded. Production remains on the TypeScript path; P05/P08 still require concrete variable values and bindings."
+    "sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
+    "note": "P05 runtime variable contract merged via PR #702: 37 variables, shard range 01..10 and env-file validation. Main CI run 49189007950 succeeded. Production remains on the TypeScript path."
   },
   "production_deployed": {
     "sha": "2b9687b",
@@ -642,11 +642,20 @@
         "status": "merged"
       },
       {
-        "sha": "582c3a8",
+        "sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
         "items": [
           "runtime-variable-contract"
         ],
         "verification": "37 variables documented in 8 categories; shard indices restricted to 01..10; env-file validator passed P05/P08 fixtures and rejected shard 00; production_path_unchanged true",
+        "production_path_unchanged": true,
+        "status": "merged"
+      },
+      {
+        "sha": "pending_merge",
+        "items": [
+          "runtime-variable-acceptance-sync"
+        ],
+        "verification": "record-only sync of PR #702 and P05-VARS-01 acceptance; production_path_unchanged true",
         "production_path_unchanged": true,
         "status": "implemented_pending_merge"
       }
@@ -795,14 +804,20 @@
     {
       "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
       "branch": "feat/rust-runtime-vars",
-      "implementation_sha": "582c3a8",
+      "merged_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
+      "status": "merged"
+    },
+    {
+      "start_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
+      "branch": "chore/rust-sync-vars-acceptance",
+      "implementation_sha": "pending_merge",
       "status": "implemented_pending_merge"
     }
   ],
   "current_round": {
-    "start_sha": "4006671131e120a042b8d5c19b7a2643c1391166",
-    "branch": "feat/rust-runtime-vars",
-    "implementation_sha": "582c3a8",
+    "start_sha": "f5764a12ea6f99a456c49365ede0f93e41a96841",
+    "branch": "chore/rust-sync-vars-acceptance",
+    "implementation_sha": "pending_merge",
     "status": "implemented_pending_merge",
     "task_record": "operations/rust-migration-tasks.json"
   }
