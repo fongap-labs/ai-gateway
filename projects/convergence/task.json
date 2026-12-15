@@ -65,6 +65,26 @@
       "product_change": "deploy.secrets.allowed declares the five keys; sync-runtime-secrets.ts writes them to ai-gateway with identical names; deploy.sh fails closed without any access key; deployment-config-check.ts and docs/operations/deployment.md updated.",
       "verification": "pending production deploy after the product pull request merges"
     },
+    "business_core_migration": {
+      "method": "Closed loop per module: audit, implement in Rust, verify behavior and resource use, replace the production call site, delete the TypeScript implementation, then commit and verify remote CI.",
+      "decided": [
+        {
+          "module": "5xx classification and retry budget",
+          "status": "rust_owned",
+          "evidence": "classify 3.1 ns (WASM) vs 4.4 ns (TS); retry 24.5 ns vs 64.8 ns; identical outputs"
+        },
+        {
+          "module": "429 recovery state machine",
+          "status": "kept_in_typescript",
+          "reason": "Measured migration first: the Rust state machine produced identical results but cost 286 ns/call against 147 ns/call for the TypeScript implementation (5 paired trials, 500k calls), because string-key interning and the WASM boundary dominate this small arithmetic state machine. Per the no-benefit-no-migration rule the Rust candidate was deleted.",
+          "method": "rust/src/reliability/adaptive-429.rs prototype (11 Rust unit tests, local cross-model contract passed), paired microbenchmark in Node 26.13.0"
+        }
+      ],
+      "open": [
+        "Provider scheduling, model routing, failover, concurrency control, protocol conversion, resource budget and streaming need a shared-memory batch boundary before a Rust port can beat the TypeScript hot path; a per-call integer boundary cannot carry node arrays, JSON bodies or SSE chunks without copies.",
+        "The remaining TypeScript fallbacks (classify counted, retry budget multiplier) can only be deleted once the central contract pack initializes the WASM core in Node."
+      ]
+    },
     "optimization_commits": [
       { "sha": "ebf5d2751b956e5db0649b7f74f53265f6770603", "scope": "P02 Rust WASM candidate" },
       { "sha": "9a25ae22bc52f4a7b49707da4853cb05484d48ec", "scope": "dual-language adoption" },
