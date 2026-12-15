@@ -104,8 +104,52 @@
         }
       ],
       "open": [
-        "Provider scheduling, model routing, failover, concurrency control, protocol conversion, resource budget and streaming need a shared-memory batch boundary before a Rust port can beat the TypeScript hot path; a per-call integer boundary cannot carry node arrays, JSON bodies or SSE chunks without copies.",
-        "The remaining TypeScript fallbacks (classify counted, retry budget multiplier) can only be deleted once the central contract pack initializes the WASM core in Node."
+        "A unified Rust business core would require moving whole request processing behind one boundary; the remaining TypeScript modules are string/object/I/O-bound, where measurements show WASM loses or cannot help.",
+        "The legacy SSE line path stays only as the bounded overflow guard for pathological streams that never produce an event boundary."
+      ],
+      "screening": [
+        {
+          "module": "provider scheduling",
+          "status": "kept_in_typescript",
+          "reason": "betterThan is an O(1) numeric comparison; the per-candidate cost is the JS Map and string lookups (getNodeState, peekAvailability, isModelCooling, supportsRequest). A WASM call per comparison would add boundary overhead to the part that is already cheap.",
+          "evidence": "apps/gateway/scheduling/scheduler.ts lines 59-149"
+        },
+        {
+          "module": "model routing",
+          "status": "kept_in_typescript",
+          "reason": "The catalog is string-keyed Map/Set membership with no arithmetic kernel worth batching.",
+          "evidence": "src/config/registry.ts resolvePhysicalModel"
+        },
+        {
+          "module": "failover",
+          "status": "rust_partial",
+          "reason": "The retry budget is already Rust-owned; the remaining loop is I/O orchestration (fetch, streams, deadlines) that WASM cannot absorb without a redesign.",
+          "evidence": "apps/gateway/reliability/retry-budget.ts"
+        },
+        {
+          "module": "concurrency control",
+          "status": "kept_in_typescript",
+          "reason": "Same class as the measured 429 state machine: small arithmetic on string-keyed domains. The measured member of that class was 2x slower in Rust, so it is not migrated without a new measurement.",
+          "evidence": "src/reliability/adaptive-concurrency.ts; 429 measurement in decided[]"
+        },
+        {
+          "module": "protocol conversion",
+          "status": "kept_in_typescript",
+          "reason": "Object-level JSON transforms. V8 owns the fastest JSON parser in this runtime; a WASM port would add copies and a slower parse for small frames.",
+          "evidence": "src/conversion/*, tests conversion suites"
+        },
+        {
+          "module": "resource budget",
+          "status": "kept_in_typescript",
+          "reason": "Arithmetic over a few integers per request; a boundary call costs more than the computation.",
+          "evidence": "src/ratelimit/body-budget.ts, src/config/timeouts.ts"
+        },
+        {
+          "module": "streaming content processing",
+          "status": "rust_owned_batch",
+          "reason": "Byte-level linear scan over chunks is the one shape where the shared-memory batch boundary wins; measured 2.7x.",
+          "evidence": "rust/src/stream/sse-scan.rs; scripts/check-sse-batch-equivalence.ts"
+        }
       ]
     },
     "optimization_commits": [
