@@ -56,9 +56,11 @@ fn data_value(line: &[u8]) -> Option<&[u8]> {
 /// Scan complete SSE events in one batch call.
 ///
 /// Writes `[start, end]` byte pairs for every complete event (blank-line
-/// terminated) into `out`, up to `cap` pairs. Returns `(count << 1) | done`
-/// where `done` is set when a data line equals `[DONE]`. The trailing partial
-/// event is not reported, so the caller keeps its remainder buffered.
+/// terminated) into `out`, up to `cap` pairs. Returns
+/// `(count << 2) | (done << 1) | ascii` where `done` is set when a data line
+/// equals `[DONE]` and `ascii` when every scanned byte is ASCII (the caller may
+/// then treat byte offsets as string offsets). The trailing partial event is
+/// not reported, so the caller keeps its remainder buffered.
 #[no_mangle]
 pub extern "C" fn gateway_sse_scan(ptr: *const u8, len: usize, out: *mut u32, cap: usize) -> u32 {
     if ptr.is_null() || out.is_null() || len == 0 || cap == 0 {
@@ -68,10 +70,15 @@ pub extern "C" fn gateway_sse_scan(ptr: *const u8, len: usize, out: *mut u32, ca
     let out = unsafe { std::slice::from_raw_parts_mut(out, cap * 2) };
     let mut count = 0usize;
     let mut done = false;
+    let mut ascii = true;
     let mut event_start = 0usize;
     let mut line_start = 0usize;
     for index in 0..bytes.len() {
-        if bytes[index] != b'\n' {
+        let byte = bytes[index];
+        if byte >= 0x80 {
+            ascii = false;
+        }
+        if byte != b'\n' {
             continue;
         }
         let line_end = index;
@@ -90,7 +97,7 @@ pub extern "C" fn gateway_sse_scan(ptr: *const u8, len: usize, out: *mut u32, ca
         }
         line_start = index + 1;
     }
-    ((count as u32) << 1) | u32::from(done)
+    ((count as u32) << 2) | (u32::from(done) << 1) | u32::from(ascii)
 }
 
 #[cfg(test)]
@@ -100,8 +107,8 @@ mod tests {
     fn scan(input: &[u8]) -> (Vec<(usize, usize)>, bool) {
         let mut out = [0u32; 32];
         let packed = gateway_sse_scan(input.as_ptr(), input.len(), out.as_mut_ptr(), 16);
-        let count = (packed >> 1) as usize;
-        let done = packed & 1 == 1;
+        let count = (packed >> 2) as usize;
+        let done = packed & 2 == 2;
         let spans = (0..count).map(|i| (out[i * 2] as usize, out[i * 2 + 1] as usize)).collect();
         (spans, done)
     }
@@ -131,6 +138,17 @@ mod tests {
         let (spans, done) = scan(input);
         assert_eq!(spans.len(), 1);
         assert!(done);
+    }
+
+    #[test]
+    fn ascii_flag_reports_non_ascii_chunks() {
+        let mut out = [0u32; 8];
+        let ascii = b"data: plain\n\n";
+        let packed = gateway_sse_scan(ascii.as_ptr(), ascii.len(), out.as_mut_ptr(), 4);
+        assert_eq!(packed & 1, 1);
+        let utf8 = "data: 你好\n\n".as_bytes();
+        let packed = gateway_sse_scan(utf8.as_ptr(), utf8.len(), out.as_mut_ptr(), 4);
+        assert_eq!(packed & 1, 0);
     }
 
     #[test]

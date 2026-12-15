@@ -23,6 +23,7 @@ export class SseLifecycleObserver {
   private pendingLength = 0;
   private scannedLength = 0;
   private eventStart = 0;
+  private asciiPending = true;
   private legacyMode = false;
   private readonly protocol: SseProtocol;
   private readonly strictDataValidation: boolean;
@@ -112,27 +113,47 @@ export class SseLifecycleObserver {
       const legacy = this.takePending();
       this.scannedLength = 0;
       this.eventStart = 0;
+      this.asciiPending = true;
       this.pushDecodedBytes(legacy);
       return;
     }
     if (scan.events > 0) {
       const spans = scan.spans;
       let consumed = this.eventStart;
-      for (let index = 0; index < scan.events; index++) {
-        const end = base + (spans[index * 2 + 1] as number);
-        const text = this.byteDecoder.decode(this.pending.subarray(this.eventStart, end), { stream: true });
-        this.consumeEventText(text);
-        this.eventStart = end;
-        consumed = end;
-        if (this._terminal) {
-          if (end < this.pendingLength || index + 1 < scan.events) this._bytesAfterTerminal = true;
-          break;
+      // ASCII prefixes let one decode serve every event: byte offsets are
+      // string offsets, so each event is a slice instead of a decoder call.
+      if (this.asciiPending && scan.ascii) {
+        const whole = this.byteDecoder.decode(this.pending.subarray(0, base + (spans[scan.events * 2 - 1] as number)), { stream: true });
+        for (let index = 0; index < scan.events; index++) {
+          const end = base + (spans[index * 2 + 1] as number);
+          this.consumeEventText(whole.slice(this.eventStart, end));
+          this.eventStart = end;
+          consumed = end;
+          if (this._terminal) {
+            if (end < this.pendingLength || index + 1 < scan.events) this._bytesAfterTerminal = true;
+            break;
+          }
+        }
+      } else {
+        for (let index = 0; index < scan.events; index++) {
+          const end = base + (spans[index * 2 + 1] as number);
+          const text = this.byteDecoder.decode(this.pending.subarray(this.eventStart, end), { stream: true });
+          this.consumeEventText(text);
+          this.eventStart = end;
+          consumed = end;
+          if (this._terminal) {
+            if (end < this.pendingLength || index + 1 < scan.events) this._bytesAfterTerminal = true;
+            break;
+          }
         }
       }
       this.shiftPending(consumed);
       this.scannedLength = 0;
       this.eventStart = 0;
+      this.asciiPending = scan.ascii;
       if (this._terminal) return;
+    } else {
+      this.asciiPending = this.asciiPending && scan.ascii;
     }
     this.scannedLength = this.pendingLength;
   }
@@ -146,6 +167,7 @@ export class SseLifecycleObserver {
     this.shiftPending(keepFrom);
     this.scannedLength = 0;
     this.eventStart = 0;
+    this.asciiPending = true;
   }
 
   private appendPending(bytes: Uint8Array): void {
