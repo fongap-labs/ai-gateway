@@ -63,7 +63,7 @@
     "original_refactor_note": "Parent of ebf5d2751b956e5db0649b7f74f53265f6770603 (first Rust WASM candidate commit). Original SHA is preserved and never overwritten.",
     "compatibility_baseline_sha": "0893cb1b941354ca314e2646c636203f81d878ac",
     "current_round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-    "last_accepted_sha": "14a04e624202485e6cbc5fac899be724dae831ef",
+    "last_accepted_sha": "840939c9881fee87fc598d559393ba9308f350db",
     "last_accepted_ci": {
       "combined_state": "success",
       "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"],
@@ -107,6 +107,24 @@
           "status": "kept_in_typescript",
           "reason": "Measured migration first: the Rust state machine produced identical results but cost 286 ns/call against 147 ns/call for the TypeScript implementation (5 paired trials, 500k calls), because string-key interning and the WASM boundary dominate this small arithmetic state machine. Per the no-benefit-no-migration rule the Rust candidate was deleted.",
           "method": "rust/src/reliability/adaptive-429.rs prototype (11 Rust unit tests, local cross-model contract passed), paired microbenchmark in Node 26.13.0"
+        },
+        {
+          "module": "incremental SSE rescanning",
+          "status": "shipped",
+          "reason": "The observer rescanned the whole pending event per chunk, which is O(n^2) for long streamed events. It now scans only new bytes: 1 KB chunks 910,421 ns -> 368,717 ns (2.47x) and 4 KB chunks 316,055 ns -> 222,268 ns (1.42x) for a 61.5 KB event; 16 KB chunks are about 12% slower where rescanning was already cheap.",
+          "evidence": "merged as #724 (main 9c010b88); 63-pair equivalence contract"
+        },
+        {
+          "module": "single ASCII SSE decode",
+          "status": "shipped",
+          "reason": "One TextDecoder call served every event of an ASCII prefix (the common case). End to end on an 8 KB stream of 41 events: 1 KB chunks 131,424 ns -> 114,833 ns (-12.6%), 4 KB chunks 104,522 ns -> 91,150 ns (-12.8%); 512 B chunks are unchanged.",
+          "evidence": "merged as #726 (main 840939c9); Rust scan returns an ASCII flag computed during the existing byte loop"
+        },
+        {
+          "module": "deleting the transitional SSE line parser",
+          "status": "kept_in_typescript",
+          "reason": "Attempted deletion. The sequence-tracking tail path shares one UTF-8 decode between the observer and the sequence scanner; a bytes-only observer would decode the same bytes twice, and the stream contract caught it (decoded 516 bytes vs 258). The legacy line path therefore stays for the pre-decoded tail input.",
+          "evidence": "scripts/check-stream-observation.ts assertion 'Responses lifecycle and interruption sequence tracking share one UTF-8 decode'; the attempt was reverted"
         }
       ],
       "open": [
