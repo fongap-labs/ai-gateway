@@ -173,6 +173,12 @@
           "status": "rust_owned_batch",
           "reason": "Byte-level linear scan over chunks is the one shape where the shared-memory batch boundary wins; measured 2.7x.",
           "evidence": "rust/src/stream/sse-scan.rs; scripts/check-sse-batch-equivalence.ts"
+        },
+        {
+          "module": "guard SSE scanner",
+          "status": "kept_in_typescript",
+          "reason": "Measured the theoretical upper bound before migrating: a scan-only Rust path (one batch call per chunk plus a pending-buffer copy, no line handling) cost 11,023 ns against 9,167 ns for the complete TypeScript scanner on an 8.5 KB Responses stream in 1 KB chunks (0.83x). Since the best case is already slower, no migration was attempted.",
+          "evidence": "packages/transport/sse.ts createSseScanner; paired microbenchmark in Node 26.13.0"
         }
       ]
     },
