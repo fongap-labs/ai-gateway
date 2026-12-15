@@ -63,15 +63,15 @@
     "original_refactor_note": "Parent of ebf5d2751b956e5db0649b7f74f53265f6770603 (first Rust WASM candidate commit). Original SHA is preserved and never overwritten.",
     "compatibility_baseline_sha": "0893cb1b941354ca314e2646c636203f81d878ac",
     "current_round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-    "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
+    "last_accepted_sha": "14a04e624202485e6cbc5fac899be724dae831ef",
     "last_accepted_ci": {
       "combined_state": "success",
       "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"],
       "observed_at": "2026-12-15"
     },
-    "production_deploy_sha": "f66e4b3ba6cb0bced8a99e9f0cbdbd759f1f74c5",
+    "production_deploy_sha": "14a04e624202485e6cbc5fac899be724dae831ef",
     "production_deploy_status": "verified_online",
-    "production_deploy_note": "Deployed through the Action Worker source-script path (run 49490259714, environment production, exact source SHA). GET https://api.135468.xyz/health/ready returned 200 with build f66e4b3ba6cb0bced8a99e9f0cbdbd759f1f74c5, status ready, ready true, degraded false. The deploy log records 'Cloudflare runtime Secrets synchronized: 4 Workers / 18 bindings' and 'Authenticated access-key probe passed for 5 group(s); an unknown key is rejected.', proving the ai-gateway-ops access keys are effective online with identical names.",
+    "production_deploy_note": "Deployed through the Action Worker source-script path (run 49509106829, environment production, exact source SHA). GET https://api.135468.xyz/health/ready returned 200 with build 14a04e624202485e6cbc5fac899be724dae831ef, status ready, ready true, degraded false. The deploy log records 'Cloudflare runtime Secrets synchronized: 4 Workers / 18 bindings' and 'Authenticated access-key probe passed for 5 group(s); an unknown key is rejected.', proving the ai-gateway-ops access keys are effective online with identical names.",
     "landing_path": {
       "mechanism": "single pull request #716 plus the repository merge queue",
       "reason": "The Protect Main Branch ruleset requires a pull request, the merge queue and a validate-merge status, with no bypass actor; no quality gate was disabled.",
@@ -335,8 +335,8 @@
       "acceptance_conditions": ["local full gate green", "historical SHA comparison via detached worktree", "live comparison under identical conditions"],
       "resource_budget": "same free-tier limits as production",
       "ci_result": "npm test 224/224; npm run validate:merge exit 0; npm run check:rust-wasm pass; merge-group CI success",
-      "verification_evidence": "baseline block; 54 validate stages; 47 test suites; 7 Rust tests; online /health/ready build 43059c78 ready and not degraded",
-      "unresolved_issues": ["Live Cloudflare same-condition throughput comparison requires a controlled traffic harness; authenticated functional probes need an access key"],
+      "verification_evidence": "baseline block; 54 validate stages; 47 test suites; 7 Rust tests; online /health/ready build 14a04e62 ready and not degraded; detached-worktree comparison at 5fe97f6: npm ci ok, check passed (114 JS/MJS files), typecheck passed, test pack 229 with 228 pass and 1 fail (deploy-kill-switch-test), local deploy dry-run refused for lack of an operator Wrangler identity (not a code failure) versus current main: check passed (253 TS files), typecheck passed, pack 221/221, deploy dry-run exit 0",
+      "unresolved_issues": ["Live Cloudflare same-condition throughput comparison requires a controlled traffic harness and account telemetry; authenticated functional probes now run automatically in every production deploy"],
       "next_task": "P07"
     },
     {
