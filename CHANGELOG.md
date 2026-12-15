@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增: 部署时把 ai-gateway-ops 中同名的访问密钥写入 ai-gateway Worker，按长度与数量失败关闭校验；部署配置检查与运维文档同步更新。
+- 新增: Rust 核心提供共享内存批量 SSE 扫描，一次确定完整事件边界，行级语义仍由既有逻辑处理；无 WASM 时保留原路径。实测 4KB 分块 3878→1417 ns（2.74x）、16KB 分块 14855→5528 ns（2.69x），输出一致。
 - 新增: 默认生产 Gateway 使用 Rust WASM 执行上游故障分类与重试预算，移除独立候选 Worker，并将自有脚本统一为 TypeScript。
 - 修复: Rust 构建后刷新默认 Worker 所依赖 WASM 产物的脚本按仓库根解析路径，使本地 Rust 门禁可重复执行。
 - 新增: 默认生产 Worker 打包并接入 Rust WASM 核心，热路径的上游失败分类与重试预算由 Rust 执行；删除独立候选网关与迁移治理台账，统一自有 JavaScript 运行时模块为 TypeScript；TypeScript 保留鉴权、策略与异步 I/O。
