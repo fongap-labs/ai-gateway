@@ -41,6 +41,6 @@ run_phase validate-merge npm run validate:merge
 run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
 run_phase check-deploy npm run check:deploy
 
-if [ "${CENTRAL_CI_PR_NUMBER:-0}" = "0" ]; then
-  run_phase validate-deploy npm run validate:deploy
-fi
+# validate:merge is the single full gate on every path; validate:deploy is its
+# alias for the standalone deploy script. Running both here would repeat the
+# entire gate on non-PR executions.

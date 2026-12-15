@@ -88,7 +88,7 @@ function expandedValidationCommand(name, seen = new Set()) {
   assert.equal(seen.has(name), false, `Cyclic validation script: ${name}`);
   const command = pkg.scripts?.[name] || '';
   const nextSeen = new Set([...seen, name]);
-  return command.replace(/\bnpm run (validate:[\w-]+)/g, (invocation, nestedName) => {
+  return command.replace(/\bnpm run ([\w:-]+)/g, (invocation, nestedName) => {
     assert.ok(pkg.scripts?.[nestedName], `Missing validation script: ${nestedName}`);
     return `${invocation} && ${expandedValidationCommand(nestedName, nextSeen)}`;
   });
@@ -116,10 +116,15 @@ for (const [app, name] of [
     `Missing independent dry-run for apps/${app}/index.ts`,
   );
 }
-assert.ok(
-  validationGateCommands['validate:merge'].includes('npm run check:apps') && validationGateCommands['validate:deploy'].includes('npm run check:apps'),
-  'All independent app bundles must be validated on every change',
-);
+const countRuns = (command, text) => command.split(text).length - 1;
+assert.equal(pkg.scripts?.['check:deploy'], 'npm run build', 'check:deploy must delegate to the single build definition');
+assert.ok((pkg.scripts?.['build'] || '').includes('deploy --dry-run'), 'build must produce deployable Wrangler bundles');
+for (const gate of ['validate:merge', 'validate:deploy']) {
+  const command = validationGateCommands[gate];
+  assert.equal(countRuns(command, 'check-two-tier-runtime.ts'), 1, `${gate} must run the two-tier contract once`);
+  assert.equal(countRuns(command, 'check-independent-retry-budget.ts'), 1, `${gate} must run the retry-budget contract once`);
+  assert.equal(countRuns(command, 'deploy --dry-run'), 0, `${gate} must not build bundles; build owns that`);
+}
 for (const scriptName of ['deploy', 'tail', 'cf:login', 'cf:whoami']) {
   assert.match(pkg.scripts?.[scriptName] || '', /cloudflare-wrangler\.ts/);
 }
