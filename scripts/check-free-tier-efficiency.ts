@@ -60,7 +60,7 @@ import { tier1Accounts } from '../src/reliability/tier1-store.ts';
 import { calculateTier1Score, TIER1_TTFT_CONFIDENCE_SAMPLES, tier1TtftBaseline } from '../src/scheduler/tier1-scoring.ts';
 
 const bufferSource = readFileSync(new URL('../packages/usage-store/buffer.ts', import.meta.url), 'utf8');
-const budgetDoc = readFileSync(new URL('../docs/operations/free-tier-budget.md', import.meta.url), 'utf8');
+const budgetDoc = readFileSync(new URL('../docs/deployment.md', import.meta.url), 'utf8');
 const intervalLiteral = /const FLUSH_INTERVAL_MS = ([0-9_]+);/.exec(bufferSource)?.[1];
 const thresholdLiteral = /const FLUSH_EVENT_THRESHOLD = ([0-9_]+);/.exec(bufferSource)?.[1];
 assert.ok(intervalLiteral && thresholdLiteral, 'usage buffer budget constants must be discoverable');

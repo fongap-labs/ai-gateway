@@ -8,147 +8,85 @@
 [![许可证](https://img.shields.io/github/license/fongap-labs/ai-gateway?label=许可证&style=flat-square&labelColor=1D3F45&color=0f5d53)](LICENSE)
 ![Cloudflare Workers 运行平台](https://img.shields.io/badge/Cloudflare-Workers-0f5d53?style=flat-square&logo=cloudflare&logoColor=ffffff&labelColor=1D3F45)
 
-[快速开始](#快速开始) · [配置说明](docs/operations/configuration.md) · [部署文档](docs/operations/deployment.md) · [安全策略](SECURITY.md)
+[快速开始](#快速开始) · [配置](docs/configuration.md) · [API](docs/api.md) · [部署](docs/deployment.md) · [架构](docs/architecture.md) · [安全](SECURITY.md)
 
 </div>
 
-## 这是什么
+## 定位
 
-AI Gateway 面向个人、家庭和可信小团队，适合把多家服务商提供的免费额度和付费 API Token 整合到自己的网关。客户端使用一个网关地址和自己的访问密钥，无须持有上游密钥。
-
-它不是公共 API 转售服务，也不提供用户计费、多租户组织或企业级权限管理。**自托管不等于零成本**：Cloudflare 资源用量、上游 API 费用与额度限制由运营者自行承担。
+面向个人、家庭和可信小团队的私有网关：客户端只持有网关访问密钥，上游 Provider 凭据保留在私有能力中心。它不是公共转售服务，不提供多租户、计费或企业级权限管理，也不等于零成本。
 
 ## 核心能力
 
 | 能力 | 当前实现 |
 | --- | --- |
-| 统一接口 | 提供 OpenAI Chat Completions、Responses 和 Anthropic Messages 接口；按请求能力进行协议转换 |
-| 分层调度 | 按 Tier 1（免费 API Key）→ Tier 2（付费 API）选择可用节点 |
-| 故障恢复 | 根据限流、额度和上游故障实施冷却、重试与回退；允许同一逻辑模型跨协议回退及兼容模型家族回退 |
-| 权限与隔离 | 使用网关密钥和独立模型允许列表，对 AIR、PRO、MAX、ULTRA、AGENT 五个分组授权 |
-| 运行观测 | 提供健康检查、运行指标、仪表盘及可选 D1 用量存储；统计覆盖范围受配置和资源限制影响 |
+| 统一接口 | OpenAI Chat Completions、Responses 与 Anthropic Messages；按需协议转换 |
+| 分层调度 | Tier 1 免费 API Key → Tier 2 付费 API Token，无隐式第三层 |
+| 故障恢复 | 有界重试、冷却、模型/协议回退与对冲；输出开始后不透明切换上游 |
+| 权限隔离 | AIR、PRO、MAX、ULTRA、AGENT 五组独立密钥与模型允许列表 |
+| 运行观测 | 健康检查、指标、仪表盘及可选 D1/Analytics Engine 用量统计 |
 
-~~~mermaid
-flowchart LR
-    A["客户端请求"] --> B{"密钥有效且<br/>模型已授权？"}
-    B -- 否 --> X["拒绝请求"]
-    B -- 是 --> C["Tier 1<br/>免费容量"]
-    C -- 成功 --> F["返回结果"]
-    C -. 不可用 .-> D["Tier 2<br/>付费 API"]
-    D -- 成功 --> F
-    D -. 不可用 .-> G["返回错误"]
-    classDef primary fill:#0f5d53,stroke:#0f5d53,color:#ffffff
-    classDef neutral fill:#e7f0f1,stroke:#0f5d53,color:#17211f
-    class B,F primary
-    class A,C,D,X,G neutral
-~~~
-
-图示为容量顺序，不代表无限次重试。请求共享尝试次数和时间预算；**流式响应开始输出后不会再透明切换上游**。不同接口和模型能力可能限制回退路径。
-
-## Gateway 与私有能力中心
-
-```mermaid
-flowchart LR
-    Client[客户端] --> Gateway[Gateway：鉴权、额度与路由]
-    Gateway -->|私有 Service Binding| Inference[Inference Center：文本推理]
-    Gateway -->|私有 Service Binding| Perception[Perception Center：图像识别]
-    Gateway -->|私有 Service Binding| Generation[Generation Center：图片生成]
-    Gateway --> Stats[(共享用量 D1)]
-    Gateway -->|scheduled Cron| Operations[Operations：定时维护]
-    Operations --> Stats
-```
-
-- Gateway 只处理鉴权、额度、调度、限流和故障恢复，不直接请求 Provider。
-- 图片请求只允许明确声明视觉能力的模型，经 Perception 原生透传；纯文本模型收到图片直接返回 400，不自动识图或注入识别文本。
-- Inference、Perception 和 Generation 三个私有中心按能力执行，分别持有对应 Provider 凭据；Gateway 通过 Service Binding 调用它们。
-- Operations 由默认 Gateway Worker 的 `scheduled` 入口运行，通过同一个 D1 绑定汇总和保留用量数据；它没有独立 Worker 或公开请求路由，也不持有 Provider 凭据。
-- 调度固定为 Tier 1 免费 API Key → Tier 2 付费 API；会员 OAuth 不属于当前运行时。
-
-默认部署入口已接入 Rust WASM 可靠性核心，现有部署脚本会先发布三个私有能力中心，再发布组合 Gateway。Cloudflare 线上 CPU、内存、TTFT 与真实性能收益需部署后测量；当前源码不宣称已取得这些生产数据。部署和回滚步骤见[部署文档](docs/operations/deployment.md)。
+公开 Gateway 通过内部 Service Binding 调用私有的 Inference、Perception、Generation 中心；Operations 由 Gateway 的 `scheduled` 入口执行。默认入口已打包 Rust WASM 可靠性核心；线上 CPU、内存与真实性能收益须部署后测量，源码验证不代表线上结果。
 
 ## 快速开始
 
-需要 Node.js **26.13.1**、Cloudflare 账户、一个可用的上游节点，以及部署后可访问的 HTTPS 域名。直接部署需要创建并绑定名为 `TIER1_AFFINITY` 的 Cloudflare KV 命名空间；D1 用量统计为可选功能。
+需要 Node.js **26.13.1**、Cloudflare 账户、可用上游节点和 HTTPS 域名。
 
-~~~bash
+```bash
 git clone https://github.com/fongap-labs/ai-gateway.git
 cd ai-gateway
 npm ci
 npm run cf:login
-~~~
+```
 
-部署前按以下顺序完成配置：
+1. 参考 [节点示例](config/tier1-nodes.example.json) 准备节点 JSON，不含密钥。
+2. 参考 [本地配置示例](wrangler.user.jsonc.example) 创建不提交到 Git 的 `wrangler.user.jsonc`，配置 Worker、亲和 KV 及按需的 D1/域名。
+3. 配置 `AIG_TIER{1,2}_NODES_01`、对应凭据 Secret，以及至少一组 `AIG_ACCESS_KEY_<GROUP>` 与 `AIG_ACCESS_MODELS_<GROUP>`。Config 与 Secret 分片后缀独立，按 Tier + 节点 ID 绑定。
+4. 按[配置文档](docs/configuration.md)完成变量、密钥与绑定。
 
-1. 参考 [节点示例](config/tier1-nodes.example.json) 准备自己的节点 JSON，并为需要静态凭据的节点准备本地凭据 JSON；节点配置不得包含密钥。
-2. 参考 [本地配置示例](wrangler.user.jsonc.example) 创建不提交到 Git 的 `wrangler.user.jsonc`，配置 Worker、`TIER1_AFFINITY` 绑定，以及按需使用的 D1 与域名。
-3. 配置 `AIG_TIER1_NODES_01` 等节点变量、`AIG_TIER1_CREDENTIALS_01` 等凭据密钥，以及至少一组 `AIG_ACCESS_KEY_<GROUP>` 与 `AIG_ACCESS_MODELS_<GROUP>`。节点 Config 和凭据 Secret 的分片相互独立，按 **Tier + 节点 ID** 关联，无需按分片后缀对应；分组之间不继承模型权限。
-4. 按 [配置文档](docs/operations/configuration.md) 准备变量、密钥和绑定。仅当你仍使用旧三层配置时，才需要运行配置迁移报告并将旧节点映射到当前 Tier 1 / Tier 2 格式。
-
-完成配置后，使用自己的文件路径运行：
-
-~~~bash
+```bash
 npm run config:check -- --tier1 ./my-nodes.json --secrets ./my-secrets.json
 npm run deploy
-~~~
+```
 
-`config:check` 只校验本地节点与凭据文件，不会自动把它们上传到 Cloudflare。`npm run deploy` 使用默认 Worker 入口并打包 Rust WASM 核心，无需额外部署 Rust 服务或切换运行模式。最终 Cloudflare 部署由运营者执行；如通过组织的 Action Worker 部署路径发布，入口、校验和回滚步骤见[部署文档](docs/operations/deployment.md)。
+`config:check` 只校验本地文件，不上传配置。`.github/deploy.json` 当前关闭自动部署，生产发布由运营者按精确 SHA 通过 Action Worker 执行，详见[部署文档](docs/deployment.md)。
 
-### 验证与客户端接入
-
-~~~bash
-curl https://your-gateway.example/health/ready
-curl -H "Authorization: Bearer YOUR_MAX_OR_ULTRA_KEY" https://your-gateway.example/health
-curl -H "Authorization: Bearer YOUR_GATEWAY_KEY" https://your-gateway.example/v1/models
-~~~
-
-`/health/ready` 公开返回构建 SHA、就绪状态和降级标记，不含节点或诊断明细；部署与回滚用它验证版本。详细的 `/health` 和 `/metrics` 默认仅允许 MAX、ULTRA 分组读取，可通过 `AIG_DIAGNOSTICS_GROUPS` 调整。`/v1/models` 仍需网关访问密钥，并仅展示该密钥获准访问的模型。客户端使用当前模型目录中已配置的逻辑模型 ID，而不是必然使用上游原始模型名。
+## 接入与验证
 
 | 客户端协议 | 网关地址 | 请求入口 |
 | --- | --- | --- |
 | OpenAI 兼容 | `https://your-gateway.example/v1` | `/chat/completions`、`/responses`、`/models` |
 | Anthropic 兼容 | `https://your-gateway.example` | `/v1/messages`、`/v1/messages/count_tokens` |
 
-客户端将原始服务商密钥替换为网关访问密钥。实际环境变量名依客户端而定；接入细节参见 [配置说明](docs/operations/configuration.md)。
+```bash
+curl https://your-gateway.example/health/ready
+```
 
-真实上游验收不能只依赖中央 CI：现有 `npm run validate:merge` 检查离线合同，不访问生产 Provider。先确认线上 `/health/ready` 的构建 SHA 与目标发布相符，再在**受控环境**中运行现有的真实 HTTP 验收脚本（它会发起实际文本推理请求）：
+`/health/ready` 公开构建 SHA、就绪与降级状态。`/health`、`/metrics` 和 `/v1/models` 需要在请求中提供对应分组的网关访问密钥头；详细端点默认仅 MAX、ULTRA 可读。客户端使用逻辑模型 ID，不直接使用上游原始名。接口、流式事件与错误语义见 [API 文档](docs/api.md)。
 
-~~~bash
-# 先在本地安全地设置 AIG_ACCESS_KEY_MAX，切勿将密钥写入命令参数或日志。
-node scripts/check-live-gateway-capabilities.ts \
-  --url https://your-gateway.example \
-  --chat-model YOUR_LOGICAL_TEXT_MODEL
-~~~
+真实上游验收不能只依赖中央 CI：先核对 `/health/ready` 的 SHA，再在受控环境运行真实请求脚本。图片生成必须显式 `--run-image`，可能产生费用：
 
-脚本可通过 `--vision-model` 验证原生视觉图片输入；`--failover-model` 可观察故障转移，但只有在受控故障节点池中配合 `--expect-dispatches` 才能据此证明多次真实派发。**图片生成必须显式传入 `--run-image --image-model ...`，可能产生上游费用**。这些真实测试需要网关 URL、对应分组的访问密钥及可用的上游节点；脚本不会自行获取生产凭据，也不自动发布。CPU、内存、D1/KV 用量仍须结合 Cloudflare 账户侧运行指标验证，测试通过不等于免费配额充足。
+```bash
+node scripts/check-live-gateway-capabilities.ts --url https://your-gateway.example --chat-model YOUR_LOGICAL_TEXT_MODEL
+```
 
-若需要保存可审计、脱敏的真实验收证据，使用封装脚本（仍调用上述现有测试，不重新实现请求链路）：
+## 安全边界
 
-~~~bash
-node scripts/run-live-acceptance-report.ts \
-  --url https://your-gateway.example \
-  --chat-model YOUR_LOGICAL_TEXT_MODEL \
-  --expected-sha YOUR_APPROVED_40_CHARACTER_GIT_SHA \
-  --report-file ../ai-gateway-live-acceptance.json
-~~~
+上游凭据和网关访问密钥只放 Secrets，不写入仓库、节点 JSON 或 URL。客户端 Authorization 与 Cookie 不转发上游；上游默认要求 HTTPS。仪表盘 `/` 与 `/readme-status.svg` 默认公开，可设 `AIG_PUBLIC_DASHBOARD=false` 关闭。Tier 2 只使用静态付费 API Token，不使用会员 OAuth。
 
-该脚本先检查公开 `/health/ready` 的实际 40 位构建 SHA、就绪和降级状态；**版本不匹配时不会调用上游模型**。验收范围可继续添加前述 `--vision-model`、`--failover-model`，只有明确使用 `--run-image` 才会发起图片生成。报告仅记录版本、检查名称、HTTP 状态、耗时、请求 ID、派发/回退摘要和固定类别的失败原因，不保存请求体、原始响应、图片或密钥；本地以独占创建方式写出，不能覆盖历史文件，建议保存在仓库外并妥善保护。真实请求可能消耗上游额度，报告也不代表 Cloudflare 全账户 CPU、D1、KV 已完成验收。
-
-
-## 安全与运行边界
-
-上游凭据和网关访问密钥必须放在 Secrets 中，不得写入仓库、节点 JSON 或请求网址。`/health/ready` 仅返回最小发布就绪信息并公开；详细的 `/health`、`/metrics` 和模型接口要求鉴权。**仪表盘 `/` 和状态图 `/readme-status.svg` 默认公开**，不希望公开时设置 `AIG_PUBLIC_DASHBOARD=false`。
-
-Tier 2 仅使用付费 API Token，不使用会员登录或 OAuth；可用性受付费 API 额度、服务商限额和上游状态约束。KV、D1 或边缘资源达到限额时，部分共享状态及统计能力可能退化；不要把网关视为零故障或零成本服务。
-
-## 文档与贡献
+## 文档
 
 | 内容 | 文档 |
 | --- | --- |
-| 系统架构、路由与协议 | [架构概览](docs/architecture/overview.md) · [Worker 边界](docs/architecture/edge-capability-boundaries.md) · [路由模型](docs/architecture/routing-model.md) · [协议模型](docs/architecture/protocol-model.md) |
-| 配置与故障排查 | [配置](docs/operations/configuration.md) · [故障排查](docs/operations/troubleshooting.md) |
-| 部署、CI 与回滚 | [部署](docs/operations/deployment.md) |
-| 贡献、安全及全部文档 | [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [文档索引](docs/README.md) |
+| 当前架构、设计决策与保留原因 | [architecture.md](docs/architecture.md) |
+| 配置、变量名与绑定 | [configuration.md](docs/configuration.md) |
+| 接口、协议兼容与错误 | [api.md](docs/api.md) |
+| 构建、部署、预算与故障排查 | [deployment.md](docs/deployment.md) |
+| 安全政策 | [SECURITY.md](SECURITY.md) |
+| 版本变化 | [CHANGELOG.md](CHANGELOG.md) |
+
+项目发布编号由人工管理；通用工程治理见 [Action Worker](https://github.com/fongap-labs/action-worker)。
 
 ## 许可证
 
-本项目以 [MIT 许可证](LICENSE) 发布。第三方组件仍遵循各自的许可条款。
+本项目以 [MIT 许可证](LICENSE) 发布；第三方组件遵循各自许可。
