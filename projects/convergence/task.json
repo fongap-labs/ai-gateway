@@ -26,6 +26,12 @@
       "historical_baselines": "v0.2.0, v0.2.1 and their SHAs are kept only for historical comparison, performance measurement and issue tracing.",
       "kept": "Existing action-worker general deployment capabilities used by other repositories are not removed."
     },
+    "tier_terminology": {
+      "tier_1": "免费 API Key 容量",
+      "tier_2": "付费 API 容量（统一称法，不再称订阅额度）",
+      "tier_3": "已从当前架构与治理文档中删除；迁移工具仍拒绝旧三层配置",
+      "historical_records": "CHANGELOG 与迁移记录保持原样，不重写历史"
+    },
     "release_isolation": {
       "automatic_production_deploy_on_main": false,
       "deploy_manifest": ".github/deploy.json",
