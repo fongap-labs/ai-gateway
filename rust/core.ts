@@ -137,7 +137,7 @@ function ensureScanBuffers(api: GatewayWasmExports, length: number): boolean {
   return true;
 }
 
-export type SseScanResult = { consumed: number; events: number; done: boolean; spans: Uint32Array };
+export type SseScanResult = { consumed: number; events: number; done: boolean; ascii: boolean; spans: Uint32Array };
 
 /**
  * Batch SSE scan in one WASM call over shared linear memory.
@@ -152,8 +152,8 @@ export function rustSseScan(bytes: Uint8Array): SseScanResult | null {
   if (!ensureScanBuffers(api, bytes.byteLength)) return null;
   new Uint8Array(api.memory!.buffer, scanInputPtr, bytes.byteLength).set(bytes);
   const packed = api.gateway_sse_scan(scanInputPtr, bytes.byteLength, scanOutputPtr, SCAN_CAPACITY) >>> 0;
-  const count = packed >>> 1;
+  const count = packed >>> 2;
   const spans = new Uint32Array(api.memory!.buffer, scanOutputPtr, count * 2);
   const consumed = count === 0 ? 0 : (spans[count * 2 - 1] ?? 0);
-  return { consumed, events: count, done: (packed & 1) === 1, spans };
+  return { consumed, events: count, done: (packed & 2) === 2, ascii: (packed & 1) === 1, spans };
 }
