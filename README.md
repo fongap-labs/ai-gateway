@@ -23,7 +23,7 @@ AI Gateway 面向个人、家庭和可信小团队，适合把多家服务商提
 | 能力 | 当前实现 |
 | --- | --- |
 | 统一接口 | 提供 OpenAI Chat Completions、Responses 和 Anthropic Messages 接口；按请求能力进行协议转换 |
-| 分层调度 | 按 Tier 1（免费 API Key）→ Tier 2（付费 API Token）选择可用节点 |
+| 分层调度 | 按 Tier 1（免费 API Key）→ Tier 2（付费 API）选择可用节点 |
 | 故障恢复 | 根据限流、额度和上游故障实施冷却、重试与回退；允许同一逻辑模型跨协议回退及兼容模型家族回退 |
 | 权限与隔离 | 使用网关密钥和独立模型允许列表，对 AIR、PRO、MAX、ULTRA、AGENT 五个分组授权 |
 | 运行观测 | 提供健康检查、运行指标、仪表盘及可选 D1 用量存储；统计覆盖范围受配置和资源限制影响 |
@@ -34,7 +34,7 @@ flowchart LR
     B -- 否 --> X["拒绝请求"]
     B -- 是 --> C["Tier 1<br/>免费容量"]
     C -- 成功 --> F["返回结果"]
-    C -. 不可用 .-> D["Tier 2<br/>付费 API Token"]
+    C -. 不可用 .-> D["Tier 2<br/>付费 API"]
     D -- 成功 --> F
     D -. 不可用 .-> G["返回错误"]
     classDef primary fill:#0f5d53,stroke:#0f5d53,color:#ffffff
@@ -62,7 +62,7 @@ flowchart LR
 - 图片请求只允许明确声明视觉能力的模型，经 Perception 原生透传；纯文本模型收到图片直接返回 400，不自动识图或注入识别文本。
 - Inference、Perception 和 Generation 三个私有中心按能力执行，分别持有对应 Provider 凭据；Gateway 通过 Service Binding 调用它们。
 - Operations 由默认 Gateway Worker 的 `scheduled` 入口运行，通过同一个 D1 绑定汇总和保留用量数据；它没有独立 Worker 或公开请求路由，也不持有 Provider 凭据。
-- 调度固定为 Tier 1 免费 API Key → Tier 2 API Token；会员 OAuth 与第三层 Tier 不属于当前运行时。
+- 调度固定为 Tier 1 免费 API Key → Tier 2 付费 API；会员 OAuth 不属于当前运行时。
 
 默认部署入口已接入 Rust WASM 可靠性核心，现有部署脚本会先发布三个私有能力中心，再发布组合 Gateway。Cloudflare 线上 CPU、内存、TTFT 与真实性能收益需部署后测量；当前源码不宣称已取得这些生产数据。部署和回滚步骤见[部署文档](docs/operations/deployment.md)。
 
@@ -138,7 +138,7 @@ node scripts/run-live-acceptance-report.ts \
 
 上游凭据和网关访问密钥必须放在 Secrets 中，不得写入仓库、节点 JSON 或请求网址。`/health/ready` 仅返回最小发布就绪信息并公开；详细的 `/health`、`/metrics` 和模型接口要求鉴权。**仪表盘 `/` 和状态图 `/readme-status.svg` 默认公开**，不希望公开时设置 `AIG_PUBLIC_DASHBOARD=false`。
 
-Tier 2 仅接受静态 API Token，不使用会员登录或 OAuth；可用性受付费 API 额度、服务商限额和上游状态约束。KV、D1 或边缘资源达到限额时，部分共享状态及统计能力可能退化；不要把网关视为零故障或零成本服务。
+Tier 2 仅使用付费 API Token，不使用会员登录或 OAuth；可用性受付费 API 额度、服务商限额和上游状态约束。KV、D1 或边缘资源达到限额时，部分共享状态及统计能力可能退化；不要把网关视为零故障或零成本服务。
 
 ## 文档与贡献
 

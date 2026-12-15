@@ -1,6 +1,6 @@
 # 可靠性模型
 
-ai-gateway 将 Tier 1 的自适应账号/模型状态与 Tier 2/3 的节点状态体系分离开来。除非涉及明确记录的 Cloudflare 持久化原语，两者都属于短生命周期、尽力而为的运行时状态。
+ai-gateway 将 Tier 1 的自适应账号/模型状态与 Tier 2 的节点状态体系分离开来。除非涉及明确记录的 Cloudflare 持久化原语，两者都属于短生命周期、尽力而为的运行时状态。
 
 健康与 Prometheus 诊断通过只读 `RuntimeStateStore` 投影读取通用在途数和冷却状态；Tier 1 配额与模型诊断仍保留各自的专属语义。查询未观测节点时返回默认状态投影，不创建 isolate 运行状态条目。
 
@@ -21,7 +21,7 @@ isolate 重启会清除这些自适应状态。网关不声称 provider 级别�
 
 ## 运行时状态接口
 
-Tier 1 自适应运行时（`reliability/tier1-state.ts`）与 Tier 2/3 节点状态（`reliability/node-state.ts`）按设计保持各自独立的实现与学习信号；二者并未统一为单一后端。需要读取状态的上层模块，通过 `src/reliability/runtime-state-store.ts` 中的投影，消费 `src/types/runtime-state.ts` 中的统一 `RuntimeStateStore` 契约：
+Tier 1 自适应运行时（`reliability/tier1-state.ts`）与 Tier 2 节点状态（`reliability/node-state.ts`）按设计保持各自独立的实现与学习信号；二者并未统一为单一后端。需要读取状态的上层模块，通过 `src/reliability/runtime-state-store.ts` 中的投影，消费 `src/types/runtime-state.ts` 中的统一 `RuntimeStateStore` 契约：
 
 ```text
 runtimeStateStoreFor(node) -> { endpoint, account, model }
@@ -31,7 +31,7 @@ runtimeStateStoreFor(node) -> { endpoint, account, model }
 - `AccountState`：禁用、冷却、额度窗口、in-flight。
 - `ModelState`：是否支持、冷却、失败状态、TTFT EWMA、样本数。
 
-投影必须是诚实的：后端未跟踪的字段一律为 `null`，绝不伪造数值（Tier 1 运行时没有数值型健康评分，也没有端点级熔断；Tier 2/3 节点没有逐账号额度）。claim、release、结果记录与额度结算仍由后端模块以及 dispatch 漏斗负责——该契约是只读的。Redis、Durable Objects 与跨 isolate 协调仍在范围之外，协调边界保持不变。
+投影必须是诚实的：后端未跟踪的字段一律为 `null`，绝不伪造数值（Tier 1 运行时没有数值型健康评分，也没有端点级熔断；Tier 2 节点没有逐账号额度）。claim、release、结果记录与额度结算仍由后端模块以及 dispatch 漏斗负责——该契约是只读的。Redis、Durable Objects 与跨 isolate 协调仍在范围之外，协调边界保持不变。
 
 ## 容量信号
 
@@ -101,7 +101,7 @@ claim（获取并预留）-> execute（执行）-> settle（按实际用量结�
 
 同时出现跨度与分钟单位时（例如一次列出套餐的所有限制），以 provider 给出的显式等待为准：超过 90 秒归长期配额类，其余（含没有等待提示）归短期窗口类。偏向窗口类是有意的：把日限额误判成窗口，代价只是窗口阶梯（封顶 5 分钟）上每几分钟白白探测一次；把分钟限流误判成长期配额，则会让一个本来一分钟就恢复的 key 闲置数十分钟。泛化的 quota 措辞遇到不超过 90 秒的显式等待时归短期窗口类（例如 Gemini 的 "You exceeded your current quota ... PerMinute ... retry in 28s" 其实是分钟级限流，却使用了 quota 一词）；没有等待提示时它仍归长期配额类。"exhausted" 只证明某个限制耗尽，是最弱的长期配额提示，只在分钟单位已被排除后才采用。措辞无信息时，若存在显式等待提示（`Retry-After` 头或正文中的 "try again in …"、带时区的 "resets at 2026-10-20T15:00:00Z"），按其幅度归类——不超过 90 秒只可能是短期窗口，十分钟以上只可能是长期配额；两者都没有时保持未分类，行为与历史完全一致。
 
-显式等待的上限由请求所在的当前 Tier 决定：短期窗口类与未分类仍把 `Retry-After` 限制在十分钟内，防止错误上游头部使节点长时间离线。Tier 1 可以识别上游的长期配额提示，但其长期冷却最多为 30 分钟（`TIER1_QUOTA_COOLDOWN_MAX_MS`），之后通过受控恢复探测核对真实可用性。Tier 2 是静态 API Token 最终兜底池，其普通 `Retry-After` 冷却上限为十分钟；不再存在会员订阅重置提示延长冷却的执行路径，也不存在 Tier 3 兼容调度。
+显式等待的上限由请求所在的当前 Tier 决定：短期窗口类与未分类仍把 `Retry-After` 限制在十分钟内，防止错误上游头部使节点长时间离线。Tier 1 可以识别上游的长期配额提示，但其长期冷却最多为 30 分钟（`TIER1_QUOTA_COOLDOWN_MAX_MS`），之后通过受控恢复探测核对真实可用性。Tier 2 是付费 API Token 最终兜底池，其普通 `Retry-After` 冷却上限为十分钟。
 
 归类结果决定两件事：
 
@@ -155,7 +155,7 @@ Tier 1 的热度在默认情况下是刻意保持软性且有界的：
 - 同一 key 反复出现的 429 在证据窗口内只计一次；
 - 每一次真实成功，最多会移除一条最近的、来自不同 key 的 429 观测。
 
-provider-model 热度以面向 provider 的模型为键，而非网关的逻辑别名。它绝不会改变资格、attempt 预算、账号冷却、亲和存储或 Tier 2/3 的行为。若某个处于热度中的群体是唯一可用的容量，除非显式本地准入上限已被占满，否则 Tier 1 仍会向其 dispatch。
+provider-model 热度以面向 provider 的模型为键，而非网关的逻辑别名。它绝不会改变资格、attempt 预算、账号冷却、亲和存储或 Tier 2 的行为。若某个处于热度中的群体是唯一可用的容量，除非显式本地准入上限已被占满，否则 Tier 1 仍会向其 dispatch。
 
 ## 被动 TTFT
 
@@ -199,7 +199,7 @@ TTFT 按 `(account, 逻辑模型)` 记录，取自一次真实的上游 attempt 
 鉴权失败按状态码区分归属：
 
 - **401**（凭据被拒绝）：账号范围冷却 `AIG_AUTH_FAILURE_COOLDOWN_MS`，隔离错误的凭据，而不会禁用无关的 key。
-- **403**（凭据有效，但这次请求被拒绝，例如策略、内容审核、地区或模型权限）：Tier 1 只把它算在收到它的模型上，同一 key 的其他模型不受影响。第一次 403 不冷却，只轮换；此后每次在上一次冷却到期后仍收到 403，就沿 `60s -> 10m -> AIG_AUTH_FAILURE_COOLDOWN_MS` 升级，每一级都不超过该变量。一次真实成功即清除该阶梯。这样，一个被拒绝的请求不会让整个免费 key 下线一小时，而真正失效的 key 只多付出几次探测。Tier 2/3 保持凭据冷却。
+- **403**（凭据有效，但这次请求被拒绝，例如策略、内容审核、地区或模型权限）：Tier 1 只把它算在收到它的模型上，同一 key 的其他模型不受影响。第一次 403 不冷却，只轮换；此后每次在上一次冷却到期后仍收到 403，就沿 `60s -> 10m -> AIG_AUTH_FAILURE_COOLDOWN_MS` 升级，每一级都不超过该变量。一次真实成功即清除该阶梯。这样，一个被拒绝的请求不会让整个免费 key 下线一小时，而真正失效的 key 只多付出几次探测。Tier 2 保持凭据冷却。
 
 ## 失败分类
 
@@ -226,9 +226,9 @@ TTFT 按 `(account, 逻辑模型)` 记录，取自一次真实的上游 attempt 
 
 客户端类的失败对上游可靠性是中性的：不进入熔断，也不冷却 key。一个 provider 专有的 400 只证明「这个上游承接不了这个请求」——它可能是该 provider 的参数方言，而不是请求本身无效——因此路由可以继续尝试其他候选（不共享冷却、不惩罚节点），而 413/415/422 这类请求本身无效的状态会直接终止该逻辑请求。客户端最终看到的是网关的终态（候选耗尽时通常为 502），失败分类可通过 `x-gateway-failure-kinds` 观察。
 
-## Tier 2/3
+## Tier 2
 
-Tier 2/3 使用 `node-state.ts` 来管理活动请求、健康/熔断状态、冷却以及选择的输入。活动请求是软性的排序信号。不存在节点级的 RPM 或已配置的并发准入门控。
+Tier 2 使用 `node-state.ts` 来管理活动请求、健康/熔断状态、冷却以及选择的输入。活动请求是软性的排序信号。不存在节点级的 RPM 或已配置的并发准入门控。
 
 ## 模型家族 attempt 预算
 

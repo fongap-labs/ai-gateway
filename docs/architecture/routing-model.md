@@ -8,7 +8,7 @@ Tier 顺序是产品级不变式：
 Tier 1 → Tier 2
 ```
 
-Tier 1 是免费 API Key 容量，也是日常主要层级。Tier 2 是静态 API Token 额度池，是受保护的最终兜底；会员 OAuth 订阅层和原 Tier 3 已退役，旧配置只能通过显式预检迁移。
+Tier 1 是免费 API Key 容量，也是日常主要层级。Tier 2 是付费 API Token 池，是受保护的最终兜底；会员 OAuth 订阅层已退役，旧配置只能通过显式预检迁移。
 
 OpenAI Chat Completions ↔ Anthropic Messages 回退仅在 native 路由耗尽之后才会评估。OpenAI Responses 在候选耗尽后同样参与跨协议翻译（经规范化的 IR 矩阵，与 Chat/Messages 回退同预算）。
 
@@ -165,13 +165,13 @@ Tier 1 不会增加以下机制：
 - 额外的容量字段；
 - 硬性移除最后一个健康的主候选。
 
-## Tier 2 API Token 兜底
+## Tier 2 付费 API 兜底
 
 Tier 2 使用独立的 `node-state.ts` 可靠性模型以及既有的选择器。它们可以考虑静态 priority、活动请求负载、健康/熔断状态、冷却与延迟偏好。
 
 Tier 2 不消费 Tier 1 的 TTFT、亲和或 provider-model 热度状态。
 
-它的产品角色保持明确而狭窄：Tier 2 仅使用静态 API Token 付费兜底。在没有实测需求的情况下，不要把 Tier 1 的机制复制到它们之中。
+它的产品角色保持明确而狭窄：Tier 2 仅使用付费 API Token 兜底。在没有实测需求的情况下，不要把 Tier 1 的机制复制到它们之中。
 
 ## Attempt 分配
 

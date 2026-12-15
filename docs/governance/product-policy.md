@@ -32,7 +32,7 @@ Tier 1 的工程重点应放在：
 
 ### API Token 容量 · Tier 2
 
-Tier 2 是最终的静态 API Key / API Token 额度池，承接原 Tier 3 付费 API 容量，同时保留原 Tier 2 中确实属于静态 Token 的节点。Tier 2 使用优先级、健康状态和负载的候选选择，**不使用会员订阅权益**。
+Tier 2 是最终的付费 API 额度池。Tier 2 使用优先级、健康状态和负载的候选选择。
 
 Tier 2 不接入 Claude Pro/Max、ChatGPT/Codex 或 Google 会员 OAuth，不维护会员 Token 的授权、刷新、加密存储或订阅专用 Provider Adapter。全部 Provider Token 仅通过私有执行中心的 `AIG_TIER2_CREDENTIALS_XX` Secret 分片配置；公开 Gateway 只保留节点元数据。
 
