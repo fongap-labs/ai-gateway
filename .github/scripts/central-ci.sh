@@ -47,7 +47,3 @@ fi
 # Test suites are owned by action-worker (tests/packs/ai-gateway) and run against this checkout.
 run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
 run_phase check-deploy npm run check:deploy
-
-# validate:merge is the single full gate on every path; validate:deploy is its
-# alias for the standalone deploy script. Running both here would repeat the
-# entire gate on non-PR executions.
