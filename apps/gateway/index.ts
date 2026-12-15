@@ -13,8 +13,13 @@ export default {
         const { initRustCore } = await import('./rust-core-init.ts');
         await initRustCore();
       } catch {
-        // The TypeScript control plane remains authoritative when the WASM binding
-        // is unavailable (local unit tests and non-Worker runtimes).
+        // The Rust core is the production decision path: a Workers runtime that
+        // cannot instantiate the bundled module must fail closed instead of
+        // silently serving from a second implementation.
+        return new Response(JSON.stringify({ error: { message: 'Gateway core is unavailable; retry shortly.', type: 'gateway_unavailable' } }), {
+          status: 503,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'retry-after': '5' },
+        });
       }
     }
     const now = Date.now();
