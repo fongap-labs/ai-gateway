@@ -9,6 +9,23 @@
     "baseline_frozen": false,
     "history_rewrite": false,
     "force_push": false,
+    "rollback_policy": {
+      "revision": "The dedicated rollback mechanism for this project is cancelled: no rollback capability is built, maintained or accepted as a completion prerequisite.",
+      "removed_requirements": [
+        "production version rollback",
+        "rollback capability building and verification",
+        "rollback artifact preservation",
+        "historical deployment artifact reconstruction",
+        "dedicated rollback scripts and workflows",
+        "dedicated rollback tests and governance gates",
+        "retaining TypeScript implementations, duplicate dependencies or compatibility layers for rollback",
+        "extra historical storage structures for rollback",
+        "rollback version and verification results in delivery reports"
+      ],
+      "fault_handling": "Locate the root cause, fix current main directly, verify, commit, pass the required gates, deploy the fix and continue. No force push, main reset or history rewrite.",
+      "historical_baselines": "v0.2.0, v0.2.1 and their SHAs are kept only for historical comparison, performance measurement and issue tracing.",
+      "kept": "Existing action-worker general deployment capabilities used by other repositories are not removed."
+    },
     "release_isolation": {
       "automatic_production_deploy_on_main": false,
       "deploy_manifest": ".github/deploy.json",
@@ -173,14 +190,14 @@
     {
       "id": "P01",
       "phase": "central-tooling-and-governance",
-      "description": "Audit action-worker capabilities, confirm Rust/WASM governance, main-direct gates, candidate build isolation, pinned deploy and rollback, and reuse rather than rebuild governance.",
+      "description": "Audit action-worker capabilities, confirm Rust/WASM governance, main-direct gates, candidate build isolation, pinned-SHA deploy and reuse rather than rebuild governance.",
       "dependencies": ["P00"],
       "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["7f67995a3dd4f8b70d394eabe336e72ded015c94", "eba2a8dc3885cc3456106aa3c220cdb951cc33da"],
       "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-      "acceptance_conditions": ["central CI reusable by thin workflow", "Rust/WASM build and compatibility check present", "candidate build and production release separated", "pinned-SHA deploy and rollback present"],
+      "acceptance_conditions": ["central CI reusable by thin workflow", "Rust/WASM build and compatibility check present", "candidate build and production release separated", "pinned-SHA deploy present"],
       "resource_budget": "No runtime change; governance wiring only",
       "ci_result": "validate-merge exit 0; remote CI Evidence and Main Write Guard success",
       "verification_evidence": ".github/workflows/ci.yml; .github/deploy.json; docs/operations/deployment.md; scripts/deploy.sh; scripts/deployment-recovery.ts",
@@ -292,17 +309,17 @@
     {
       "id": "P08",
       "phase": "production-cutover",
-      "description": "After full acceptance and approval, record pre-cutover SHA, keep a rollback artifact, run controlled deployment verification, cut over, verify live state and clean temporary resources.",
+      "description": "After full acceptance and approval, record the pre-cutover SHA, run controlled deployment verification, cut over, verify live state and clean temporary resources.",
       "dependencies": ["P07"],
       "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["43059c781c3555daa04da855ce98f2979efa5f57"],
       "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
-      "acceptance_conditions": ["full acceptance passed", "explicit approval", "rollback artifact saved", "controlled deployment verified", "live readiness SHA matches"],
+      "acceptance_conditions": ["full acceptance passed", "explicit approval", "controlled deployment verified", "live readiness SHA matches"],
       "resource_budget": "production environment and Cloudflare credentials required",
       "ci_result": "deploy run 49428248025 success; post-deploy health verification passed",
-      "verification_evidence": "https://api.135468.xyz/health/ready returns build 43059c781c3555daa04da855ce98f2979efa5f57, ready, not degraded; deploy run https://github.com/fongap-labs/action-worker/actions/runs/49428248025; rollback path scripts/deployment-recovery.ts with pre-deploy version UUID record",
+      "verification_evidence": "https://api.135468.xyz/health/ready returns build 43059c781c3555daa04da855ce98f2979efa5f57, ready, not degraded; deploy run https://github.com/fongap-labs/action-worker/actions/runs/49428248025",
       "unresolved_issues": ["Cloudflare CPU, memory and storage counters still need account-side telemetry"],
       "next_task": null
     }
