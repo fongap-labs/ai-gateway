@@ -6,8 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectRoute } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
+import { redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { KEY_GROUPS } from '../src/config/access-keys.ts';
-import { redistributeUnusedTierAttempts } from '../src/request/tier-loop.ts';
 import {
   confirmPublishedIdentity,
   confirmRestoredIdentity,
@@ -117,8 +117,8 @@ for (const [app, name] of [
   );
 }
 const countRuns = (command, text) => command.split(text).length - 1;
-assert.equal(pkg.scripts?.['check:deploy'], 'npm run build', 'check:deploy must delegate to the single build definition');
-assert.ok((pkg.scripts?.['build'] || '').includes('deploy --dry-run'), 'build must produce deployable Wrangler bundles');
+assert.equal(pkg.scripts?.['build'], 'npm run check:deploy', 'build must delegate to the single Wrangler bundle definition');
+assert.ok((pkg.scripts?.['check:deploy'] || '').includes('deploy --dry-run'), 'check:deploy must produce deployable Wrangler bundles');
 for (const gate of ['validate:merge', 'validate:deploy']) {
   const command = validationGateCommands[gate];
   assert.equal(countRuns(command, 'check-two-tier-runtime.ts'), 1, `${gate} must run the two-tier contract once`);

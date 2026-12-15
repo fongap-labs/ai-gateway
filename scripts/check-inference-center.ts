@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { attemptNode } from '../apps/gateway/attempt/dispatch.ts';
 import { resolvePhysicalModel, servesModel } from '../packages/config-core/registry.ts';
 import { executeNative } from '../packages/execution-core/native.ts';
 import { preDispatchProblem, problem } from '../packages/execution-core/response.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { getLimits } from '../src/config/timeouts.ts';
 import { handleInferenceCenterRequest } from '../src/inference/inference-center-entry.ts';
-import { attemptNode } from '../src/request/attempt/dispatch.ts';
 
 assert.equal(typeof executeNative, 'function', 'Both centers must use a single neutral physical executor');
 assert.equal(problem(403, 'center_unauthorized').status, 403, 'Neutral private errors retain their status contract');

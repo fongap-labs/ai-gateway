@@ -1,25 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import {
-  replyToAnthropicObject as ownerAnthropic,
-  replyToChatObject as ownerChat,
-  replyFromNativeObject as ownerFrom,
-  replyToObject as ownerRender,
-  replyToResponsesObject as ownerResponses,
-} from '../apps/inference/conversion/response.ts';
-import {
-  replyToAnthropicObject as compatAnthropic,
-  replyToChatObject as compatChat,
-  replyFromNativeObject as compatFrom,
-  replyToObject as compatRender,
-  replyToResponsesObject as compatResponses,
-} from '../src/conversion/matrix/pipeline.ts';
-
-assert.strictEqual(compatFrom, ownerFrom);
-assert.strictEqual(compatAnthropic, ownerAnthropic);
-assert.strictEqual(compatChat, ownerChat);
-assert.strictEqual(compatRender, ownerRender);
-assert.strictEqual(compatResponses, ownerResponses);
+import { replyToObject as ownerRender } from '../packages/conversion-core/matrix/response.ts';
 
 const reply = {
   id: 'object-test',

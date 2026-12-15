@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { decodeFramedInferenceResponse } from '../apps/gateway/transport/inference-stream-client.ts';
-import { buildFramedMatrixResponse } from '../apps/inference/conversion/framed-stream.ts';
 import {
   encodeInferenceFrame,
   frameInferenceStream,
@@ -9,6 +8,7 @@ import {
   INFERENCE_FRAMED_STREAM_FORMAT,
   unframeInferenceStream,
 } from '../packages/contracts/inference-stream-frames.ts';
+import { buildFramedMatrixResponse } from '../packages/conversion-core/matrix/framed-stream.ts';
 
 const encoder = new TextEncoder();
 function source(bytes) {

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { InferenceCenterUnavailable } from '../apps/gateway/transport/inference-client-request.ts';
+import { checkInferenceConversion } from '../apps/gateway/transport/inference-preflight-client.ts';
 import { buildInferencePreflightHeaders, INFERENCE_PREFLIGHT_PATH } from '../packages/contracts/conversion-preflight.ts';
 import { parseTraceparent, traceIdForRequest } from '../packages/contracts/trace-context.ts';
 import { highRiskSemanticLoss } from '../packages/conversion-core/fidelity-policy.ts';
 import { ConversionError } from '../packages/conversion-core/validation.ts';
 import { handleInferenceCenterRequest } from '../src/inference/inference-center-entry.ts';
-import { InferenceCenterUnavailable } from '../src/inference/inference-client-request.ts';
-import { checkInferenceConversion } from '../src/inference/inference-preflight-client.ts';
 
 const key = 'local-inference-preflight-contract-auth-key-32';
 const requestId = '12345678-1234-4234-8234-123456789012';

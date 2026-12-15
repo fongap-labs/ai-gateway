@@ -8,7 +8,6 @@ import {
   FIRST_EVENT_MAX_SSE_LINE as ownedLimit,
   createSseScanner as ownedScanner,
 } from '../packages/transport/sse.ts';
-import { convertSseStream as legacyRelay } from '../src/conversion/sse.ts';
 import { markSyntheticClientStreamHeaders as legacyMarker } from '../src/stream/client-lifecycle.ts';
 import {
   readWithDeadline as legacyDeadline,
@@ -17,7 +16,6 @@ import {
   createSseScanner as legacyScanner,
 } from '../src/stream/guard.ts';
 
-assert.strictEqual(ownedRelay, legacyRelay);
 assert.strictEqual(ownedMarker, legacyMarker);
 assert.strictEqual(ownedScanner, legacyScanner);
 assert.strictEqual(ownedDeadlineReader, legacyDeadlineReader);
@@ -244,4 +242,4 @@ assert.equal(
   ),
   'x',
 );
-console.log('Shared SSE parser, relay, deadline, synthetic marker and legacy function identity passed.');
+console.log('Shared SSE parser, relay, deadline and synthetic marker passed.');

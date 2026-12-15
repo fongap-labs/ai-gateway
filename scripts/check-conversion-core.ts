@@ -12,33 +12,13 @@ for (const [surface, expected] of [
   assert.equal(protocolForSurface(surface), expected, `Execution surface map mismatch: ${surface}`);
 }
 
-for (const unit of ['ir', 'budget', 'diag', 'result', 'validation']) {
+for (const unit of ['ir', 'budget', 'result', 'validation']) {
   const packageModule = await import(`../packages/conversion-core/${unit}.ts`);
   const oldPath = ['ir', 'budget', 'diag'].includes(unit) ? `../src/conversion/matrix/${unit}.ts` : `../src/conversion/${unit}.ts`;
   const compatibilityModule = await import(oldPath);
   assert.deepEqual(Object.keys(compatibilityModule).sort(), Object.keys(packageModule).sort(), `Export inventory drift: ${unit}`);
   for (const name of Object.keys(packageModule)) {
     assert.equal(compatibilityModule[name], packageModule[name], `Duplicate implementation: ${unit}.${name}`);
-  }
-}
-
-for (const unit of [
-  'anthropic-stream',
-  'anthropic',
-  'chat-stream',
-  'chat',
-  'framed-stream',
-  'request',
-  'response',
-  'responses-stream',
-  'responses',
-  'stream',
-]) {
-  const canonical = await import(`../packages/conversion-core/matrix/${unit}.ts`);
-  const facade = await import(`../apps/inference/conversion/${unit}.ts`);
-  assert.deepEqual(Object.keys(facade).sort(), Object.keys(canonical).sort(), `Matrix facade export drift: ${unit}`);
-  for (const name of Object.keys(canonical)) {
-    assert.equal(facade[name], canonical[name], `Matrix implementation identity drift: ${unit}.${name}`);
   }
 }
 
@@ -56,7 +36,6 @@ for (const [legacy, canonical] of [
   ['src/protocol/openai.ts', 'packages/protocol-core/openai.ts'],
   ['src/transport/index.ts', 'packages/transport/provider-routing.ts'],
   ['src/types/upstream-processing.ts', 'packages/contracts/upstream-processing.ts'],
-  ['src/utils/trim.ts', 'packages/config-core/trim.ts'],
 ]) {
   const oldOwner = await import(`../${legacy}`);
   const newOwner = await import(`../${canonical}`);
