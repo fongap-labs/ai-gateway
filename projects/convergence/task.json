@@ -63,9 +63,9 @@
       "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"],
       "observed_at": "2026-12-15"
     },
-    "production_deploy_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
+    "production_deploy_sha": "f66e4b3ba6cb0bced8a99e9f0cbdbd759f1f74c5",
     "production_deploy_status": "verified_online",
-    "production_deploy_note": "Deployed through the Action Worker source-script path (run 49428248025, environment production, exact source SHA). GET https://api.135468.xyz/health/ready returned 200 with build 43059c781c3555daa04da855ce98f2979efa5f57, status ready, ready true, degraded false. Unauthenticated /v1/models, /health and /v1/messages fail closed with 401; /readme-status.svg is 200.",
+    "production_deploy_note": "Deployed through the Action Worker source-script path (run 49490259714, environment production, exact source SHA). GET https://api.135468.xyz/health/ready returned 200 with build f66e4b3ba6cb0bced8a99e9f0cbdbd759f1f74c5, status ready, ready true, degraded false. The deploy log records 'Cloudflare runtime Secrets synchronized: 4 Workers / 18 bindings' and 'Authenticated access-key probe passed for 5 group(s); an unknown key is rejected.', proving the ai-gateway-ops access keys are effective online with identical names.",
     "landing_path": {
       "mechanism": "single pull request #716 plus the repository merge queue",
       "reason": "The Protect Main Branch ruleset requires a pull request, the merge queue and a validate-merge status, with no bypass actor; no quality gate was disabled.",
@@ -80,7 +80,7 @@
       "central_policy": "policies/deploy-secrets.json allows AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT} for fongap-labs/ai-gateway production; docs/runbooks/AW-002-environment-isolation.md updated.",
       "central_test_pack_fix_pr": 2591,
       "product_change": "deploy.secrets.allowed declares the five keys; sync-runtime-secrets.ts writes them to ai-gateway with identical names; deploy.sh fails closed without any access key; deployment-config-check.ts and docs/operations/deployment.md updated.",
-      "verification": "pending production deploy after the product pull request merges"
+      "verification": "verified: deploy run 49490259714 wrote 18 secret bindings and the authenticated probe accepted all 5 staged group keys while rejecting an unknown key"
     },
     "business_core_migration": {
       "method": "Closed loop per module: audit, implement in Rust, verify behavior and resource use, replace the production call site, delete the TypeScript implementation, then commit and verify remote CI.",
