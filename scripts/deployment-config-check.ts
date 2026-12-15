@@ -21,6 +21,7 @@ import {
   buildWranglerConfig,
   DEFAULT_OPTIMAL_VARS,
   normalizeNodeConfigJsonText as deploymentNormalizeNodeJson,
+  verifyAccessKeys,
   verifyRemote,
 } from './github-deployment-config.ts';
 import { normalizeNodeConfigJsonText } from './node-config-json-normalizer.ts';
@@ -431,6 +432,38 @@ try {
   globalThis.fetch = previousFetch;
 }
 
+const probeCalls = [];
+const probeFetch = async (input, init) => {
+  const authorization = new Headers(init?.headers).get('authorization');
+  probeCalls.push({ url: String(input), authorization });
+  if (authorization === 'Bearer valid-air-key' || authorization === 'Bearer valid-max-key') {
+    return Response.json({ object: 'list', data: [] });
+  }
+  return Response.json({ error: { message: 'authentication_error' } }, { status: 401 });
+};
+const probeEnv = {
+  AIG_PUBLIC_URL: 'https://gateway.example.test/',
+  AIG_ACCESS_KEY_AIR: 'valid-air-key',
+  AIG_ACCESS_KEY_MAX: 'valid-max-key',
+};
+assert.deepEqual(await verifyAccessKeys(probeEnv, probeFetch), { checked: 2 });
+assert.deepEqual(
+  probeCalls.map((call) => call.url),
+  ['https://gateway.example.test/v1/models', 'https://gateway.example.test/v1/models', 'https://gateway.example.test/v1/models'],
+);
+assert.equal(probeCalls.at(-1)?.authorization, 'Bearer invalid-deploy-probe-key', 'the last probe must be an unknown key');
+await assert.rejects(
+  () =>
+    verifyAccessKeys(probeEnv, async (_input, init) =>
+      new Headers(init?.headers).get('authorization') === 'Bearer valid-air-key'
+        ? Response.json({}, { status: 401 })
+        : Response.json({}, { status: 401 }),
+    ),
+  /Authenticated probe failed/,
+);
+await assert.rejects(() => verifyAccessKeys(probeEnv, async () => Response.json({}, { status: 200 })), /unknown Gateway access key must be rejected/);
+assert.deepEqual(await verifyAccessKeys({ AIG_PUBLIC_URL: 'https://gateway.example.test' }, probeFetch), { checked: 0 });
+
 assert.ok(deploySecretScope.includes('CLOUDFLARE_ACCOUNT_ID'), 'CLOUDFLARE_ACCOUNT_ID must stay declared for the control-plane alias to inject it');
 for (const forbidden of ['AW_CONTROL_TOKEN', 'AW_ADMIN_TOKEN', 'AW_DISPATCH_TOKEN']) {
   assert.equal(deploySecretScope.includes(forbidden), false, `deploy secret scope must not expose ${forbidden}`);
@@ -516,6 +549,7 @@ assert.doesNotMatch(deployScript, /--secrets-file|gateway-secrets\.json/);
 assert.match(deployScript, /cloudflare-wrangler\.ts deploy/);
 assert.match(deployScript, /cloudflare-wrangler\.ts rollback/);
 assert.match(deployScript, /persistent-deployment\.ts health-check/);
+assert.match(deployScript, /github-deployment-config\.ts verify-access-keys/);
 assert.match(deployScript, /DEPLOY_SOURCE_SHA/);
 assert.ok(deployScript.includes('deployment-recovery.ts snapshot'));
 assert.ok(deployScript.includes('deployment-recovery.ts capture-published'));

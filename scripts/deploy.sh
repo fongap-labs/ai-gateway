@@ -182,8 +182,15 @@ if [[ "$health_ok" != "true" ]]; then
   exit 1
 fi
 
-node scripts/deployment-recovery.ts verify-published "$recovery_evidence"
+# Prove the staged access keys are effective on the deployed Worker. Only
+# /v1/models is read, so no upstream is called and no quota is spent.
+probe_access_keys() (
+  export "${access_key_names[@]}"
+  exec node scripts/github-deployment-config.ts verify-access-keys
+)
+probe_access_keys
 
+node scripts/deployment-recovery.ts verify-published "$recovery_evidence"
 if [[ -f "$RUNNER_TEMP/deployment-summary.txt" ]]; then
   {
     echo "## AI Gateway deployment"
