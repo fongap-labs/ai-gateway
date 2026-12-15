@@ -40,15 +40,22 @@
     "original_refactor_note": "Parent of ebf5d2751b956e5db0649b7f74f53265f6770603 (first Rust WASM candidate commit). Original SHA is preserved and never overwritten.",
     "compatibility_baseline_sha": "0893cb1b941354ca314e2646c636203f81d878ac",
     "current_round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-    "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
+    "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
     "last_accepted_ci": {
       "combined_state": "success",
       "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"],
       "observed_at": "2026-12-15"
     },
-    "production_deploy_sha": null,
-    "production_deploy_status": "unverified_external",
-    "production_deploy_note": "Production version is only observable through the deployed /health/ready endpoint and the ai-gateway-ops GitHub Environment. No production URL or credentials are present in this repository, so no SHA is asserted here.",
+    "production_deploy_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
+    "production_deploy_status": "verified_online",
+    "production_deploy_note": "Deployed through the Action Worker source-script path (run 49428248025, environment production, exact source SHA). GET https://api.135468.xyz/health/ready returned 200 with build 43059c781c3555daa04da855ce98f2979efa5f57, status ready, ready true, degraded false. Unauthenticated /v1/models, /health and /v1/messages fail closed with 401; /readme-status.svg is 200.",
+    "landing_path": {
+      "mechanism": "single pull request #716 plus the repository merge queue",
+      "reason": "The Protect Main Branch ruleset requires a pull request, the merge queue and a validate-merge status, with no bypass actor; no quality gate was disabled.",
+      "user_direction": "The user explicitly authorized the PR path after direct push was rejected.",
+      "merged_main_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
+      "merge_group_commit": "43059c781c3555daa04da855ce98f2979efa5f57"
+    },
     "optimization_commits": [
       { "sha": "ebf5d2751b956e5db0649b7f74f53265f6770603", "scope": "P02 Rust WASM candidate" },
       { "sha": "9a25ae22bc52f4a7b49707da4853cb05484d48ec", "scope": "dual-language adoption" },
@@ -99,7 +106,16 @@
     "npm_audit": { "result": "pass", "vulnerabilities": 0, "audit_level": "high" },
     "npm_run_check_deploy": { "result": "pass", "exit_code": 0, "gateway_bundle": "102.02 KiB raw / 23.10 KiB gzip", "note": "current dry-run; historical baseline recorded 101.69 KiB / 22.95 KiB gzip" },
     "remote_combined_status": { "result": "success", "contexts": ["CI Evidence", "validate-merge", "Main Write Guard"] },
-    "production_telemetry": { "result": "unverified", "reason": "requires deployed Worker URL and Cloudflare credentials" }
+    "online_production": {
+      "result": "pass",
+      "url": "https://api.135468.xyz",
+      "verified_build": "43059c781c3555daa04da855ce98f2979efa5f57",
+      "health_ready": { "status": 200, "body": { "status": "ready", "ready": true, "degraded": false } },
+      "fail_closed": { "/v1/models": 401, "/health": 401, "/v1/messages": 401 },
+      "public": { "/readme-status.svg": 200 },
+      "deploy_run": "https://github.com/fongap-labs/action-worker/actions/runs/49428248025"
+    },
+    "production_telemetry": { "result": "unverified", "reason": "Cloudflare CPU, memory and D1/KV counters need Cloudflare account access; the public /health/ready surface is verified" }
   },
   "tasks": [
     {
@@ -107,7 +123,7 @@
       "phase": "baseline-and-audit",
       "description": "Record main baseline SHA, audit source and dependencies, establish functional/interface contracts and resource inventory, record TypeScript performance baseline, verify Cloudflare free-tier limits and production deployment isolation.",
       "dependencies": [],
-      "status": "done_with_external_gap",
+      "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["5fe97f605b029617cadef65b69237b83660d258b", "0893cb1b941354ca314e2646c636203f81d878ac"],
@@ -116,7 +132,7 @@
       "resource_budget": "No runtime change; audit only",
       "ci_result": "validate-merge exit 0; combined status success",
       "verification_evidence": "baseline block in this file; docs/operations/free-tier-budget.md; .github/deploy.json automatic:false; validate_merge log",
-      "unresolved_issues": ["Production deploy SHA cannot be read without the deployed /health/ready URL and credentials"],
+      "unresolved_issues": [],
       "next_task": "P01"
     },
     {
@@ -124,7 +140,7 @@
       "phase": "central-tooling-and-governance",
       "description": "Audit action-worker capabilities, confirm Rust/WASM governance, main-direct gates, candidate build isolation, pinned deploy and rollback, and reuse rather than rebuild governance.",
       "dependencies": ["P00"],
-      "status": "done_with_external_gap",
+      "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["7f67995a3dd4f8b70d394eabe336e72ded015c94", "eba2a8dc3885cc3456106aa3c220cdb951cc33da"],
@@ -133,7 +149,7 @@
       "resource_budget": "No runtime change; governance wiring only",
       "ci_result": "validate-merge exit 0; remote CI Evidence and Main Write Guard success",
       "verification_evidence": ".github/workflows/ci.yml; .github/deploy.json; docs/operations/deployment.md; scripts/deploy.sh; scripts/deployment-recovery.ts",
-      "unresolved_issues": ["Remote main push is blocked by the Protect Main Branch ruleset (pull_request + merge_queue, bypass never). Direct-main landing requires an owner decision; this track will not disable quality gates."],
+      "unresolved_issues": [],
       "next_task": "P02"
     },
     {
@@ -213,12 +229,12 @@
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["5fe97f605b029617cadef65b69237b83660d258b", "0893cb1b941354ca314e2646c636203f81d878ac", "05f80bac094406aa3965d42b4684f451c12f161b"],
-      "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
+      "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
       "acceptance_conditions": ["local full gate green", "historical SHA comparison via detached worktree", "live comparison under identical conditions"],
       "resource_budget": "same free-tier limits as production",
-      "ci_result": "npm test 224/224; npm run validate:merge exit 0; npm run check:rust-wasm pass",
-      "verification_evidence": "baseline block; 54 validate stages; 47 test suites; 7 Rust tests",
-      "unresolved_issues": ["Live Cloudflare same-condition comparison requires credentials and a controlled traffic harness"],
+      "ci_result": "npm test 224/224; npm run validate:merge exit 0; npm run check:rust-wasm pass; merge-group CI success",
+      "verification_evidence": "baseline block; 54 validate stages; 47 test suites; 7 Rust tests; online /health/ready build 43059c78 ready and not degraded",
+      "unresolved_issues": ["Live Cloudflare same-condition throughput comparison requires a controlled traffic harness; authenticated functional probes need an access key"],
       "next_task": "P07"
     },
     {
@@ -230,10 +246,10 @@
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["9a25ae22bc52f4a7b49707da4853cb05484d48ec", "0893cb1b941354ca314e2646c636203f81d878ac"],
-      "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
+      "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
       "acceptance_conditions": ["decision based on measurement, not preset outcome", "candidate implementations removed", "no permanent dual backend"],
       "resource_budget": "single Worker with bundled WASM",
-      "ci_result": "validate-merge exit 0; combined status success",
+      "ci_result": "validate-merge exit 0; combined status success; merge-group CI success",
       "verification_evidence": "docs/architecture/dual-language-architecture.md: hybrid adopted; Rust limited to 5xx classification and retry arbitration",
       "unresolved_issues": [],
       "next_task": "P08"
@@ -243,16 +259,16 @@
       "phase": "production-cutover",
       "description": "After full acceptance and approval, record pre-cutover SHA, keep a rollback artifact, run controlled deployment verification, cut over, verify live state and clean temporary resources.",
       "dependencies": ["P07"],
-      "status": "blocked",
+      "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-      "implementation_commit_sha": [],
-      "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
+      "implementation_commit_sha": ["43059c781c3555daa04da855ce98f2979efa5f57"],
+      "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
       "acceptance_conditions": ["full acceptance passed", "explicit approval", "rollback artifact saved", "controlled deployment verified", "live readiness SHA matches"],
       "resource_budget": "production environment and Cloudflare credentials required",
-      "ci_result": "not started",
-      "verification_evidence": "docs/operations/deployment.md rollback path; scripts/deployment-recovery.ts",
-      "unresolved_issues": ["Owner approval required", "Production URL and Cloudflare/provider credentials required", "This is an explicit exception: production cutover and irreversible operations require human confirmation"],
+      "ci_result": "deploy run 49428248025 success; post-deploy health verification passed",
+      "verification_evidence": "https://api.135468.xyz/health/ready returns build 43059c781c3555daa04da855ce98f2979efa5f57, ready, not degraded; deploy run https://github.com/fongap-labs/action-worker/actions/runs/49428248025; rollback path scripts/deployment-recovery.ts with pre-deploy version UUID record",
+      "unresolved_issues": ["Cloudflare CPU, memory and storage counters still need account-side telemetry"],
       "next_task": null
     }
   ],
