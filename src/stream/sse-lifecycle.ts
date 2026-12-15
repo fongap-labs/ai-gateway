@@ -21,6 +21,8 @@ export class SseLifecycleObserver {
   private _bytesAfterTerminal = false;
   private pending = new Uint8Array(0);
   private pendingLength = 0;
+  private scannedLength = 0;
+  private eventStart = 0;
   private legacyMode = false;
   private readonly protocol: SseProtocol;
   private readonly strictDataValidation: boolean;
@@ -78,38 +80,72 @@ export class SseLifecycleObserver {
     }
     this.appendPending(bytes);
     if (this.pendingLength > MAX_PENDING_BYTES) {
-      // A stream without event boundaries must not grow memory: the legacy
-      // line loop drops oversized frames and keeps the observation bounded.
-      this.legacyMode = true;
-      const overflow = this.takePending();
-      this.pushDecodedBytes(overflow);
+      this.dropOversizedPending();
       return;
     }
-    const scan = rustSseScan(this.pending.subarray(0, this.pendingLength));
+    this.scanNewBytes();
+    if (this._terminal) {
+      if (this.pendingLength > 0) this._bytesAfterTerminal = true;
+      this.pendingLength = 0;
+    }
+  }
+
+  /**
+   * Scans only the bytes appended since the previous call. The pending buffer
+   * starts at an event boundary, so the scan resumes at the last scanned
+   * offset (aligned to a line start) instead of rescanning the whole event.
+   */
+  private scanNewBytes(): void {
+    let base = this.scannedLength;
+    if (base >= this.pendingLength) return;
+    if (base > 0 && this.pending[base - 1] !== 0x0a) {
+      const newline = this.pending.indexOf(0x0a, base);
+      if (newline < 0) {
+        this.scannedLength = this.pendingLength;
+        return;
+      }
+      base = newline + 1;
+    }
+    const scan = rustSseScan(this.pending.subarray(base, this.pendingLength));
     if (!scan) {
       this.legacyMode = true;
       const legacy = this.takePending();
+      this.scannedLength = 0;
+      this.eventStart = 0;
       this.pushDecodedBytes(legacy);
       return;
     }
     if (scan.events > 0) {
       const spans = scan.spans;
+      let consumed = this.eventStart;
       for (let index = 0; index < scan.events; index++) {
-        const start = spans[index * 2] as number;
-        const end = spans[index * 2 + 1] as number;
-        const text = this.byteDecoder.decode(this.pending.subarray(start, end), { stream: true });
+        const end = base + (spans[index * 2 + 1] as number);
+        const text = this.byteDecoder.decode(this.pending.subarray(this.eventStart, end), { stream: true });
         this.consumeEventText(text);
+        this.eventStart = end;
+        consumed = end;
         if (this._terminal) {
           if (end < this.pendingLength || index + 1 < scan.events) this._bytesAfterTerminal = true;
           break;
         }
       }
-      this.shiftPending(scan.consumed);
+      this.shiftPending(consumed);
+      this.scannedLength = 0;
+      this.eventStart = 0;
+      if (this._terminal) return;
     }
-    if (this._terminal) {
-      if (this.pendingLength > 0) this._bytesAfterTerminal = true;
-      this.pendingLength = 0;
-    }
+    this.scannedLength = this.pendingLength;
+  }
+
+  private dropOversizedPending(): void {
+    // A stream without event boundaries must not grow memory: drop the frame
+    // and keep only the tail of the current line.
+    this.dropFrame();
+    const lastNewline = this.pending.lastIndexOf(0x0a, this.pendingLength - 1);
+    const keepFrom = lastNewline >= 0 ? lastNewline + 1 : this.pendingLength;
+    this.shiftPending(keepFrom);
+    this.scannedLength = 0;
+    this.eventStart = 0;
   }
 
   private appendPending(bytes: Uint8Array): void {
