@@ -16,7 +16,7 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 | Tier 1 | 免费 API Key 额度池，优先消费 | P2C、TTFT、软亲和、额度/429 恢复 |
 | Tier 2 | API Token 额度池，最终兜底 | 优先级、健康、冷却、请求负载与 LRU |
 
-请求顺序固定为 **Tier 1 → Tier 2**。重试与对冲均服从请求总预算及当前协议、模型资格约束，不允许增加物理请求预算。Tier 2 的凭据来自静态 `AIG_TIER2_CREDENTIALS_*` Secrets，不使用会员登录、OAuth Token、订阅刷新或第三层兼容路由。
+请求顺序固定为 **Tier 1 → Tier 2**。重试与对冲均服从请求总预算及当前协议、模型资格约束，不允许增加物理请求预算。Tier 2 的凭据来自 `AIG_TIER2_CREDENTIALS_*` Secrets，不使用会员登录或 OAuth Token。
 
 ## 请求流程
 
@@ -42,7 +42,7 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 
 ## 当前不变式
 
-- `Tier = 1 | 2`，`TIER_ORDER = [1, 2]`。旧 Tier 3 配置不得静默失效，旧 Tier 2 会员节点不得进入新 API Token 池。
+- `Tier = 1 | 2`，`TIER_ORDER = [1, 2]`。旧配置不得静默失效，旧会员节点不得进入付费 API 池。
 - 所有新节点需显式 `base_url`、模型映射及私有中心静态凭据。账号级 JSON 不得含 Secret 或声明协议/surface。
 - `/oauth/*` 固定拒绝；不保留旧会员 Token 存储、刷新、Provider OAuth 配置或隐藏启用开关。
 - 对旧订阅配置只做迁移识别和拒绝，不自动清除旧 Cloudflare Secrets 或历史 D1 记录。
@@ -50,7 +50,7 @@ AI Gateway 采用小内核、独立能力中心和两层额度调度。Gateway �
 
 ## 配置权威来源
 
-节点配置来自 `AIG_TIER{1,2}_NODES_XX`，其私有凭据来自 `AIG_TIER{1,2}_CREDENTIALS_XX`。逻辑模型、策略与协议后备来自单一配置加载器；旧 `tier3` 重试预算和对冲目标必须显式迁移。仍使用旧配置的运营者可参考[配置文档](../operations/configuration.md)生成本地迁移报告。
+节点配置来自 `AIG_TIER{1,2}_NODES_XX`，其私有凭据来自 `AIG_TIER{1,2}_CREDENTIALS_XX`。逻辑模型、策略与协议后备来自单一配置加载器；旧的重试预算和对冲目标必须显式迁移。仍使用旧配置的运营者可参考[配置文档](../operations/configuration.md)生成本地迁移报告。
 
 ## 稳定期
 

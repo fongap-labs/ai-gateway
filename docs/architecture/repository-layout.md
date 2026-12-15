@@ -87,7 +87,7 @@ docs/                        长期有效的当前文档
 - `src/reliability/tier1-state.ts`：isolate 本地的 in-flight、被动 TTFT、冷却、半开与自适应限流状态。
 - `src/reliability/tier1-heat.ts`：有界的 provider-model 热度与 hedge/剩余容量保护。
 
-Tier 1 的访问密钥分组仅用于授权，不拥有调度优先级路径。Tier 2 静态 API Token 池保留独立的健康/优先级候选选择与可靠性状态，不接入会员订阅 Token。
+Tier 1 的访问密钥分组仅用于授权，不拥有调度优先级路径。Tier 2 付费 API 池保留独立的健康/优先级候选选择与可靠性状态。
 
 ## 兼容入口与退役顺序
 

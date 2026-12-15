@@ -14,8 +14,8 @@ Cloudflare Workers 已内置 OpenTelemetry 自动追踪和自定义 Span。本�
 
 | 来源 | 用途 |
 | --- | --- |
-| `AIG_TIER{1,2}_NODES_01..10` | 现行两层非敏感账号/节点定义；原 Tier 3 仅用于历史迁移预检，禁止作为运行时变量 |
-| `AIG_TIER{1,2}_CREDENTIALS_01..10` | 私有执行中心按 Tier + 节点 ID 绑定的静态 Token Secret；原 Tier 3 分片不得直接保留在新运行时 |
+| `AIG_TIER{1,2}_NODES_01..10` | 现行两层非敏感账号/节点定义；旧三层配置仅用于历史迁移预检，禁止作为运行时变量 |
+| `AIG_TIER{1,2}_CREDENTIALS_01..10` | 私有执行中心按 Tier + 节点 ID 绑定的静态 Token Secret；旧三层分片不得直接保留在新运行时 |
 | `AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT}` | 网关访问密钥 |
 | `AIG_ACCESS_MODELS_{AIR,PRO,MAX,ULTRA,AGENT}` | 按分组划分的逻辑模型允许列表 |
 | `AIG_MODELS_CONFIG` | 可选的逻辑模型元数据/能力声明 |
@@ -152,13 +152,13 @@ Tier 1 → Tier 2
 ```
 
 - Tier 1：免费或实际上免费的容量；可靠性工作的主要关注点。
-- Tier 2：静态 API Token 额度池，作为免费池耗尽后的最终兜底。
+- Tier 2：付费 API 额度池，作为免费池耗尽后的最终兜底。
 
 ## 旧会员订阅层退役
 
 旧会员订阅代理、OAuth、Token 刷新及专有适配器已删除。所有 `/oauth/*` 路由返回 404。旧 `AIG_OAUTH_*`、`AIG_TOKEN_ENCRYPTION_KEY` 和 `AIG_IS_SUBSCRIPTION_ENABLED` 配置被拒绝，不可重新启用。
 
-仍持有旧 Tier 3 配置的运营者可选用只读报告梳理节点和策略映射：
+仍持有旧三层配置的运营者可选用只读报告梳理节点和策略映射：
 
 ```bash
 npm run config:cutover:plan -- --tier1 ./old-tier1.json --tier2 ./old-tier2.json --tier3 ./old-tier3.json --credential-index ./credential-ids.json --policies ./old-policies.json --model-catalog ./old-model-catalog.json

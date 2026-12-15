@@ -12,7 +12,7 @@
 | Generation Center | 私有生成能力执行与结果归一化；只持有生成所需 Provider 凭据。 |
 | Operations | 由默认 Gateway Worker 的 `scheduled` 导出调用；复用同一 `TOKEN_STATS_DB` 绑定，不是独立 Worker，也没有公开 `fetch` 路由或 Provider 凭据。 |
 
-当前运行时固定为 Tier 1 免费 API Key → Tier 2 API Token；无旧会员 OAuth 执行，也无 Tier 3。Perception 不增加 OCR 专用接口，也不实现 audio/video 处理。
+当前运行时固定为 Tier 1 免费 API Key → Tier 2 付费 API；无旧会员 OAuth 执行。Perception 不增加 OCR 专用接口，也不实现 audio/video 处理。
 
 ## 拓扑与数据边界
 
@@ -75,7 +75,7 @@ content-type: application/json
 
 ## 模型与额度
 
-- 请求按 Tier 1 免费 API Key → Tier 2 静态 API Token 有界回退；Tier 2 是终点，不存在会员 OAuth 额度或隐式 Tier 3。旧 Tier 3 配置在预检中必须显式迁移。
+- 请求按 Tier 1 免费 API Key → Tier 2 付费 API 有界回退；Tier 2 是终点，不存在会员 OAuth 额度。
 - 模型资格与回退候选由当前模型目录和 Gateway 有界策略共同决定；只使用目录中已配置的逻辑模型 ID。变更候选关系时更新配置校验与请求合同，不把运营者模型别名写入文档或代码。
 - 额度来源包含运营者硬配置、上游可信的窗口信号及 429 冷却；未知额度不得当成无限或确定的 0。
 - isolate 本地计数与 KV 提示**不是全局硬限流**。若未来需要跨中心、跨隔离实例的严格原子额度，先给出成本与负载证据，再使用独立的原子协调机制，不在热路径对每条流写 D1。

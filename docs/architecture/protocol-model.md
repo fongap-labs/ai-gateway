@@ -10,8 +10,6 @@ ai-gateway 支持两个协议族：OpenAI 与 Anthropic。账号级 Node Config 
 
 节点级不存在 `protocol` 或 `surfaces` 覆盖项。如果某个 provider 需要不同的线协议契约，应修改 Provider Profile，而不是在账号记录中重复编写传输结构。
 
-订阅后端可能使用私有线协议（例如 Google Code Assist 的 `v1internal` `generateContent`）。声明了 `wire` 的订阅适配器，负责在 `src/subscription/` 与 dispatch 层内部完成与其节点原生协议之间的转换；网关的两个原生协议族以及通用 transport/conversion 层保持不变。私有线协议绝不会泄漏到非订阅流量中。
-
 ## 原生 surface
 
 | 客户端路径 | 协议 | 原生上游路径 |
@@ -194,7 +192,7 @@ Chat 和 Messages 的已分类网关错误还在 `error.details` 中提供 `gate
 - `/v1/models` 不列出内部模型，普通聊天接口对仅输出图片的模型直接返回 400，不进行上游 dispatch。
 - `modalities.input=["text"]`、`modalities.output=["image"]` 与 `visibility="internal"` 是图片请求的硬性门禁；未配置的旧别名无法自动获得图片权限。
 - `n=1`，仅允许 `b64_json`，尺寸仅接受 `1024x1024`、`1024x1536`、`1536x1024`。未知字段直接拒绝。
-- 图片上游只能用明确声明原生图片 surface 的 Provider：`openai-image`、`google-image`、`cloudflare-image`。`google`、通用聊天兼容节点、OAuth 订阅节点不能借用图片 API 权限。
+- 图片上游只能用明确声明原生图片 surface 的 Provider：`openai-image`、`google-image`、`cloudflare-image`。`google`、通用聊天兼容节点不能借用图片 API 权限。
 - 图片路由禁用模型家族替换、跨协议 fallback、Hedge 和失败后对同一节点的重试。不确定结果不得重新生成；仅确定无生成的 429/404 可以选择其他节点。
 - 不记录提示词和 Base64 图片，不把图片计入文本 Token 用量。
 

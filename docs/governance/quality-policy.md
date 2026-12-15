@@ -36,7 +36,7 @@ npm run check:deploy
 - OpenAI Responses 与其他协议 surface 的翻译矩阵行为；
 - 流式输出的首事件提交点；
 - Tier 1 的 P2C、亲和、热度保护、RPM 准入与限流恢复；
-- Tier 2/3 的选择与熔断状态；
+- Tier 2 的选择与熔断状态；
 - 逻辑 attempt、dispatch、hedge 与故障转移预算；
 - 访问分组授权与节点凭据绑定；
 - 客户端模型拼写解析（已知模型目录是唯一存在性来源；上下文长度标记剥离与大小写折叠落到配置条目，fail-closed 边界不得放宽）；
