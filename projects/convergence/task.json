@@ -9,6 +9,23 @@
     "baseline_frozen": false,
     "history_rewrite": false,
     "force_push": false,
+    "rollback_policy": {
+      "revision": "The dedicated rollback mechanism for this project is cancelled: no rollback capability is built, maintained or accepted as a completion prerequisite.",
+      "removed_requirements": [
+        "production version rollback",
+        "rollback capability building and verification",
+        "rollback artifact preservation",
+        "historical deployment artifact reconstruction",
+        "dedicated rollback scripts and workflows",
+        "dedicated rollback tests and governance gates",
+        "retaining TypeScript implementations, duplicate dependencies or compatibility layers for rollback",
+        "extra historical storage structures for rollback",
+        "rollback version and verification results in delivery reports"
+      ],
+      "fault_handling": "Locate the root cause, fix current main directly, verify, commit, pass the required gates, deploy the fix and continue. No force push, main reset or history rewrite.",
+      "historical_baselines": "v0.2.0, v0.2.1 and their SHAs are kept only for historical comparison, performance measurement and issue tracing.",
+      "kept": "Existing action-worker general deployment capabilities used by other repositories are not removed."
+    },
     "release_isolation": {
       "automatic_production_deploy_on_main": false,
       "deploy_manifest": ".github/deploy.json",
@@ -55,6 +72,41 @@
       "user_direction": "The user explicitly authorized the PR path after direct push was rejected.",
       "merged_main_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
       "merge_group_commit": "43059c781c3555daa04da855ce98f2979efa5f57"
+    },
+    "access_key_deploy_sync": {
+      "status": "in_progress",
+      "problem": "AIG_ACCESS_KEY_* were inherited by name during deployment, so changing them in ai-gateway-ops never reached Cloudflare; the manual put path also lacked AIG_OPS_SECRET_VALUE.",
+      "central_policy_sha": "8acf083f7c59e29a710759958a88900f1afe883a",
+      "central_policy": "policies/deploy-secrets.json allows AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT} for fongap-labs/ai-gateway production; docs/runbooks/AW-002-environment-isolation.md updated.",
+      "central_test_pack_fix_pr": 2591,
+      "product_change": "deploy.secrets.allowed declares the five keys; sync-runtime-secrets.ts writes them to ai-gateway with identical names; deploy.sh fails closed without any access key; deployment-config-check.ts and docs/operations/deployment.md updated.",
+      "verification": "pending production deploy after the product pull request merges"
+    },
+    "business_core_migration": {
+      "method": "Closed loop per module: audit, implement in Rust, verify behavior and resource use, replace the production call site, delete the TypeScript implementation, then commit and verify remote CI.",
+      "decided": [
+        {
+          "module": "5xx classification and retry budget",
+          "status": "rust_owned",
+          "evidence": "classify 3.1 ns (WASM) vs 4.4 ns (TS); retry 24.5 ns vs 64.8 ns; identical outputs"
+        },
+        {
+          "module": "streaming SSE frame scanning",
+          "status": "rust_owned_batch",
+          "reason": "The shared-memory batch boundary pays off here: one call scans a whole chunk in linear memory. Measured in Node 26.13.0 over 5 paired trials: 3,972-byte chunk 3,878 ns (JS) vs 1,417 ns (Rust), 2.74x; 15,876-byte chunk 14,855 ns vs 5,528 ns, 2.69x; outputs identical.",
+          "method": "rust/src/stream/sse-scan.rs with 4 Rust unit tests; scripts/check-sse-batch-equivalence.ts compares 63 case/chunking pairs of the SseLifecycleObserver between the TypeScript and Rust paths"
+        },
+        {
+          "module": "429 recovery state machine",
+          "status": "kept_in_typescript",
+          "reason": "Measured migration first: the Rust state machine produced identical results but cost 286 ns/call against 147 ns/call for the TypeScript implementation (5 paired trials, 500k calls), because string-key interning and the WASM boundary dominate this small arithmetic state machine. Per the no-benefit-no-migration rule the Rust candidate was deleted.",
+          "method": "rust/src/reliability/adaptive-429.rs prototype (11 Rust unit tests, local cross-model contract passed), paired microbenchmark in Node 26.13.0"
+        }
+      ],
+      "open": [
+        "Provider scheduling, model routing, failover, concurrency control, protocol conversion, resource budget and streaming need a shared-memory batch boundary before a Rust port can beat the TypeScript hot path; a per-call integer boundary cannot carry node arrays, JSON bodies or SSE chunks without copies.",
+        "The remaining TypeScript fallbacks (classify counted, retry budget multiplier) can only be deleted once the central contract pack initializes the WASM core in Node."
+      ]
     },
     "optimization_commits": [
       { "sha": "ebf5d2751b956e5db0649b7f74f53265f6770603", "scope": "P02 Rust WASM candidate" },
@@ -138,14 +190,14 @@
     {
       "id": "P01",
       "phase": "central-tooling-and-governance",
-      "description": "Audit action-worker capabilities, confirm Rust/WASM governance, main-direct gates, candidate build isolation, pinned deploy and rollback, and reuse rather than rebuild governance.",
+      "description": "Audit action-worker capabilities, confirm Rust/WASM governance, main-direct gates, candidate build isolation, pinned-SHA deploy and reuse rather than rebuild governance.",
       "dependencies": ["P00"],
       "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["7f67995a3dd4f8b70d394eabe336e72ded015c94", "eba2a8dc3885cc3456106aa3c220cdb951cc33da"],
       "last_accepted_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
-      "acceptance_conditions": ["central CI reusable by thin workflow", "Rust/WASM build and compatibility check present", "candidate build and production release separated", "pinned-SHA deploy and rollback present"],
+      "acceptance_conditions": ["central CI reusable by thin workflow", "Rust/WASM build and compatibility check present", "candidate build and production release separated", "pinned-SHA deploy present"],
       "resource_budget": "No runtime change; governance wiring only",
       "ci_result": "validate-merge exit 0; remote CI Evidence and Main Write Guard success",
       "verification_evidence": ".github/workflows/ci.yml; .github/deploy.json; docs/operations/deployment.md; scripts/deploy.sh; scripts/deployment-recovery.ts",
@@ -257,17 +309,17 @@
     {
       "id": "P08",
       "phase": "production-cutover",
-      "description": "After full acceptance and approval, record pre-cutover SHA, keep a rollback artifact, run controlled deployment verification, cut over, verify live state and clean temporary resources.",
+      "description": "After full acceptance and approval, record the pre-cutover SHA, run controlled deployment verification, cut over, verify live state and clean temporary resources.",
       "dependencies": ["P07"],
       "status": "done",
       "original_baseline_sha": "5fe97f605b029617cadef65b69237b83660d258b",
       "round_start_sha": "05f80bac094406aa3965d42b4684f451c12f161b",
       "implementation_commit_sha": ["43059c781c3555daa04da855ce98f2979efa5f57"],
       "last_accepted_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
-      "acceptance_conditions": ["full acceptance passed", "explicit approval", "rollback artifact saved", "controlled deployment verified", "live readiness SHA matches"],
+      "acceptance_conditions": ["full acceptance passed", "explicit approval", "controlled deployment verified", "live readiness SHA matches"],
       "resource_budget": "production environment and Cloudflare credentials required",
       "ci_result": "deploy run 49428248025 success; post-deploy health verification passed",
-      "verification_evidence": "https://api.135468.xyz/health/ready returns build 43059c781c3555daa04da855ce98f2979efa5f57, ready, not degraded; deploy run https://github.com/fongap-labs/action-worker/actions/runs/49428248025; rollback path scripts/deployment-recovery.ts with pre-deploy version UUID record",
+      "verification_evidence": "https://api.135468.xyz/health/ready returns build 43059c781c3555daa04da855ce98f2979efa5f57, ready, not degraded; deploy run https://github.com/fongap-labs/action-worker/actions/runs/49428248025",
       "unresolved_issues": ["Cloudflare CPU, memory and storage counters still need account-side telemetry"],
       "next_task": null
     }

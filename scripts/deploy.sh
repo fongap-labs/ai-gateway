@@ -62,10 +62,24 @@ for name in "${!AIG_TIER1_CREDENTIALS_@}" "${!AIG_TIER2_CREDENTIALS_@}"; do
     provider_secret_names+=("$name")
   fi
 done
+# Access keys are the environment's authority: the deploy overwrites the
+# same-named Cloudflare Worker Secrets. At least one must be staged.
+access_key_names=()
+for name in "${!AIG_ACCESS_KEY_@}"; do
+  if [[ "$name" =~ ^AIG_ACCESS_KEY_(AIR|PRO|MAX|ULTRA|AGENT)$ ]]; then
+    export -n "$name"
+    access_key_names+=("$name")
+  fi
+done
+if (( ${#access_key_names[@]} == 0 )); then
+  echo 'ERROR: At least one AIG_ACCESS_KEY_<GROUP> Secret must be staged for deployment.' >&2
+  exit 77
+fi
 sync_runtime_secrets() (
   if (( ${#provider_secret_names[@]} )); then
     export "${provider_secret_names[@]}"
   fi
+  export "${access_key_names[@]}"
   exec node scripts/sync-runtime-secrets.ts "$@"
 )
 

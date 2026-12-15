@@ -11,6 +11,7 @@ const centers = [
 const accountPattern = /^[0-9a-f]{32}$/;
 const credentialShard = /^AIG_TIER([12])_CREDENTIALS_(0[1-9]|10)$/;
 const nodeShard = /^AIG_TIER([12])_NODES_(0[1-9]|10)$/;
+const accessKey = /^AIG_ACCESS_KEY_(AIR|PRO|MAX|ULTRA|AGENT)$/;
 const nodeIdPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 function required(env, name) {
@@ -100,6 +101,16 @@ export function buildRuntimeSecretPlan(env, configurations) {
   if (new Set(values.map((v) => v.value)).size !== values.length) {
     throw new Error('Three private-center authentication keys must be distinct.');
   }
+  // Access keys keep their exact GitHub name on the Worker: the environment is
+  // the single authority, so every deploy overwrites the Cloudflare value.
+  const accessKeys = Object.entries(env)
+    .filter(([name, value]) => accessKey.test(name) && typeof value === 'string' && value.trim())
+    .map(([name, value]) => ({ worker: 'ai-gateway', name, value }));
+  for (const { name, value } of accessKeys) {
+    if (value.length < 16 || Buffer.byteLength(value, 'utf8') > 4500) {
+      throw new Error(`Protected Gateway access Secret is invalid: ${name}`);
+    }
+  }
   return {
     account,
     token,
@@ -108,6 +119,7 @@ export function buildRuntimeSecretPlan(env, configurations) {
       ...(configurations ? buildProviderSecretWrites(env, configurations) : []),
       ...values.map(({ worker, name, value }) => ({ worker, name, value })),
       ...values.map(({ name, value }) => ({ worker: 'ai-gateway', name, value })),
+      ...accessKeys,
     ],
   };
 }

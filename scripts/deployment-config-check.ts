@@ -179,23 +179,17 @@ const mandatoryDeploySecrets = [
   'CLOUDFLARE_ACCOUNT_ID',
   'CLOUDFLARE_API_TOKEN',
 ];
+const accessKeyDeploySecrets = ['AIR', 'PRO', 'MAX', 'ULTRA', 'AGENT'].map((group) => `AIG_ACCESS_KEY_${group}`);
 const providerDeploySecrets = [1, 2].flatMap((tier) =>
   Array.from({ length: 10 }, (_, index) => `AIG_TIER${tier}_CREDENTIALS_${String(index + 1).padStart(2, '0')}`),
 );
-assert.deepEqual(deploySecretScope.sort(), [...mandatoryDeploySecrets, ...providerDeploySecrets].sort());
+assert.deepEqual(deploySecretScope.sort(), [...mandatoryDeploySecrets, ...accessKeyDeploySecrets, ...providerDeploySecrets].sort());
 const deployRequired = read('.github/deploy.secrets.required')
   .split(/\r?\n/)
   .map((line) => line.trim())
   .filter(Boolean);
 assert.deepEqual(deployRequired.sort(), mandatoryDeploySecrets);
-for (const runtimeSecret of [
-  'AIG_TOKEN_ENCRYPTION_KEY',
-  'AIG_ACCESS_KEY_AIR',
-  'AIG_ACCESS_KEY_PRO',
-  'AIG_ACCESS_KEY_MAX',
-  'AIG_ACCESS_KEY_ULTRA',
-  'AIG_ACCESS_KEY_AGENT',
-]) {
+for (const runtimeSecret of ['AIG_TOKEN_ENCRYPTION_KEY']) {
   assert.equal(deploySecretScope.includes(runtimeSecret), false, `${runtimeSecret} must stay in Cloudflare, not the production deploy environment`);
 }
 assert.match(read('scripts/cloudflare-wrangler.ts'), /classifyDeployTarget/);

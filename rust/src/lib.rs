@@ -1,4 +1,5 @@
 pub mod reliability;
+pub mod stream;
 
 const KIND_SERVER: u32 = 6;
 const ACTION_ROTATE: u32 = 1;
