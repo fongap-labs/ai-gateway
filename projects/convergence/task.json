@@ -74,6 +74,12 @@
           "evidence": "classify 3.1 ns (WASM) vs 4.4 ns (TS); retry 24.5 ns vs 64.8 ns; identical outputs"
         },
         {
+          "module": "streaming SSE frame scanning",
+          "status": "rust_owned_batch",
+          "reason": "The shared-memory batch boundary pays off here: one call scans a whole chunk in linear memory. Measured in Node 26.13.0 over 5 paired trials: 3,972-byte chunk 3,878 ns (JS) vs 1,417 ns (Rust), 2.74x; 15,876-byte chunk 14,855 ns vs 5,528 ns, 2.69x; outputs identical.",
+          "method": "rust/src/stream/sse-scan.rs with 4 Rust unit tests; scripts/check-sse-batch-equivalence.ts compares 63 case/chunking pairs of the SseLifecycleObserver between the TypeScript and Rust paths"
+        },
+        {
           "module": "429 recovery state machine",
           "status": "kept_in_typescript",
           "reason": "Measured migration first: the Rust state machine produced identical results but cost 286 ns/call against 147 ns/call for the TypeScript implementation (5 paired trials, 500k calls), because string-key interning and the WASM boundary dominate this small arithmetic state machine. Per the no-benefit-no-migration rule the Rust candidate was deleted.",

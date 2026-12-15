@@ -1,3 +1,4 @@
+import { coreReady, rustSseScan } from '../../rust/core.ts';
 import { mergeReportedUsage, normalizeTokenUsage } from '../observability/token-usage.ts';
 
 export type SseProtocol = 'openai_chat' | 'openai_responses' | 'anthropic';
@@ -6,6 +7,7 @@ export type SseTerminal = 'success' | 'failure' | null;
 const MAX_LINE_CHARS = 64 * 1024;
 const MAX_FRAME_CHARS = 64 * 1024;
 const MAX_DECODE_BYTES = 16 * 1024;
+const MAX_PENDING_BYTES = 64 * 1024;
 
 export class SseLifecycleObserver {
   private lineBuffer = '';
@@ -17,6 +19,9 @@ export class SseLifecycleObserver {
   private _incompleteResponse = false;
   private _malformedEvent = false;
   private _bytesAfterTerminal = false;
+  private pending = new Uint8Array(0);
+  private pendingLength = 0;
+  private legacyMode = false;
   private readonly protocol: SseProtocol;
   private readonly strictDataValidation: boolean;
   private _terminal: SseTerminal = null;
@@ -62,13 +67,104 @@ export class SseLifecycleObserver {
   }
 
   pushBytes(bytes: Uint8Array): void {
+    if (bytes.byteLength === 0) return;
+    if (!coreReady() || this.legacyMode) {
+      this.pushDecodedBytes(bytes);
+      return;
+    }
+    if (this._terminal) {
+      this._bytesAfterTerminal = true;
+      return;
+    }
+    this.appendPending(bytes);
+    if (this.pendingLength > MAX_PENDING_BYTES) {
+      // A stream without event boundaries must not grow memory: the legacy
+      // line loop drops oversized frames and keeps the observation bounded.
+      this.legacyMode = true;
+      const overflow = this.takePending();
+      this.pushDecodedBytes(overflow);
+      return;
+    }
+    const scan = rustSseScan(this.pending.subarray(0, this.pendingLength));
+    if (!scan) {
+      this.legacyMode = true;
+      const legacy = this.takePending();
+      this.pushDecodedBytes(legacy);
+      return;
+    }
+    if (scan.events > 0) {
+      const spans = scan.spans;
+      for (let index = 0; index < scan.events; index++) {
+        const start = spans[index * 2] as number;
+        const end = spans[index * 2 + 1] as number;
+        const text = this.byteDecoder.decode(this.pending.subarray(start, end), { stream: true });
+        this.consumeEventText(text);
+        if (this._terminal) {
+          if (end < this.pendingLength || index + 1 < scan.events) this._bytesAfterTerminal = true;
+          break;
+        }
+      }
+      this.shiftPending(scan.consumed);
+    }
+    if (this._terminal) {
+      if (this.pendingLength > 0) this._bytesAfterTerminal = true;
+      this.pendingLength = 0;
+    }
+  }
+
+  private appendPending(bytes: Uint8Array): void {
+    const needed = this.pendingLength + bytes.byteLength;
+    if (needed > this.pending.length) {
+      const grown = new Uint8Array(Math.max(needed, this.pending.length * 2, 1024));
+      grown.set(this.pending.subarray(0, this.pendingLength));
+      this.pending = grown;
+    }
+    this.pending.set(bytes, this.pendingLength);
+    this.pendingLength = needed;
+  }
+
+  private shiftPending(consumed: number): void {
+    if (consumed >= this.pendingLength) {
+      this.pendingLength = 0;
+      return;
+    }
+    this.pending.copyWithin(0, consumed, this.pendingLength);
+    this.pendingLength -= consumed;
+  }
+
+  private takePending(): Uint8Array {
+    const value = this.pending.slice(0, this.pendingLength);
+    this.pendingLength = 0;
+    return value;
+  }
+
+  private consumeEventText(text: string): void {
+    let offset = 0;
+    while (offset < text.length) {
+      const newline = text.indexOf('\n', offset);
+      if (newline < 0) {
+        this.consumeLine(text.slice(offset).replace(/\r$/, ''));
+        return;
+      }
+      this.consumeLine(text.slice(offset, newline).replace(/\r$/, ''));
+      offset = newline + 1;
+      if (this._terminal) return;
+    }
+  }
+
+  private pushDecodedBytes(bytes: Uint8Array): void {
     for (let offset = 0; offset < bytes.byteLength; offset += MAX_DECODE_BYTES) {
       this.push(this.byteDecoder.decode(bytes.subarray(offset, offset + MAX_DECODE_BYTES), { stream: true }));
     }
   }
 
   finishBytes(): void {
-    this.push(this.byteDecoder.decode());
+    if (this.pendingLength > 0) {
+      const remainder = this.takePending();
+      this.push(this.byteDecoder.decode(remainder));
+    } else {
+      this.push(this.byteDecoder.decode());
+    }
     this.flush();
   }
 
