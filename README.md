@@ -60,11 +60,9 @@ npm run deploy
 
 ```bash
 curl https://your-gateway.example/health/ready
-curl -H "Authorization: Bearer YOUR_MAX_OR_ULTRA_KEY" https://your-gateway.example/health
-curl -H "Authorization: Bearer YOUR_GATEWAY_KEY" https://your-gateway.example/v1/models
 ```
 
-`/health/ready` 公开构建 SHA、就绪与降级状态；详细 `/health`、`/metrics` 默认仅 MAX、ULTRA 可读。客户端使用逻辑模型 ID，不直接使用上游原始名。接口、流式事件与错误语义见 [API 文档](docs/api.md)。
+`/health/ready` 公开构建 SHA、就绪与降级状态。`/health`、`/metrics` 和 `/v1/models` 需要在请求中提供对应分组的网关访问密钥头；详细端点默认仅 MAX、ULTRA 可读。客户端使用逻辑模型 ID，不直接使用上游原始名。接口、流式事件与错误语义见 [API 文档](docs/api.md)。
 
 真实上游验收不能只依赖中央 CI：先核对 `/health/ready` 的 SHA，再在受控环境运行真实请求脚本。图片生成必须显式 `--run-image`，可能产生费用：
 
