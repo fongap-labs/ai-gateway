@@ -56,6 +56,15 @@
       "merged_main_sha": "43059c781c3555daa04da855ce98f2979efa5f57",
       "merge_group_commit": "43059c781c3555daa04da855ce98f2979efa5f57"
     },
+    "access_key_deploy_sync": {
+      "status": "in_progress",
+      "problem": "AIG_ACCESS_KEY_* were inherited by name during deployment, so changing them in ai-gateway-ops never reached Cloudflare; the manual put path also lacked AIG_OPS_SECRET_VALUE.",
+      "central_policy_sha": "8acf083f7c59e29a710759958a88900f1afe883a",
+      "central_policy": "policies/deploy-secrets.json allows AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT} for fongap-labs/ai-gateway production; docs/runbooks/AW-002-environment-isolation.md updated.",
+      "central_test_pack_fix_pr": 2591,
+      "product_change": "deploy.secrets.allowed declares the five keys; sync-runtime-secrets.ts writes them to ai-gateway with identical names; deploy.sh fails closed without any access key; deployment-config-check.ts and docs/operations/deployment.md updated.",
+      "verification": "pending production deploy after the product pull request merges"
+    },
     "optimization_commits": [
       { "sha": "ebf5d2751b956e5db0649b7f74f53265f6770603", "scope": "P02 Rust WASM candidate" },
       { "sha": "9a25ae22bc52f4a7b49707da4853cb05484d48ec", "scope": "dual-language adoption" },
