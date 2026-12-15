@@ -4,16 +4,7 @@ import {
   collectMatrixObject as ownedCollect,
   openMatrixStream as ownedStream,
   synthesizeMatrixStreamFromObject as ownedSynthesize,
-} from '../apps/inference/conversion/stream.ts';
-import {
-  collectMatrixObject as oldCollect,
-  openMatrixStream as oldStream,
-  synthesizeMatrixStreamFromObject as oldSynthesize,
-} from '../src/conversion/matrix/pipeline.ts';
-
-assert.strictEqual(oldCollect, ownedCollect);
-assert.strictEqual(oldStream, ownedStream);
-assert.strictEqual(oldSynthesize, ownedSynthesize);
+} from '../packages/conversion-core/matrix/stream.ts';
 
 const encoder = new TextEncoder();
 const frames = [

@@ -1,12 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { parseChatRequest as ownedParse } from '../apps/inference/conversion/chat.ts';
-import { ChatStreamDecoder as OwnedDecoder } from '../apps/inference/conversion/chat-stream.ts';
-import { parseChatRequest as legacyParse } from '../src/conversion/matrix/chat.ts';
-import { ChatStreamDecoder as LegacyDecoder } from '../src/conversion/matrix/chat-stream.ts';
-
-assert.strictEqual(LegacyDecoder, OwnedDecoder, 'legacy export must preserve class identity');
-assert.strictEqual(legacyParse, ownedParse, 'legacy export must preserve parser identity');
+import { parseChatRequest as ownedParse } from '../packages/conversion-core/matrix/chat.ts';
+import { ChatStreamDecoder as OwnedDecoder } from '../packages/conversion-core/matrix/chat-stream.ts';
 
 const parsed = ownedParse({ model: 'test-model', messages: [{ role: 'user', content: 'hello' }] });
 assert.equal(typeof parsed.request, 'object');
@@ -26,4 +21,4 @@ const frame = JSON.stringify({
 });
 assert.ok(decoder.push(frame).events.some((e) => e.type === 'text' && e.text === 'answer'));
 assert.equal(decoder.push('[DONE]').terminal, true);
-console.log('Inference Chat codec owner, compatibility identity, strict field checks and SSE decode passed.');
+console.log('Inference Chat codec owner, strict field checks and SSE decode passed.');

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { buildInferenceRequest } from '../apps/gateway/transport/inference-client-request.ts';
 import { parseTraceparent, traceIdForRequest } from '../packages/contracts/trace-context.ts';
 import { handleInferenceCenterRequest } from '../src/inference/inference-center-entry.ts';
-import { buildInferenceRequest } from '../src/inference/inference-client-request.ts';
 
 const key = 'local-inference-cross-protocol-contract-key-32';
 const node = {

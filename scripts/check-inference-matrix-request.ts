@@ -1,13 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { buildAnthropicRequest, parseAnthropicRequest } from '../apps/inference/conversion/anthropic.ts';
-import { convertMatrixRequest as ownedConvert, isMatrixPair as ownedPair } from '../apps/inference/conversion/request.ts';
 import { highRiskSemanticLoss } from '../packages/conversion-core/fidelity-policy.ts';
+import { buildAnthropicRequest, parseAnthropicRequest } from '../packages/conversion-core/matrix/anthropic.ts';
+import { convertMatrixRequest as ownedConvert, isMatrixPair as ownedPair } from '../packages/conversion-core/matrix/request.ts';
 import { prepareProtocolRequest } from '../packages/conversion-core/matrix/request-protocol-adapter.ts';
-import { convertMatrixRequest as legacyConvert, isMatrixPair as legacyPair } from '../src/conversion/matrix/pipeline.ts';
-
-assert.strictEqual(ownedConvert, legacyConvert, 'compatibility conversion must not be a second implementation');
-assert.strictEqual(ownedPair, legacyPair, 'protocol pair semantics must share one function');
 
 const protocolNative = { model: 'code-test', stream: true, messages: [{ role: 'user', content: 'unchanged' }] };
 const untouched = prepareProtocolRequest(protocolNative, undefined, 'chat_completions');

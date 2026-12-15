@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { attemptNode } from '../apps/gateway/attempt/dispatch.ts';
+import { quotaFromCenter } from '../apps/gateway/reliability/center-quota.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
+import { buildGenerationRequest, GenerationCenterUnavailable } from '../apps/gateway/transport/generation-client-request.ts';
 import { handleInferenceCenterRequest } from '../apps/inference/index.ts';
 import { createInternalTraceparent, parseTraceparent, traceIdForRequest } from '../packages/contracts/trace-context.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { handleGenerationCenterRequest } from '../src/generation/generation-center-entry.ts';
-import { buildGenerationRequest, GenerationCenterUnavailable } from '../src/generation/generation-client-request.ts';
-import { quotaFromCenter } from '../src/reliability/center-quota.ts';
-import { attemptNode } from '../src/request/attempt/dispatch.ts';
 
 const internalKey = 'generation-test-auth-key-at-least-32-chars';
 const imageToolPng = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN8JiLCwMDAxMDAwMDAAAANpAESe7q5qgAAAABJRU5ErkJggg==';

@@ -6,6 +6,7 @@ import { hasAtLeastTwoSupportedNodes } from '../apps/gateway/scheduling/schedule
 import { countRemainingDispatchableAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { __resetTier1AffinityForTests, affinityShouldEscape, readTier1Affinity } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { pickTier1Candidate, tier1ModelAvailability } from '../apps/gateway/scheduling/tier1-scheduler.ts';
+import { extractQuotaSignal } from '../packages/contracts/quota-signal.ts';
 import { __resetKeyRpmForTests, admitAuthAttempt, clearAuthFailures, hasTrackedAuthFailures, recordAuthFailure } from '../src/ratelimit/key-rpm.ts';
 import {
   __resetAdaptiveConcurrencyForTests,
@@ -18,7 +19,6 @@ import {
 } from '../src/reliability/adaptive-concurrency.ts';
 import { classifyUpstreamStatus, rateLimitWindowOf } from '../src/reliability/classify.ts';
 import { peekNodeState, snapshotNode } from '../src/reliability/node-state.ts';
-import { extractQuotaSignal } from '../src/reliability/quota-signal.ts';
 import { runtimeStateStoreFor } from '../src/reliability/runtime-state-store.ts';
 import {
   __resetTier1CapacityForTests,

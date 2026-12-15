@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { buildInferenceRequest } from '../apps/gateway/transport/inference-client-request.ts';
+import { decodeFramedInferenceResponse } from '../apps/gateway/transport/inference-stream-client.ts';
 import { INFERENCE_FRAMED_STREAM_FORMAT } from '../packages/contracts/inference-stream-frames.ts';
 import { handleInferenceCenterRequest } from '../src/inference/inference-center-entry.ts';
-import { buildInferenceRequest } from '../src/inference/inference-client-request.ts';
-import { decodeFramedInferenceResponse } from '../src/inference/inference-stream-client.ts';
 
 const key = 'integration-v4-test-center-key-at-least-32-characters';
 const node = {

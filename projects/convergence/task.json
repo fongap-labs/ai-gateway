@@ -398,6 +398,65 @@
       "next_task": null
     }
   ],
+  "convergence_round_2026_12_15": {
+    "baseline_sha": "5745826f1e20bc4ee8c48aae5bb94f6c7cd54292",
+    "branch": "perf/validation-dedup",
+    "pull_request": 731,
+    "objective": "全仓库去冗余、架构收敛及运行效率优化",
+    "completed": [
+      {
+        "area": "验证链与入口职责去重",
+        "changes": [
+          "validate:merge 移除重复的 check:retry-recovery；两级运行时与重试预算检查在每个门禁内各执行一次（原为 2 次与 3 次）",
+          "validate:shared-contracts 移除重复的 check:independent-retry-budget 与 check:apps；应用构建不再出现在验证门禁内",
+          "build 改为委托 check:deploy，承担生成可部署 Wrangler 产物的职责，不再等同于 validate:merge",
+          "central-ci.sh 每个路径只执行一次完整门禁：PR 用 validate:merge，默认分支用 validate:deploy"
+        ],
+        "evidence": "package.json；.github/scripts/central-ci.sh；scripts/deployment-config-check.ts 的单次执行合同断言"
+      },
+      {
+        "area": "测试与治理脚本精简",
+        "changes": [
+          "check-module-boundaries.ts 由 1147 行精简为 80 行，仅保留真实模块边界、已退役订阅/OAuth 能力不可回归的检查",
+          "删除仅校验历史 re-export 垫片形态及 owned/legacy 函数引用身份的断言；推理 codec、矩阵转换与 SSE 测试改为直接验证真实实现所有者",
+          "deployment-config-check.ts与多个 check-*.ts 的导入改为真实所有者，消除对历史垫片的依赖"
+        ],
+        "evidence": "npm test 221/221（46 套件）；npm run validate:merge exit 0；typecheck exit 0；biome check 0 errors；23 文件 +75/-1262 行"
+      }
+    ],
+    "retained": [
+      {
+        "item": "历史 re-export 垫片（src/request/*、src/conversion/matrix/*、apps/inference/conversion/* 等）",
+        "reason": "静态闭包显示这些文件不可从生产入口到达，但固定版本的中央测试包 .cache/action-worker/tests/packs/ai-gateway 直接导入其中 13 个路径，且这些垫片还传递依赖其余垫片。删除会让多个外部套件模块解析失败。删除必须先同步更新 action-worker 测试包并提升 .github/test-pack.json 的 pin，属于跨仓协同变更。",
+        "decision": "retained_with_external_consumer"
+      },
+      {
+        "item": "Rust SSE 批量/增量扫描、ASCII 单次解码、Rust 重试预算、TypeScript 429 状态机与 Guard SSE 扫描器",
+        "reason": "已有实测结论证明保留方案有效或 Rust 迁移无收益；按不重复实施原则不再迁移。",
+        "decision": "kept_per_existing_measurement"
+      }
+    ],
+    "metrics": {
+      "scripts_count": { "before": 75, "after": 73 },
+      "two_tier_contract_runs_per_gate": { "before": 2, "after": 1 },
+      "retry_budget_contract_runs_per_gate": { "before": 3, "after": 1 },
+      "app_builds_inside_validation_gates": { "before": 5, "after": 0 },
+      "boundary_check_lines": { "before": 1147, "after": 80 },
+      "diff": { "files": 23, "insertions": 75, "deletions": 1262 }
+    },
+    "verification": {
+      "npm_run_validate_merge": "pass (Node 26.13.0, local)",
+      "npm_test": "pass 221/221, 46 suites",
+      "npx_tsc_noEmit": "pass",
+      "biome_check": "0 errors; 1 pre-existing warning (deployment-config-check.ts:526)",
+      "check_syntax": "pass, 207 files",
+      "remote_ci": "pending when this ledger entry was written"
+    },
+    "not_measured": [
+      "Cloudflare 生产 CPU、内存、P95、吞吐与请求成功率：无生产遥测权限",
+      "CI 执行耗时：远端 CI 尚在运行"
+    ]
+  },
   "historical": {
     "note": "Preserved evidence from the prior convergence track (schema_version 1). Kept for auditability; not overwritten.",
     "baseline": {

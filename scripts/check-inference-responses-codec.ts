@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { parseResponsesRequest as ownedParse } from '../apps/inference/conversion/responses.ts';
-import { ResponsesStreamDecoder as OwnedDecoder } from '../apps/inference/conversion/responses-stream.ts';
+import { parseResponsesRequest as ownedParse } from '../packages/conversion-core/matrix/responses.ts';
+import { ResponsesStreamDecoder as OwnedDecoder } from '../packages/conversion-core/matrix/responses-stream.ts';
 import { ResponsesEventBuilder as OwnedBuilder } from '../packages/conversion-core/responses-events.ts';
-import { parseResponsesRequest as legacyParse } from '../src/conversion/matrix/responses.ts';
-import { ResponsesStreamDecoder as LegacyDecoder } from '../src/conversion/matrix/responses-stream.ts';
 import { ResponsesEventBuilder as LegacyBuilder } from '../src/protocol/responses/events.ts';
 
-assert.strictEqual(ownedParse, legacyParse, 'Responses object converter identity must survive migration');
-assert.strictEqual(OwnedDecoder, LegacyDecoder, 'Responses stream decoder identity must survive migration');
 assert.strictEqual(OwnedBuilder, LegacyBuilder, 'Responses event builder must remain a singleton implementation');
 
 const parsed = ownedParse({ model: 'test-model', input: 'hello' });
@@ -30,4 +26,4 @@ assert.ok(
     .events.some((e) => e.type === 'start'),
 );
 assert.equal(decoder.push('[DONE]').terminal, true);
-console.log('Responses codec, SSE events, schema strictness and compatibility identities passed.');
+console.log('Responses codec, SSE events, schema strictness and singleton event builder passed.');
