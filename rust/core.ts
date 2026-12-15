@@ -23,6 +23,35 @@ export type GatewayWasmExports = {
 let wasmExports: GatewayWasmExports | null = null;
 let initialization: Promise<void> | null = null;
 
+// Node (tests, validation scripts) loads the committed WASM synchronously so
+// every contract exercises the Rust core. The Cloudflare runtime never takes
+// this path: `process` is absent there and the Worker initializes the bundled
+// module through initCore. getBuiltinModule avoids a static node:fs import that
+// would leak into the Worker bundle.
+function bootstrapNodeCore(): void {
+  if (wasmExports) return;
+  const runtime = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  if (!runtime?.getBuiltinModule) return;
+  try {
+    const fs = runtime.getBuiltinModule('node:fs') as {
+      existsSync(path: string): boolean;
+      readFileSync(path: string): Uint8Array;
+    };
+    const url = runtime.getBuiltinModule('node:url') as { fileURLToPath(target: URL): string };
+    const wasmPath = url.fileURLToPath(new URL('./wasm/ai-gateway-worker.wasm', import.meta.url));
+    if (!fs.existsSync(wasmPath)) return;
+    const module = new WebAssembly.Module(fs.readFileSync(wasmPath) as unknown as BufferSource);
+    const instance = new WebAssembly.Instance(module);
+    const api = instance.exports as unknown as GatewayWasmExports;
+    if (typeof api.gateway_classify !== 'function' || typeof api.gateway_retry_limit !== 'function') return;
+    wasmExports = api;
+  } catch {
+    // Stay on the TypeScript path when the Node bootstrap is unavailable.
+  }
+}
+
+bootstrapNodeCore();
+
 export async function initCore(wasmModule: WebAssembly.Module): Promise<void> {
   if (wasmExports) return;
   if (initialization) return initialization;
