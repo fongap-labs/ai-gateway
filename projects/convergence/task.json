@@ -457,6 +457,42 @@
       "CI 执行耗时：远端 CI 尚在运行"
     ]
   },
+  "documentation_round_2026_12_15": {
+    "baseline_sha": "605da749b3ebf92443517813a95287f268302488",
+    "objective": "文档目录收敛、去重与源码注释清理",
+    "completed": [
+      "docs/ 由 architecture、governance、operations 三个子目录共 27 篇合并为扁平四篇：architecture.md、configuration.md、api.md、deployment.md",
+      "删除 CLAUDE.md、AGENT_CONTEXT.md、CONTRIBUTING.md、docs/README.md、scripts/README.md、migrations/README.md 及全部子目录文档；AGENTS.md 收敛到 300 字符以内且只保留入口与仓库特有约束",
+      "README.md 改为唯一产品入口，链接指向扁平文档；通用提交、测试、发布与 Agent 规范统一引用 Action Worker",
+      "docs-check.ts 改为校验扁平四篇、根目录白名单、AGENTS.md 长度与内部链接；check-free-tier-efficiency.ts 改为读取 docs/deployment.md 并保留原有预算断言",
+      "删除与实现不一致的 central-ci.sh 末尾注释；其余 126 条注释均解释非直观约束、平台限制、性能决策或工具指令，按保留标准不删除"
+    ],
+    "metrics": {
+      "markdown_files": { "before": 37, "after": 9 },
+      "markdown_lines": { "before": 4669, "after": 1555 },
+      "docs_subdirectories": { "before": 3, "after": 0 },
+      "source_comment_lines": { "before": 129, "after": 126 }
+    },
+    "retained": [
+      {
+        "item": "Rust/WASM 内存生命周期、SSE 增量扫描与解码共享、429 与 Guard 保留原因、Cloudflare 限制、凭据边界、迁移不可变等注释",
+        "reason": "删除会导致错误修改、兼容性破坏或性能退化，符合必要注释保留标准。"
+      },
+      {
+        "item": "CHANGELOG.md、SECURITY.md、LICENSE、.github/pull_request_template.md",
+        "reason": "用户可见版本记录、安全政策、法律声明与工具强制模板，属于允许独立保留的文件。"
+      }
+    ],
+    "verification": {
+      "npm_run_validate_merge": "pass",
+      "npm_test": "pass 221/221, 46 suites",
+      "typecheck": "pass",
+      "biome_check": "0 errors",
+      "docs_check": "pass",
+      "link_check": "pass (9 files)",
+      "check_free_tier_efficiency": "pass"
+    }
+  },
   "historical": {
     "note": "Preserved evidence from the prior convergence track (schema_version 1). Kept for auditability; not overwritten.",
     "baseline": {
