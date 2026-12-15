@@ -1,6 +1,6 @@
 # API
 
-网关地址按客户端协议区分：OpenAI 兼容客户端使用 `https://<host>/v1`，Anthropic 兼容客户端使用 `https://<host>`。所有非公开接口都要求 `Authorization: Bearer <gateway-access-key>`；客户端使用当前模型目录中的逻辑模型 ID，上游原始模型名由配置映射决定。
+网关地址按客户端协议区分：OpenAI 兼容客户端使用 `https://<host>/v1`，Anthropic 兼容客户端使用 `https://<host>`。所有非公开接口都要求提供对应分组的网关访问密钥；客户端使用当前模型目录中的逻辑模型 ID，上游原始模型名由配置映射决定。
 
 ## 接口
 
