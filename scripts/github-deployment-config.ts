@@ -446,6 +446,43 @@ export async function verifyRemote(baseUrl, expectedBuild, { graceMs = 30_000, i
   return readinessBody.build;
 }
 
+export const ACCESS_KEY_NAME = /^AIG_ACCESS_KEY_(AIR|PRO|MAX|ULTRA|AGENT)$/;
+
+/**
+ * Proves the deployed Worker accepts the staged Gateway access keys and that
+ * an unknown key is rejected. Only /v1/models is read, so no upstream is
+ * called and no Provider quota is spent.
+ */
+export async function verifyAccessKeys(env = process.env, request = fetch) {
+  const origin = String(env.AIG_PUBLIC_URL || '').replace(/\/+$/, '');
+  if (!/^https:\/\//.test(origin)) throw new Error('AIG_PUBLIC_URL must be an absolute https URL');
+  const keys = Object.entries(env).filter(([name, value]) => ACCESS_KEY_NAME.test(name) && typeof value === 'string' && value.trim());
+  if (keys.length === 0) {
+    console.log('No Gateway access key was staged; the authenticated probe is skipped.');
+    return { checked: 0 };
+  }
+  for (const [name, key] of keys) {
+    const response = await request(`${origin}/v1/models`, {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    await response.body?.cancel();
+    if (response.status !== 200) {
+      throw new Error(`Authenticated probe failed for ${name}: HTTP ${response.status}`);
+    }
+  }
+  const rejected = await request(`${origin}/v1/models`, {
+    headers: { authorization: 'Bearer invalid-deploy-probe-key' },
+    signal: AbortSignal.timeout(15000),
+  });
+  await rejected.body?.cancel();
+  if (rejected.status !== 401) {
+    throw new Error(`An unknown Gateway access key must be rejected with 401: HTTP ${rejected.status}`);
+  }
+  console.log(`Authenticated access-key probe passed for ${keys.length} group(s); an unknown key is rejected.`);
+  return { checked: keys.length };
+}
+
 function resolveRuntime(argv) {
   if (hasFlag(argv, '--from-env')) return buildRuntimeFromEnv(process.env).runtime;
   const varsInput = argValue(argv, '--vars');
@@ -529,7 +566,11 @@ async function main() {
     console.log('Remote readiness check passed.');
     return;
   }
-  throw new Error('usage: github-deployment-config.ts <preflight|prepare|health-check> ...');
+  if (command === 'verify-access-keys') {
+    await verifyAccessKeys();
+    return;
+  }
+  throw new Error('usage: github-deployment-config.ts <preflight|prepare|health-check|verify-access-keys> ...');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
