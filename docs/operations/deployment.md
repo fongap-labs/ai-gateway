@@ -98,13 +98,14 @@ Action Worker 会导出解析后的 Variables，并且只暴露源码声明的�
 
 - `CLOUDFLARE_API_TOKEN`：部署 Worker、D1 迁移与绑定所需的 Cloudflare 发布凭据；
 - `AIG_INFERENCE_AUTH_KEY`、`AIG_PERCEPTION_AUTH_KEY`、`AIG_GENERATION_AUTH_KEY`：Gateway 与三个私有中心之间的内部服务认证密钥；
+- `AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT}`：各分组的网关访问密钥。部署时以同名覆盖 Cloudflare Worker Secrets，`ai-gateway-ops` 是唯一权威来源；
 - `AIG_TIER{1,2}_CREDENTIALS_01` 到 `_10`：每个已使用的分片为一个 Secret，值为 `{ "节点 ID": "Provider API Key" }` JSON 对象。
 
 `CLOUDFLARE_ACCOUNT_ID` 是非敏感账号标识，由中央策略映射到 `CLOUDFLARE_ACCOUNT_ID_SECONDARY`。由于 `resolve-secret-scope` 只对目标在 `.github/deploy.secrets.allowed` 中声明的名字应用别名，三个名称必须与 `.github/deploy.secrets.required` 一致。
 
 部署预检按 Tier 与节点 ID 核对所有私有节点的凭据。私有中心仅接收本中心使用的节点凭据，三个中心认证密钥用于对应的 Service Binding。
 
-普通部署通过 `wrangler secret list` 只读取 Secret 名称和类型；Gateway 必须同时具有 `AIG_INFERENCE_SERVICE`、`AIG_PERCEPTION_SERVICE`、`AIG_GENERATION_SERVICE` 私有绑定和对应内部认证 Secret，并且**不再持有任何 `AIG_TIER{1,2}_CREDENTIALS_XX` 上游 Provider 凭据**；三个能力中心分别持有自身所需的静态 Token Secret。发布前核对应用访问密钥名称。新 Gateway 版本按名称继承现用密钥，排除旧订阅和 Provider 分片。历史版本仍保留原绑定以便回滚。发布后再次校验实际密钥清单。
+普通部署通过 `wrangler secret list` 只读取 Secret 名称和类型；Gateway 必须同时具有 `AIG_INFERENCE_SERVICE`、`AIG_PERCEPTION_SERVICE`、`AIG_GENERATION_SERVICE` 私有绑定和对应内部认证 Secret，并且**不再持有任何 `AIG_TIER{1,2}_CREDENTIALS_XX` 上游 Provider 凭据**；三个能力中心分别持有自身所需的静态 Token Secret。发布前核对应用访问密钥名称。部署会从 `ai-gateway-ops` 读取 `AIG_ACCESS_KEY_<GROUP>` 并以同名覆盖 Cloudflare Worker Secret（名称与值保持一致），其余现用密钥按名称继承，并排除旧订阅和 Provider 分片。历史版本仍保留原绑定以便回滚。发布后再次校验实际密钥清单。
 
 部署前的静态预检验证变量与绑定；部署后使用无需网关访问密钥的 `GET /health/ready` 核对线上构建 SHA、就绪状态与降级标记。该端点只返回 `build`、`status`、`ready`、`degraded`，不含节点或诊断明细。默认拒绝降级容量；若节点被排除或就绪检查失败，部署会按受控流程回滚 Gateway。本版本**必须同时配置** Inference、Perception、Generation Service Binding 以及各自对应的中心认证 Secret。
 
