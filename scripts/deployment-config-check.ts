@@ -69,7 +69,6 @@ assert.ok(fs.existsSync(path.join(root, 'package-lock.json')), 'package-lock.jso
 
 const tooling = [
   'scripts/node-config-shards.ts',
-  'scripts/plan-node-configuration.ts',
   'scripts/cloudflare-wrangler.ts',
   'scripts/wrangler-config-loader.ts',
   'scripts/github-deployment-config.ts',
@@ -660,8 +659,6 @@ assert.doesNotMatch(deployScript, /wrangler@\d+\.\d+\.\d+/);
 for (const removedExample of ['config/tier2-nodes.example.json', 'config/node-secrets.example.json', 'config/gateway-secrets.example.json']) {
   assert.equal(fs.existsSync(path.join(root, removedExample)), false, `${removedExample} must stay absent`);
 }
-assert.ok(fs.existsSync(path.join(root, 'config/worker-vars.example.json')));
-
 const tier1 = parseJsonFile(path.join(root, 'config/tier1-nodes.example.json'));
 assertNodesArray(tier1, 'config/tier1-nodes.example.json', 1);
 assert.ok(tier1.length >= 2, 'Tier 1 example should demonstrate multiple free-capacity nodes');
@@ -676,9 +673,6 @@ for (const n of tier1) {
 JSON.parse(read('config/models.example.json'));
 const policiesExample = JSON.parse(read('config/policies.example.json'));
 assert.equal(JSON.stringify(policiesExample).includes('budget_split'), false, 'policy example must not reintroduce alternate tier allocation');
-const workerVars = JSON.parse(read('config/worker-vars.example.json'));
-assert.equal(Object.hasOwn(workerVars, 'GATEWAY_CONFIG'), false);
-assert.equal(Object.hasOwn(workerVars, 'GATEWAY_SECRETS_CONFIG'), false);
 const accessExample = JSON.parse(read('config/access-keys.example.json'));
 const groupKeyName = new RegExp(`^AIG_ACCESS_KEY_(${accessGroupPattern})$`);
 const groupModelsName = new RegExp(`^AIG_ACCESS_MODELS_(${accessGroupPattern})$`);
