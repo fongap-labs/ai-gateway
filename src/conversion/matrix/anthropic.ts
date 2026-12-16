@@ -1,1 +1,1 @@
-export * from '../../../apps/inference/conversion/anthropic.ts';
+export * from '../../../packages/conversion-core/matrix/anthropic.ts';
