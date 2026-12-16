@@ -40,7 +40,7 @@ npm run cf:login
 ```
 
 1. 参考 [节点示例](config/tier1-nodes.example.json) 准备节点 JSON，不含密钥。
-2. 参考 [本地配置示例](wrangler.user.jsonc.example) 创建不提交到 Git 的 `wrangler.user.jsonc`，配置 Worker、亲和 KV 及按需的 D1/域名。
+2. 参考 [本地配置示例](config/wrangler/wrangler.user.jsonc.example) 创建不提交到 Git 的 `wrangler.user.jsonc`，配置 Worker、亲和 KV 及按需的 D1/域名。
 3. 配置 `AIG_TIER{1,2}_NODES_01`、对应凭据 Secret，以及至少一组 `AIG_ACCESS_KEY_<GROUP>` 与 `AIG_ACCESS_MODELS_<GROUP>`。Config 与 Secret 分片后缀独立，按 Tier + 节点 ID 绑定。
 4. 按[配置文档](docs/configuration.md)完成变量、密钥与绑定。
 

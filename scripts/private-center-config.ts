@@ -19,19 +19,19 @@ const FORBIDDEN =
 const centerTypes = Object.freeze({
   'ai-inference-center': {
     entry: 'src/inference/inference-center-entry.ts',
-    base: 'wrangler.inference-center.jsonc',
+    base: 'config/wrangler/wrangler.inference-center.jsonc',
     auth: 'AIG_INFERENCE_AUTH_KEY',
     kind: 'inference',
   },
   'ai-generation-center': {
     entry: 'src/generation/generation-center-entry.ts',
-    base: 'wrangler.generation-center.jsonc',
+    base: 'config/wrangler/wrangler.generation-center.jsonc',
     auth: 'AIG_GENERATION_AUTH_KEY',
     kind: 'generation',
   },
   'ai-perception-center': {
     entry: 'apps/perception/index.ts',
-    base: 'wrangler.perception-center.jsonc',
+    base: 'config/wrangler/wrangler.perception-center.jsonc',
     auth: 'AIG_PERCEPTION_AUTH_KEY',
     kind: 'perception',
   },

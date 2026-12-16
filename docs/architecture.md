@@ -87,6 +87,7 @@ OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 是有效外�
 | 根文件用标准名 | `SAFETY.md`、`README_ZH.md` | `SECURITY.md`、`README.md` |
 | 文档扁平且唯一 | `docs/operations/configuration.md` 与 `docs/configuration.md` 并存 | 只有 `docs/configuration.md` |
 | 引用不超过一跳 | README → architecture.md → configuration.md | README → configuration.md |
+| 工具配置随工具发现 | Wrangler 变体散在根目录 | `config/wrangler/` 收编变体，根只留 `wrangler.jsonc` |
 | 100 字能说清不写 120 字 | 三段话重复同一结论 | 一句结论加一张表 |
 
 四份权威文档各管一域：`architecture.md` 管运作，`configuration.md` 管变量与绑定，`api.md` 管接口，`deployment.md` 管部署与运维。脚本引用这些路径时必须指向现存文件，由 `npm run check:docs` 校验。

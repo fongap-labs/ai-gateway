@@ -88,6 +88,6 @@ Cache API 按数据中心隔离，需显式 opt-in 与有效域名，单次填�
 | 构建与验证 | `npm run build`、`npm run validate:merge`、`npm run check:deploy` |
 | 真实网关验收 | `node scripts/check-live-gateway-capabilities.ts`，需要已部署 URL 与对应分组密钥；图片生成必须显式 `--run-image`，可能产生费用 |
 
-所有 Cloudflare CLI 调用统一通过 `scripts/cloudflare-wrangler.ts`，Wrangler 版本只在该文件锁定。`wrangler.jsonc` 是受控基线；运营者覆盖放在被 git 忽略的 `wrangler.user.jsonc`。受支持入口以 `package.json` 为准，不新增 `setup-and-deploy.*`、`install.*`、`reconfigure.*` 等别名。
+所有 Cloudflare CLI 调用统一通过 `scripts/cloudflare-wrangler.ts`，Wrangler 版本只在该文件锁定。`wrangler.jsonc` 是根目录唯一受控基线；构建与私有中心变体集中在 `config/wrangler/`，其入口按该目录解析。运营者覆盖放在被 git 忽略的 `wrangler.user.jsonc`。受支持入口以 `package.json` 为准，不新增 `setup-and-deploy.*`、`install.*`、`reconfigure.*` 等别名。
 
 仓库保护要求 PR 通过 `validate-merge`；生产部署是合并后的独立执行环节。通用提交、测试与发布规范由 [Action Worker](https://github.com/fongap-labs/action-worker) 维护，本仓库不重复。

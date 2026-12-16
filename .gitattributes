@@ -1,4 +1,9 @@
 * text=auto
+# 工作区统一使用 CRLF，避免工具写入 LF 后 Git 反复警告并产生行尾漂移。
+*.ts text eol=crlf
+*.md text eol=crlf
+*.json text eol=crlf
+*.jsonc text eol=crlf
 *.sh text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf

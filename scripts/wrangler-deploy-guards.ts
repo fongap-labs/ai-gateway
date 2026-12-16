@@ -18,7 +18,9 @@ function noFields(config, fields) {
 
 function matchesEntrypoint(configured, root, relative) {
   if (typeof configured !== 'string') return false;
-  return path.resolve(root, configured) === path.resolve(root, relative);
+  const target = path.resolve(root, relative);
+  // 根目录基线使用仓库相对入口；config/wrangler/ 变体相对自身目录解析。
+  return path.resolve(root, configured) === target || path.resolve(root, 'config/wrangler', configured) === target;
 }
 
 function privateBase(config) {
