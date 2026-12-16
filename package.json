@@ -14,7 +14,7 @@
     "check:docs": "node scripts/docs-check.ts",
     "test": "node scripts/test.ts",
     "security:scan": "node scripts/secret-scan.ts",
-    "lint": "npx biome check --line-ending=auto .",
+    "lint": "npx biome check .",
     "typecheck": "npx tsc --noEmit",
     "validate:merge": "npm run check && npm run check:deployment-config && npm run check:access-key-sync && npm run migrations:check && npm run security:scan && npm run check:docs && npm run lint && npm run typecheck && npm run check:stream && npm run check:links && npm run validate:shared-contracts",
     "validate:deploy": "npm run check && npm run check:deployment-config && npm run check:access-key-sync && npm run migrations:check && npm run security:scan && npm run check:docs && npm run lint && npm run typecheck && npm run check:stream && npm run check:links && npm run validate:shared-contracts",
