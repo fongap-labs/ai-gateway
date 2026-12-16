@@ -77,3 +77,16 @@ OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 是有效外�
 - 发布标识是 Git commit SHA，由 `/health/ready` 公开；项目发布编号由人工管理。
 - 历史 D1 迁移文件不可变，以维护 schema 重放一致性；不等于保留订阅运行时代码。
 - 架构变更只能通过中央 CI、安全、治理与独立应用构建验证进入 `main`。
+
+## 仓库文档范本
+
+本仓库的文档结构可直接复用：一个事实只写在一处，其他文件直接链接到它，不经过第三方中转。
+
+| 规则 | ❌ 反例 | ✅ 正例 |
+| --- | --- | --- |
+| 根文件用标准名 | `SAFETY.md`、`README_ZH.md` | `SECURITY.md`、`README.md` |
+| 文档扁平且唯一 | `docs/operations/configuration.md` 与 `docs/configuration.md` 并存 | 只有 `docs/configuration.md` |
+| 引用不超过一跳 | README → architecture.md → configuration.md | README → configuration.md |
+| 100 字能说清不写 120 字 | 三段话重复同一结论 | 一句结论加一张表 |
+
+四份权威文档各管一域：`architecture.md` 管运作，`configuration.md` 管变量与绑定，`api.md` 管接口，`deployment.md` 管部署与运维。脚本引用这些路径时必须指向现存文件，由 `npm run check:docs` 校验。

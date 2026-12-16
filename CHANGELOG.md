@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 维护: 将仓库文档结构整理为可复用范本：根文件只保留 README、AGENTS、CHANGELOG、SECURITY 四个标准名，docs/ 扁平保留 architecture、api、configuration、deployment 四份权威文档；文档检查补充标准名与脚本路径引用校验，避免归集后漏改。
 - 新增: Node 环境通过 `process.getBuiltinModule` 同步引导已提交的 Rust WASM 核心，中央测试包与本地校验实际执行 Rust 实现；删除被取代的 TypeScript 重试预算乘数与权重表，WASM 初始化失败时返回 503 并失败关闭。
 - 新增: 部署后使用本次暂存的访问密钥探测线上 Gateway：逐组请求只读模型清单并要求 200，未知密钥要求 401；部署配置检查覆盖成功、失败、未知密钥与未暂存密钥四种情形。
 - 新增: 部署时把 ai-gateway-ops 中同名的访问密钥写入 ai-gateway Worker，按长度与数量失败关闭校验；部署配置检查与运维文档同步更新。
