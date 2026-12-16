@@ -50,7 +50,6 @@ const expectedWranglerVariants = [
   'wrangler.perception-build.jsonc',
   'wrangler.perception-center.jsonc',
   'wrangler.protocol-build.jsonc',
-  'wrangler.protocol-center.jsonc',
   'wrangler.user.jsonc.example',
 ];
 const variantWranglers = fs
