@@ -13,6 +13,8 @@ import {
   preferUntriedProviderIds,
   RETRY_BUDGET_MIN,
   RETRY_BUDGET_RATIO,
+  RETRY_DOMAIN_EXPANSION_MAX,
+  RETRY_DOMAIN_EXPANSION_PER_KEY,
   RETRY_INDEPENDENT_KEY_RATIO,
   RetrySlot,
   snapshotRetryBudget,
@@ -22,6 +24,17 @@ import { credentialSlotId } from '../src/reliability/shared-credential-group.ts'
 
 assert.equal(RETRY_BUDGET_RATIO, 0.2);
 assert.equal(RETRY_INDEPENDENT_KEY_RATIO, 0.4);
+const rustRetryBudget = readFileSync(new URL('../rust/src/reliability/reliability-retry-budget.rs', import.meta.url), 'utf8');
+const rustRetryConstant = (name: string): number => {
+  const match = rustRetryBudget.match(new RegExp(`pub const ${name}: (?:f64|u32) = ([0-9.]+);`));
+  assert.ok(match, `Rust retry constant ${name} must exist`);
+  return Number(match[1]);
+};
+assert.equal(rustRetryConstant('RETRY_BUDGET_RATIO'), RETRY_BUDGET_RATIO, 'Rust and TypeScript retry ratios must not drift');
+assert.equal(rustRetryConstant('RETRY_INDEPENDENT_KEY_RATIO'), RETRY_INDEPENDENT_KEY_RATIO);
+assert.equal(rustRetryConstant('RETRY_BUDGET_MIN'), RETRY_BUDGET_MIN);
+assert.equal(rustRetryConstant('RETRY_DOMAIN_EXPANSION_PER_KEY'), RETRY_DOMAIN_EXPANSION_PER_KEY);
+assert.equal(rustRetryConstant('RETRY_DOMAIN_EXPANSION_MAX'), RETRY_DOMAIN_EXPANSION_MAX);
 assert.equal(isSpeculativeRetryAfter('headers_timeout'), true);
 assert.equal(isSpeculativeRetryAfter('rate_limit'), false);
 
