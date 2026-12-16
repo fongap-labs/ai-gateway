@@ -498,14 +498,7 @@
     "baseline_sha": "5b5ddd8",
     "branch": "refactor/alias-cleanup",
     "objective": "删除零消费者垫片、折叠 shim→shim 双跳并合并小重复实现",
-    "commits": [
-      "439531f refactor(cleanup): remove retired compatibility facades",
-      "787987d refactor(cleanup): remove unreachable re-export shims",
-      "c33b789 refactor(conversion): collapse the inference re-export chain",
-      "ebd525b refactor(core): single-source duplicated helpers and retry constants",
-      "52bbd1e refactor(config): unify model visibility filtering",
-      "225222f refactor(cleanup): remove shims kept for the external test pack"
-    ],
+    "commits": "origin/main..refactor/alias-cleanup (pending landing; SHAs and count change during rebase)",
     "metrics": {
       "reexport_shims": { "before": 98, "after": 40 },
       "shim_to_shim_edges": { "before": 10, "after": 0 },
