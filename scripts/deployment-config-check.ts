@@ -34,7 +34,7 @@ import { classifyDeployTarget } from './wrangler-deploy-guards.ts';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 const config = JSON.parse(read('wrangler.jsonc'));
-const operatorExample = parseWranglerJsonc(read('wrangler.user.jsonc.example'), 'wrangler.user.jsonc.example');
+const operatorExample = parseWranglerJsonc(read('config/wrangler/wrangler.user.jsonc.example'), 'wrangler.user.jsonc.example');
 const mergedOperatorExample = mergeOperatorWranglerConfig(config, operatorExample);
 assert.deepEqual(mergedOperatorExample.services, config.services, 'Operator overlay must retain fixed private service bindings');
 assert.deepEqual(mergedOperatorExample.rules, config.rules, 'Operator overlay must retain the Rust WASM bundle rule');
@@ -99,9 +99,9 @@ for (const [app, name] of [
   ['inference', 'ai-inference-app-build-check'],
   ['generation', 'ai-generation-app-build-check'],
 ]) {
-  const buildConfig = JSON.parse(read(`wrangler.${app}-build.jsonc`));
+  const buildConfig = JSON.parse(read(`config/wrangler/wrangler.${app}-build.jsonc`));
   assert.equal(buildConfig.name, name);
-  assert.equal(buildConfig.main, `apps/${app}/index.ts`);
+  assert.equal(buildConfig.main, `../../apps/${app}/index.ts`);
   assert.equal(buildConfig.workers_dev, false);
   assert.equal(buildConfig.compatibility_date, config.compatibility_date);
   for (const key of ['triggers', 'routes', 'route', 'custom_domains', 'services', 'vars', 'secrets', 'kv_namespaces', 'd1_databases', 'inherit']) {
@@ -112,7 +112,7 @@ for (const [app, name] of [
     `Build-only ${app} config cannot gain deployment properties`,
   );
   assert.ok(
-    (pkg.scripts['check:apps'] || '').includes(`deploy --dry-run --config wrangler.${app}-build.jsonc`),
+    (pkg.scripts['check:apps'] || '').includes(`deploy --dry-run --config config/wrangler/wrangler.${app}-build.jsonc`),
     `Missing independent dry-run for apps/${app}/index.ts`,
   );
 }

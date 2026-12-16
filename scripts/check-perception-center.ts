@@ -9,14 +9,14 @@ import { classifyDeployTarget } from './wrangler-deploy-guards.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
-const base = JSON.parse(read('wrangler.perception-center.jsonc').replace(/^\s*\/\/.*$/gm, ''));
+const base = JSON.parse(read('config/wrangler/wrangler.perception-center.jsonc').replace(/^\s*\/\/.*$/gm, ''));
 assert.equal(
   classifyDeployTarget(base, root),
   null,
   'The generated private Worker config must carry a validated runtime config before it is deploy-allowlisted.',
 );
 assert.equal(base.name, 'ai-perception-center');
-assert.equal(base.main, 'apps/perception/index.ts');
+assert.equal(base.main, '../../apps/perception/index.ts');
 assert.equal(base.workers_dev, false);
 for (const field of ['routes', 'route', 'custom_domains', 'services', 'triggers', 'secrets', 'assets']) {
   assert.equal(Object.hasOwn(base, field), false, `Perception must not declare ${field}`);
