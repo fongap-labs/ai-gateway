@@ -32,11 +32,7 @@ const rootMds = fs
   .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
   .map((entry) => entry.name);
 const badRootDocs = rootMds.filter((name) => !standardRootDocs.includes(name) || forbiddenRootDocs.includes(name));
-check(
-  'root uses standard names (SECURITY.md, not SAFETY.md; no localized mirrors)',
-  badRootDocs.length === 0,
-  badRootDocs.join(', '),
-);
+check('root uses standard names (SECURITY.md, not SAFETY.md; no localized mirrors)', badRootDocs.length === 0, badRootDocs.join(', '));
 
 // 根目录只保留受控基线；构建与中心变体统一放在 config/wrangler/。
 const wranglerDir = path.join(root, 'config', 'wrangler');
@@ -57,7 +53,10 @@ const expectedWranglerVariants = [
   'wrangler.protocol-center.jsonc',
   'wrangler.user.jsonc.example',
 ];
-const variantWranglers = fs.readdirSync(wranglerDir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+const variantWranglers = fs
+  .readdirSync(wranglerDir, { withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => entry.name);
 check(
   'config/wrangler/ holds exactly the authoritative variants',
   variantWranglers.sort().join(',') === [...expectedWranglerVariants].sort().join(','),
