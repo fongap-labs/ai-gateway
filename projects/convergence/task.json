@@ -493,6 +493,38 @@
       "check_free_tier_efficiency": "pass"
     }
   },
+  "alias_cleanup_round_2026_12_16": {
+    "status": "pending_merge",
+    "baseline_sha": "5b5ddd8",
+    "branch": "refactor/alias-cleanup",
+    "objective": "删除零消费者垫片、折叠 shim→shim 双跳并合并小重复实现",
+    "commits": "origin/main..refactor/alias-cleanup (pending landing; SHAs and count change during rebase)",
+    "metrics": {
+      "reexport_shims": { "before": 98, "after": 40 },
+      "shim_to_shim_edges": { "before": 10, "after": 0 },
+      "shims_without_importer": { "before": 34, "after": 0 },
+      "external_pack_only_shims": { "before": 14, "after": 0 },
+      "duplicate_export_names": { "before": 8, "after": 5 }
+    },
+    "external_pack": {
+      "repository": "fongap-labs/action-worker",
+      "pull_request": 2655,
+      "merged_sha": "b3e0d4c80453786d204304fdeb41151295bb61de",
+      "pin": ".github/test-pack.json updated from 49a65c7… to b3e0d4c…"
+    },
+    "retained": [
+      {
+        "item": "40 个生产路径可达的 src 分层垫片",
+        "reason": "src 对 apps/packages 的分层约定；删除属于架构决策，不在本轮范围。"
+      }
+    ],
+    "verification": {
+      "npm_test": "pass 221/221, 46 suites on pin b3e0d4c",
+      "npm_run_validate_merge": "pass",
+      "npm_run_check_deploy": "pass; gateway bundle 101.99 KiB raw / 23.09 KiB gzip",
+      "retry_constants_contract": "check-independent-retry-budget compares the Rust constants with the TypeScript exports"
+    }
+  },
   "historical": {
     "note": "Preserved evidence from the prior convergence track (schema_version 1). Kept for auditability; not overwritten.",
     "baseline": {

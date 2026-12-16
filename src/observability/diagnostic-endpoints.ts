@@ -1,6 +1,7 @@
 import { getProviderProfile } from '../../packages/contracts/provider-profiles.ts';
 import { snapshotUsageBuffer } from '../../packages/usage-store/buffer.ts';
-import { diagnosticsGroups, filterVisibleModels as filterModelsByKey } from '../config/access-keys.ts';
+import { diagnosticsGroups } from '../config/access-keys.ts';
+import { filterVisibleModels } from '../config/model-visibility.ts';
 import { loadGatewayConfig } from '../config/nodes.ts';
 import type { RegistryEntry } from '../config/registry.ts';
 import { collectKnownModels, modelRegistryEntry, servesModel } from '../config/registry.ts';
@@ -86,8 +87,11 @@ function buildModelsList(
     }
   }
 
-  const filterShape = authResult.authorized && authResult.mode !== 'skip' ? { allowAll: authResult.allowAll, allowlist: authResult.allowlist } : null;
-  const allowedSet = new Set(filterModelsByKey(filterShape, logicalNames));
+  const filterShape =
+    authResult.authorized && authResult.mode !== 'skip'
+      ? { authorized: true, allowAll: authResult.allowAll, allowlist: authResult.allowlist }
+      : { authorized: false };
+  const allowedSet = new Set(filterVisibleModels(logicalNames, filterShape));
   const data = [...models.values()]
     .sort((a, b) => a.id.localeCompare(b.id))
     .filter((e) => e.apiBackends.size > 0 && e.reg.policy.visibility !== 'internal' && allowedSet.has(e.id))
@@ -174,8 +178,11 @@ export function healthResponse(request: Request, env: Record<string, unknown>, r
   const config = loadGatewayConfig(env);
   const now = Date.now();
   const allLogical = collectKnownModels(config.nodes, env);
-  const filterShape = authResult.authorized && authResult.mode !== 'skip' ? { allowAll: authResult.allowAll, allowlist: authResult.allowlist } : null;
-  const allowedModels = new Set(filterModelsByKey(filterShape, allLogical));
+  const filterShape =
+    authResult.authorized && authResult.mode !== 'skip'
+      ? { authorized: true, allowAll: authResult.allowAll, allowlist: authResult.allowlist }
+      : { authorized: false };
+  const allowedModels = new Set(filterVisibleModels(allLogical, filterShape));
   const visibleNodeIds = new Set(config.nodes.filter((n) => [...allowedModels].some((model) => servesModel(n, model, allLogical))).map((n) => n.id));
   const endpoints = config.nodes.map((n) => {
     const runtimeEndpoint = runtimeStateStoreFor(n).endpoint(n.id, now);

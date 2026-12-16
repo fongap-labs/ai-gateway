@@ -1,4 +1,6 @@
-﻿export type IrProtocol = 'openai_chat' | 'openai_responses' | 'anthropic';
+﻿export { isRecord } from './validation.ts';
+
+export type IrProtocol = 'openai_chat' | 'openai_responses' | 'anthropic';
 
 export type IrStop = '' | 'stop' | 'length' | 'tool' | 'filter';
 
@@ -231,8 +233,4 @@ export function normalizeEffort(value: unknown): IrEffort | null | undefined {
     default:
       return undefined;
   }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
