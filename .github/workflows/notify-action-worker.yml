@@ -22,7 +22,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: notify-action-worker-${{ github.event.pull_request.number || github.event.workflow_run.id || github.ref }}
+  group: notify-action-worker-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.id || github.ref }}
   cancel-in-progress: true
 
 jobs:
