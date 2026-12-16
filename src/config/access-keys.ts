@@ -111,17 +111,6 @@ export function keyAllowsModel(
   return keyEntry.allowlist.has(model);
 }
 
-export function filterVisibleModels(
-  keyEntry: { allowAll?: boolean; allowlist?: ReadonlySet<string> } | null | undefined,
-  configuredModels: ReadonlySet<string> | null | undefined,
-): string[] {
-  if (!configuredModels) return [];
-  if (keyEntry?.allowAll) return [...configuredModels].sort();
-  if (!keyEntry?.allowlist) return [];
-  const allowed = new Set([...keyEntry.allowlist].map((m) => m.toLowerCase()));
-  return [...configuredModels].filter((m) => allowed.has(m.toLowerCase())).sort();
-}
-
 export function __resetAccessKeysCacheForTests(): void {
   cachedEnv = null;
   cachedConfig = null;
