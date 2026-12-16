@@ -493,6 +493,41 @@
       "check_free_tier_efficiency": "pass"
     }
   },
+  "alias_cleanup_round_2026_12_16": {
+    "status": "pending_merge",
+    "baseline_sha": "5b5ddd8",
+    "branch": "refactor/alias-cleanup",
+    "objective": "删除零消费者垫片、折叠 shim→shim 双跳并合并小重复实现",
+    "commits": [
+      "439531f refactor(cleanup): remove retired compatibility facades",
+      "787987d refactor(cleanup): remove unreachable re-export shims",
+      "c33b789 refactor(conversion): collapse the inference re-export chain",
+      "ebd525b refactor(core): single-source duplicated helpers and retry constants",
+      "52bbd1e refactor(config): unify model visibility filtering"
+    ],
+    "metrics": {
+      "reexport_shims": { "before": 98, "after": 54 },
+      "shim_to_shim_edges": { "before": 10, "after": 0 },
+      "shims_without_importer": { "before": 34, "after": 0 },
+      "duplicate_export_names": { "before": 8, "after": 5 }
+    },
+    "retained": [
+      {
+        "item": "40 个生产路径可达的 src 分层垫片",
+        "reason": "src 对 apps/packages 的分层约定；删除属于架构决策，不在本轮范围。"
+      },
+      {
+        "item": "14 个仅外部测试包直接导入的垫片",
+        "reason": ".github/test-pack.json 固定 49a65c7…，测试包仍从这些路径导入；需跨仓修改 action-worker 测试包并提升 pin。"
+      }
+    ],
+    "verification": {
+      "npm_test": "pass 221/221, 46 suites",
+      "npm_run_validate_merge": "pass",
+      "npm_run_check_deploy": "pass; gateway bundle 101.99 KiB raw / 23.09 KiB gzip",
+      "retry_constants_contract": "check-independent-retry-budget compares the Rust constants with the TypeScript exports"
+    }
+  },
   "historical": {
     "note": "Preserved evidence from the prior convergence track (schema_version 1). Kept for auditability; not overwritten.",
     "baseline": {
