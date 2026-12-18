@@ -5,7 +5,7 @@
 **面向个人、家庭与可信小团队的自托管 AI API 网关，将多个模型提供方、API 密钥与额度整合为一个稳定的 OpenAI / Anthropic 兼容入口。**
 
 <!-- README badges: generated centrally at fongap-labs/action-worker/governance/readme-badges. Do not edit colors locally. -->
-[![CI](https://img.shields.io/github/actions/workflow/status/fongap-labs/ai-gateway/ci.yml?style=flat-square&labelColor=19283E&label=CI)](https://github.com/fongap-labs/ai-gateway/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/License-MIT-376D9C?style=flat-square&labelColor=19283E)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/fongap-labs/ai-gateway/ci.yml?style=flat-square&labelColor=19283E&label=CI&color=367A48)](https://github.com/fongap-labs/ai-gateway/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/License-MIT-376D9C?style=flat-square&labelColor=19283E)](LICENSE)
 
 [快速开始](#快速开始) · [系统架构](#系统架构) · [文档导航](#文档导航) · [安全策略](SECURITY.md)
 
