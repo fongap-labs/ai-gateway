@@ -51,7 +51,7 @@ button{font:inherit}
 header{padding:16px 0 12px;background:rgba(248,247,243,.82);backdrop-filter:blur(10px)}
 .header-row{display:flex;align-items:center;justify-content:space-between;gap:24px}
 .brand{display:flex;align-items:center;gap:13px}
-.brand-logo{width:38px;height:38px;display:block;color:var(--brand);flex:none}
+.brand-logo{width:38px;height:38px;display:block;color:#0f5d53;flex:none}
 .brand-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
 .brand-name{font-size:18px;font-weight:650;letter-spacing:-.015em;line-height:1.25}
 .brand-slogan{color:var(--ink-3);font-size:11.5px;line-height:1.35;white-space:nowrap}

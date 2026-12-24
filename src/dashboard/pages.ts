@@ -15,7 +15,7 @@ const DOCUMENTATION_URL = `${GITHUB_URL}/tree/main/docs`;
 export { __resetDashboardCacheForTests } from './usage-view.ts';
 
 const FAVICON =
-  "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><path d='M7 37L24 5L41 37Q33 40 24 31Q15 40 7 37Z' fill='none' stroke='%2319283E' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+  "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><path d='M7 37L24 5L41 37Q33 40 24 31Q15 40 7 37Z' fill='none' stroke='%230f5d53' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/></svg>";
 
 const GH_ICON = `<a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="GitHub · ai-gateway 仓库" title="GitHub · ai-gateway">
 <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
