@@ -26,7 +26,12 @@ assert.equal(responsePercentiles.get('p99-insufficient')?.p99, null);
 assert.equal(responsePercentiles.get('p99-insufficient')?.p99Insufficient, true);
 assert.equal(responsePercentiles.get('stream-only')?.sampleCount, 0, 'stream-only models have no nonstream completion samples');
 const renderedP99Status = renderModels(
-  { models: [{ id: 'p99-ready', status: 'available' }, { id: 'p99-long-tail', status: 'available' }] },
+  {
+    models: [
+      { id: 'p99-ready', status: 'available' },
+      { id: 'p99-long-tail', status: 'available' },
+    ],
+  },
   responsePercentiles,
   responsePercentiles,
 ).html;
