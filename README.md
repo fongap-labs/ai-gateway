@@ -51,7 +51,7 @@ flowchart LR
 
 ### 开始使用
 
-1. 准备 Node.js **26.13.1**、Cloudflare 账户、至少一个上游节点及其 API Key，以及 HTTPS 入口（可使用 `workers.dev` 子域名或自定义域名）。
+1. 准备 Node.js **24.24.0**、Cloudflare 账户、至少一个上游节点及其 API Key，以及 HTTPS 入口（可使用 `workers.dev` 子域名或自定义域名）。
 2. 复制 [.dev.vars.example](.dev.vars.example) 为 `.dev.vars`，参考[节点示例](config/tier1-nodes.example.json)与[本地配置示例](config/wrangler/wrangler.user.jsonc.example)，按[配置文档](docs/configuration.md)填写访问密钥、节点定义与凭据分片。
 3. 运行 `npm run dev` 并在本地验证 `/health/ready`；生产发布由运营者按精确 commit SHA 通过 Action Worker 执行，详见[部署文档](docs/deployment.md)。客户端按 [API 文档](docs/api.md) 使用逻辑模型 ID 接入 OpenAI / Anthropic SDK。
 
