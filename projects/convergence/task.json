@@ -530,7 +530,7 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747, 748, 749, 751, 752],
+    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753],
     "latest_merged_main_sha": "f916e5b93ceb9d0de09f7c2a349a45c83ae05bd6",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
