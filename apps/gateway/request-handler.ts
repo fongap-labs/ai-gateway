@@ -105,6 +105,7 @@ async function runAdmittedRequest(
   const {
     requestId,
     requestStartMs,
+    logicalRequestStartMs,
     route,
     requestedModel,
     clientWantsStream,
@@ -381,6 +382,7 @@ async function runAdmittedRequest(
     state,
     failoverBudgetMs,
     requestStartMs,
+    logicalRequestStartMs,
     policy: requestPolicy,
     tiers,
     tier1Affinity,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { recordNodeSuccess, recordTier1NonStreamTtft } from '../apps/gateway/attempt/observability.ts';
+import { captureLogicalRequestTtft, recordNodeSuccess, recordTier1ObjectReadyLatencyForRouting } from '../apps/gateway/attempt/observability.ts';
 import { recordOutcome, rotateWithNeutralEnd } from '../apps/gateway/attempt/outcome.ts';
 import {
   failedDomainNodeIds,
@@ -622,10 +622,34 @@ assert.equal(throttleState.attempted.has('same-endpoint-b'), false, '429 must no
 
 __resetTier1StateForTests();
 const success = makeState();
-const successContext = makeContext(success);
-recordTier1NonStreamTtft(successContext, node, {}, () => true);
-assert.ok((getTier1ModelPerf(node.id, effective)?.ttftEwma ?? 0) > 0);
+const successContext = {
+  ...makeContext(success),
+  clientWantsStream: false,
+  requestStartMs: Date.now() - 5_000,
+  logicalRequestStartMs: Date.now() - 10_000,
+  ttftMs: 150,
+  logicalTtftMs: undefined,
+};
+assert.equal(captureLogicalRequestTtft(successContext, Date.now()), null, 'nonstream completion does not enter the TTFT distribution');
+assert.equal(successContext.logicalTtftMs, undefined);
+assert.equal(getTier1ModelPerf(node.id, effective)?.ttftEwma ?? null, null);
 assert.equal(getTier1ModelPerf(node.id, source)?.ttftEwma ?? null, null);
+const routingEstimateContext = { ...successContext, attemptStartMs: Date.now() - 120 };
+recordTier1ObjectReadyLatencyForRouting(routingEstimateContext, node, { output: 'ok' }, () => true);
+assert.ok(getTier1ModelPerf(node.id, effective)?.ttftEwma != null, 'existing in-memory route estimate remains available for object replies');
+assert.equal(routingEstimateContext.logicalTtftMs, undefined, 'the route estimate is not persisted as logical TTFT');
+
+const retriedStreamContext = {
+  ...makeContext(success),
+  clientWantsStream: true,
+  requestStartMs: Date.now() - 5_000,
+  logicalRequestStartMs: Date.now() - 8_000,
+  attemptStartMs: Date.now() - 300,
+  logicalTtftMs: undefined,
+};
+const logicalTtftMs = captureLogicalRequestTtft(retriedStreamContext, Date.now());
+assert.ok((logicalTtftMs ?? 0) >= 7_900, 'logical TTFT includes the request wait before the successful retry');
+assert.ok((logicalTtftMs ?? 0) > (retriedStreamContext.attemptStartMs ? Date.now() - retriedStreamContext.attemptStartMs : 0));
 
 recordOutcome(success, node, classifyUpstreamStatus(503, new Headers(), {}, Date.now(), 'temporary unavailable'), makeContext(success), {
   status: 503,

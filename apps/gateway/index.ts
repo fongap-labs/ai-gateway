@@ -8,6 +8,7 @@ import { handleRequest } from './request-handler.ts';
 
 export default {
   async fetch(request: Request, env: GatewayEnv, ctx: ExecutionContextLike): Promise<Response> {
+    const logicalRequestStartMs = Date.now();
     if (!coreReady()) {
       try {
         const { initRustCore } = await import('./rust-core-init.ts');
@@ -29,7 +30,7 @@ export default {
     const pathname = normalizePath(requestUrl.pathname);
     const method = request.method.toUpperCase();
     const route = detectRoute(method, pathname);
-    const routeContext: RequestRouteContext = { url: requestUrl, pathname, route };
+    const routeContext: RequestRouteContext = { url: requestUrl, pathname, route, logicalRequestStartMs };
     const counted = isCountedRoute(method, pathname);
     if (counted) {
       gatewayStats.requests++;

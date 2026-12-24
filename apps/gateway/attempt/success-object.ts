@@ -16,7 +16,14 @@ import { isAnthropicMessageMeaningful, isOpenAIChatCompletionMeaningful, isOpenA
 import type { AttemptOutcome } from '../../../src/types/request.ts';
 import { buildClientErrorResponse, gatewayError } from '../response/errors.ts';
 import { finalHeaders, jsonResponse, rawJsonResponse, streamInterruptionChunk, upstreamModelOf } from '../response/response-helpers.ts';
-import { makeNodeStreamTrack, recordNodeSuccess, recordTier1NonStreamTtft, recordTokens, recordUndeliveredUpstreamAttempt } from './observability.ts';
+import {
+  captureLogicalRequestTtft,
+  makeNodeStreamTrack,
+  recordNodeSuccess,
+  recordTier1ObjectReadyLatencyForRouting,
+  recordTokens,
+  recordUndeliveredUpstreamAttempt,
+} from './observability.ts';
 import { hedgeLoserOutcome, recordOutcome } from './outcome.ts';
 import { isOversizedReplyError, stopOnOversizedReply } from './oversize.ts';
 import type { SuccessArgs } from './success.ts';
@@ -88,9 +95,9 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
         });
         return { rotate: true, kind: classification.kind };
       }
-      recordTier1NonStreamTtft(c, node, data, isOpenAIResponsesObjectMeaningful);
-      recordTokens(c, node, data?.usage);
+      recordTier1ObjectReadyLatencyForRouting(c, node, data, isOpenAIResponsesObjectMeaningful);
       if (!clientWantsStream) {
+        recordTokens(c, node, data?.usage);
         recordNodeSuccess(c, node, latencyMs);
         if (rawText !== null && !needsModelRewrite) {
           return { response: rawJsonResponse(200, rawText, env, request, extraHeaders) };
@@ -99,7 +106,10 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
         return { response: jsonResponse(200, data, env, request, extraHeaders) };
       }
       recordNodeSuccess(c, node, latencyMs);
-      return { response: synthesizeResponsesFromObject(data, requestedModel, { ...extraHeaders, ...corsHeaders(request, env) }) };
+      const response = synthesizeResponsesFromObject(data, requestedModel, { ...extraHeaders, ...corsHeaders(request, env) });
+      captureLogicalRequestTtft(c);
+      recordTokens(c, node, data?.usage);
+      return { response };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       if (request.signal?.aborted) {
@@ -130,7 +140,7 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
           });
           return { rotate: true, kind: classification.kind };
         }
-        recordTier1NonStreamTtft(c, node, data, isOpenAIChatCompletionMeaningful);
+        recordTier1ObjectReadyLatencyForRouting(c, node, data, isOpenAIChatCompletionMeaningful);
         recordTokens(c, node, data?.usage);
         recordNodeSuccess(c, node, latencyMs);
         data.model = requestedModel;
@@ -195,9 +205,9 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
       });
       return { rotate: true, kind: classification.kind };
     }
-    recordTier1NonStreamTtft(c, node, data, isOpenAIChatCompletionMeaningful);
-    recordTokens(c, node, data?.usage);
+    recordTier1ObjectReadyLatencyForRouting(c, node, data, isOpenAIChatCompletionMeaningful);
     if (!clientWantsStream) {
+      recordTokens(c, node, data?.usage);
       recordNodeSuccess(c, node, latencyMs);
       if (!needsModelRewrite) return { response: rawJsonResponse(200, text, env, request, extraHeaders) };
       if (data && typeof data === 'object') data.model = requestedModel;
@@ -205,7 +215,10 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
     }
     recordNodeSuccess(c, node, latencyMs);
     if (data && typeof data === 'object') data.model = requestedModel;
-    return { response: synthesizeSseFromCompletion(data, env, request, extraHeaders) };
+    const response = synthesizeSseFromCompletion(data, env, request, extraHeaders);
+    captureLogicalRequestTtft(c);
+    recordTokens(c, node, data?.usage);
+    return { response };
   }
 
   try {
@@ -239,10 +252,15 @@ export async function handleObjectSuccess(s: SuccessArgs): Promise<AttemptOutcom
       });
       return { rotate: true, kind: classification.kind };
     }
-    recordTier1NonStreamTtft(c, node, data, isAnthropicMessageMeaningful);
-    recordTokens(c, node, data?.usage);
+    recordTier1ObjectReadyLatencyForRouting(c, node, data, isAnthropicMessageMeaningful);
     recordNodeSuccess(c, node, latencyMs);
-    if (clientWantsStream) return { response: synthesizeAnthropicFromMessage(data, { ...extraHeaders, ...corsHeaders(request, env) }) };
+    if (clientWantsStream) {
+      const response = synthesizeAnthropicFromMessage(data, { ...extraHeaders, ...corsHeaders(request, env) });
+      captureLogicalRequestTtft(c);
+      recordTokens(c, node, data?.usage);
+      return { response };
+    }
+    recordTokens(c, node, data?.usage);
     if (rawText !== null && !needsModelRewrite) return { response: rawJsonResponse(200, rawText, env, request, extraHeaders) };
     if (data && typeof data === 'object') data.model = requestedModel;
     return { response: jsonResponse(200, data, env, request, extraHeaders) };

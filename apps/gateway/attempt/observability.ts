@@ -35,11 +35,27 @@ function logicalModelOf(c: AttemptContext): string {
   return c.state?.requestedModel ?? c.requestedModel;
 }
 
-function ensureDeliveredTtft(c: AttemptContext): void {
-  if (c.ttftMs != null) return;
-  const startedAt = c.attemptStartMs;
-  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return;
-  c.ttftMs = Math.max(0, Date.now() - startedAt);
+export function captureLogicalRequestTtft(c: AttemptContext, now: number = Date.now()): number | null {
+  if (!c.clientWantsStream) return null;
+  if (typeof c.logicalTtftMs === 'number' && Number.isFinite(c.logicalTtftMs) && c.logicalTtftMs >= 0) return c.logicalTtftMs;
+  const startedAt = c.logicalRequestStartMs ?? c.requestStartMs;
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || !Number.isFinite(now)) return null;
+  c.logicalTtftMs = Math.max(0, now - startedAt);
+  return c.logicalTtftMs;
+}
+
+// Keep the established in-memory Tier 1 routing estimate for object replies.
+// Durable TTFT and attempt-event fields are handled separately and exclude
+// nonstream completions.
+export function recordTier1ObjectReadyLatencyForRouting(
+  c: AttemptContext,
+  node: RuntimeNode,
+  data: unknown,
+  isMeaningful: (data: unknown) => boolean,
+): void {
+  if (node.tier !== 'tier-1' || !isMeaningful(data)) return;
+  c.ttftMs = Math.max(0, Date.now() - (c.attemptStartMs ?? Date.now()));
+  recordTier1Ttft(node.id, c.reqDescriptor?.model ?? c.state.requestedModel, c.ttftMs);
 }
 
 export function observeUpstreamAttemptUsage(c: AttemptContext, usage: unknown): AttemptSettlement['normalizedUsageReport'] {
@@ -55,19 +71,13 @@ export function observeUpstreamAttemptUsage(c: AttemptContext, usage: unknown): 
   return settlement.normalizedUsageReport ?? null;
 }
 
-export function recordTier1NonStreamTtft(c: AttemptContext, node: RuntimeNode, data: unknown, isMeaningful: (data: unknown) => boolean): void {
-  if (node.tier !== 'tier-1' || !isMeaningful(data)) return;
-  c.ttftMs = Date.now() - (c.attemptStartMs ?? Date.now());
-  recordTier1Ttft(node.id, c.reqDescriptor?.model ?? c.state.requestedModel, c.ttftMs);
-}
-
 export function recordTokens(c: AttemptContext, node: RuntimeNode, usage: unknown): void {
   const settlement = settlementOf(c);
   if (settlement.settled) return;
   const normalizedReport = observeUpstreamAttemptUsage(c, usage);
   const reportedUsage = settlement.observedUsage ?? usage;
   settlement.settled = true;
-  ensureDeliveredTtft(c);
+  captureLogicalRequestTtft(c);
   const logicalModel = logicalModelOf(c);
   recordTokenUsage({ model: logicalModel, tier: node.tier, provider: node.provider, nodeId: node.id, usage: reportedUsage, normalizedReport });
   scheduleD1TokenPersist(c, reportedUsage, logicalModel, normalizedReport);
@@ -96,7 +106,7 @@ function scheduleD1TokenPersist(
   normalizedReport?: AttemptSettlement['normalizedUsageReport'],
 ): void {
   const modelForPersist = logicalModel ?? logicalModelOf(c);
-  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.ttftMs ?? null, normalizedReport).catch((err) => {
+  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.logicalTtftMs ?? null, normalizedReport).catch((err) => {
     const scope = err?.scope === 'per-model' ? 'per-model' : 'global';
     try {
       c.logger?.error?.(`token-stats D1 ${scope} persist failed: ${err?.message || err}`);

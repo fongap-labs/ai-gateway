@@ -1212,7 +1212,8 @@ async function verifyStreamGuardAcceptsJsonFallback() {
   assert.equal(attemptEvents[0].blobs[4], 'ok');
   const [status, headersMs, ttftMs, latencyMs] = attemptEvents[0].doubles;
   assert.equal(status, 200);
-  for (const [name, value] of Object.entries({ headersMs, ttftMs, latencyMs })) {
+  assert.equal(ttftMs, -1, 'a nonstream client request has no TTFT sample, even when an upstream stream is assembled');
+  for (const [name, value] of Object.entries({ headersMs, latencyMs })) {
     assert.ok(Number.isFinite(value) && value >= 0, `${name} is recorded as a non-negative finite metric`);
   }
 }
