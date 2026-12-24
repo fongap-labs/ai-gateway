@@ -16,6 +16,7 @@ export type RequestRouteContext = {
   url: URL;
   pathname: string;
   route: DetectedRoute;
+  logicalRequestStartMs?: number;
 };
 
 export function normalizePath(pathname: string | undefined): string {

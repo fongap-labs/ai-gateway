@@ -63,6 +63,7 @@ export type PreflightOk = {
   ctx: ExecutionContextLike;
   requestId: string;
   requestStartMs: number;
+  logicalRequestStartMs: number;
   route: string;
   requestedModel: string;
   clientWantsStream: boolean;
@@ -122,6 +123,10 @@ export async function preflight(
   const pathname = routeContext?.pathname ?? normalizePath(requestUrl.pathname);
   const route = routeContext?.route ?? detectRoute(request.method, pathname);
   const requestStartMs = Date.now();
+  const logicalRequestStartMs =
+    typeof routeContext?.logicalRequestStartMs === 'number' && Number.isFinite(routeContext.logicalRequestStartMs)
+      ? routeContext.logicalRequestStartMs
+      : requestStartMs;
   const exposeUpstreamInfo =
     String(env?.AIG_SHOULD_EXPOSE_UPSTREAM ?? '')
       .trim()
@@ -483,6 +488,7 @@ export async function preflight(
     ctx,
     requestId,
     requestStartMs,
+    logicalRequestStartMs,
     route,
     requestedModel,
     clientWantsStream,

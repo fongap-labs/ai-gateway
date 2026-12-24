@@ -10,7 +10,7 @@ import { isAnthropicNativeRealOutput, isOpenAIChatRealOutput, isResponsesRealOut
 import type { AttemptOutcome } from '../../../src/types/request.ts';
 import { gatewayError } from '../response/errors.ts';
 import { finalHeaders, streamInterruptionChunk, upstreamModelOf } from '../response/response-helpers.ts';
-import { makeNodeStreamTrack, observeUpstreamAttemptUsage, recordTokens } from './observability.ts';
+import { captureLogicalRequestTtft, makeNodeStreamTrack, observeUpstreamAttemptUsage, recordTokens } from './observability.ts';
 import { hedgeLoserOutcome, recordOutcome } from './outcome.ts';
 import type { SuccessArgs } from './success.ts';
 
@@ -85,7 +85,9 @@ export async function handleStreamingSuccess(s: SuccessArgs): Promise<AttemptOut
 
   firstEventSignal.dispose();
   detach();
-  c.ttftMs = Date.now() - (c.attemptStartMs as number);
+  const firstOutputAtMs = Date.now();
+  c.ttftMs = firstOutputAtMs - (c.attemptStartMs as number);
+  captureLogicalRequestTtft(c, firstOutputAtMs);
   if (node.tier === 'tier-1') {
     recordTier1Ttft(node.id, c.reqDescriptor?.model ?? state.requestedModel, c.ttftMs);
     commitTier1RecoveryProbe(node.id, c.reqDescriptor?.model ?? state.requestedModel);

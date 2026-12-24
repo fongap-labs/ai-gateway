@@ -31,6 +31,8 @@ AI Gateway 是部署在 Cloudflare Workers 上的私有 AI API 网关。公开 G
 4. Gateway 统一结算成功、SSE 生命周期与失败终态，并负责 Token 用量归一化。
 5. D1 用量与 Analytics Engine 仅用于观测，不参与路由决策。
 
+流式 TTFT 从 Gateway 收到逻辑请求开始，计至首个符合外部协议的有效输出；成功重试保留前序等待时间。Provider 尝试事件中的 `ttft_ms` 是单次尝试耗时，非流式完整响应不计入持久化 TTFT 分布。Tier 1 进程内路由评分保留既有 object-ready 延迟样本；该样本只供路由与对冲决策使用，不写入逻辑 TTFT 分布。
+
 ## 协议与流
 
 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 是有效外部接口。三个协议 surface 通过规范化 IR 矩阵两两互转，无链式多跳；hedge 孪生请求不跨协议。内置回退链：

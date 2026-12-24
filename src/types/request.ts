@@ -81,6 +81,7 @@ export type LoopContext = {
   state: LoopState;
   failoverBudgetMs: number;
   requestStartMs: number;
+  logicalRequestStartMs?: number;
   policy: PolicyConfig;
   tiers: TierMap<RuntimeNode[]>;
   tier1Affinity: string | null;
@@ -121,6 +122,7 @@ export type AttemptContext = {
   state: LoopState;
   failoverBudgetMs: number;
   requestStartMs: number;
+  logicalRequestStartMs?: number;
   remainingDispatchableAttempts: number;
   attemptCapMs?: number | null;
   takeRemainingWindow?: boolean;
@@ -143,6 +145,7 @@ export type AttemptContext = {
   headersMs?: number;
   upstreamStatus?: number;
   ttftMs?: number;
+  logicalTtftMs?: number;
   upstreamProtocol?: Protocol;
   surface?: Surface;
   attemptSettlement?: AttemptSettlement;
