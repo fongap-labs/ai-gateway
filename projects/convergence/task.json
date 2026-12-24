@@ -531,18 +531,18 @@
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
     "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754, 760],
-    "latest_merged_main_sha": "6e36a2c8555fb1fcf7c78916a229906ff1ee0afd",
+    "latest_merged_main_sha": "a3bef3f045b84bfa919b07e6a21371de76e308ec",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
-      "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 21:10 UTC returned HTTP 200, ready=true, degraded=false.",
+      "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 21:47 UTC returned HTTP 200, ready=true, degraded=false.",
       "last_verified_production_build_sha": "c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5",
-      "production_build_mapping": "Public health response at 21:10 UTC still reports build c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5; latest main is 6e36a2c8555fb1fcf7c78916a229906ff1ee0afd, so production is behind main.",
+      "production_build_mapping": "Public health response at 21:47 UTC still reports build c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5; latest main is a3bef3f045b84bfa919b07e6a21371de76e308ec, so production is behind main.",
       "main_baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
       "public_dashboard_models": "Dashboard displayed 8 aliases: Air/Pro/Max/Ultra and Code-Air/Code-Pro/Code-Max/Code-Ultra. Max: 24h TTFT P50 ≤2s, P95 ≤5s, 21 samples; Code-Max: P50 ≤2s, P95 ≤10s, 130 samples. Six other displayed rows showed no recent successful samples. These public display rows do not prove the full runtime model/provider mapping.",
       "public_dashboard_usage_sampling": "Dashboard states model-dimension usage over 7 days is sampled at 1% and not extrapolated; dashboard does not provide provider/protocol slices or P99/full-response latency.",
       "model_provider_inventory": "Only the eight public dashboard aliases above are observed; full runtime mappings and provider inventory remain unconfirmed because environment configuration and Secrets are unavailable",
       "production_metrics": "样本不足；无 Cloudflare 账户 CPU、内存、P50/P95/P99 与请求级遥测",
-      "public_status_surface_latest": "At 2026-12-24 21:10 UTC, GET / returned HTTP 401. /readme-status.svg returned HTTP 200 with aggregate usage only: today 1.49M, 24h 14.2M, 7d 45.1M, all-time 10.7B, cache hit 79.9%, input 4.45B, output 36.9M; no TTFT, latency, provider, protocol or resource slices.",
+      "public_status_surface_latest": "At 2026-12-24 21:47 UTC, GET / returned HTTP 401. /readme-status.svg returned HTTP 200 with aggregate usage only: today 4.81M, 24h 17.5M, 7d 48.4M, all-time 10.7B, cache hit 79.9%, input 4.45B, output 37M; no TTFT, latency, provider, protocol or resource slices.",
       "cloudflare_read_only_access": "blocked: Wrangler whoami reports unauthenticated; no login or read-only connector available in this environment"
     },
     "completed": [
