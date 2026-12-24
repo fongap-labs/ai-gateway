@@ -579,6 +579,17 @@
       ],
       "blocker": "缺少生产 trace 与资源数据，无法对剩余热点按真实贡献排序；Cloudflare 当前未认证；不以静态猜测实施性能改动"
     },
+    "p4_p6_contract_audit": {
+      "status": "existing_contracts_verified; production resources unmeasured",
+      "evidence": [
+        "npm run check:stream 通过；覆盖原生 SSE relay、JSON patch、hedge loser cancellation，以及 63 组分片下 SSE batch scan 与 TypeScript 路径等价",
+        "npm run check:measured-body-admission 通过；覆盖未知长度并发、增长拒绝、低报尺寸、大 Code body、上限、UTF-8 与资源释放",
+        "npm run check:request-conversion-cache 通过；覆盖请求内复用、in-flight 去重、pair 隔离、body 替换与失败淘汰",
+        "npm run check:conversion-core 通过；转换核心 identity、兼容性及 budget 合同通过",
+        "npm run check:two-tier-runtime 通过；覆盖重试预算、健康证据、429/5xx、provider attempt 与路由保护；所有数值为离线合成合同"
+      ],
+      "open_gap": "尚无真实 Cloudflare CPU/内存/并发资源计数与同条件生产延迟分布；未找到足以支持新运行时代码优化的生产证据"
+    },
     "p7_test_matrix_audit": {
       "status": "partial_existing_coverage",
       "evidence": [
