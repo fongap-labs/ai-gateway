@@ -530,8 +530,8 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754],
-    "latest_merged_main_sha": "821aa6329cf5841bee12a0448b2695415dc46ba0",
+    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754, 755],
+    "latest_merged_main_sha": "10ecd7451d0a69ecb94a45f1503f99dd65e2c48c",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
       "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 19:33 UTC returned ready=true, degraded=false; prior dashboard read at 16:51 UTC",
@@ -569,7 +569,8 @@
       "pr_749": "merged; CI Evidence, PR Governance and validate-merge passed; node scripts/check-two-tier-runtime.ts, npm run typecheck, and Biome passed locally",
       "pr_751_local": "npm run check:provider-profiles, npm run typecheck, npx biome check scripts/check-provider-profiles.ts, git diff --check, and npm run validate:shared-contracts passed locally; checked-in example config covered 3 nodes / 4 mappings; no network calls; not production mapping or performance evidence",
       "pr_752": "merged as f916e5b93ceb9d0de09f7c2a349a45c83ae05bd6; validate-merge, Main Write Guard, and merge-group CI Evidence passed",
-      "pr_754": "merged as 821aa6329cf5841bee12a0448b2695415dc46ba0; local check:stream, check:generation-contract, typecheck and Biome passed; PR Governance, validate-merge and merge-group CI Evidence passed"
+      "pr_754": "merged as 821aa6329cf5841bee12a0448b2695415dc46ba0; local check:stream, check:generation-contract, typecheck and Biome passed; PR Governance, validate-merge and merge-group CI Evidence passed",
+      "pr_755": "merged as 10ecd7451d0a69ecb94a45f1503f99dd65e2c48c; CI Evidence, PR Governance, validate-merge and merge-group CI Evidence passed"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
