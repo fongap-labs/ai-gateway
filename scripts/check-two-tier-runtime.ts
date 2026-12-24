@@ -445,6 +445,32 @@ for (const { path, body, expectedMaxOutputTokens } of [
   );
   assert.equal(prepared.requestDescriptor.maxOutputTokens, expectedMaxOutputTokens, `${path} must expose its trusted output cap to Tier 1`);
 }
+const preflightTraceSpans = [];
+const tracedPreflight = await preflight(
+  new Request('https://gateway.example.invalid/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: 'hello' }] }),
+  }),
+  base,
+  {
+    tracing: {
+      async enterSpan(name, callback) {
+        const attributes = {};
+        preflightTraceSpans.push({ name, attributes });
+        return callback({ setAttribute: (key, value) => (attributes[key] = value) });
+      },
+    },
+  },
+);
+assert.equal(tracedPreflight.ok, true);
+assert.equal(preflightTraceSpans.length, 1, 'Gateway preflight adds one phase span');
+assert.equal(preflightTraceSpans[0].name, 'aig.gateway.preflight');
+assert.equal(preflightTraceSpans[0].attributes['aig.center'], 'gateway');
+assert.equal(preflightTraceSpans[0].attributes['aig.phase'], 'preflight');
+assert.equal(preflightTraceSpans[0].attributes['aig.route'], 'openai_chat');
+assert.equal(preflightTraceSpans[0].attributes['aig.preflight.result'], 'ready');
+assert.equal('authorization' in preflightTraceSpans[0].attributes, false, 'preflight span never records credentials');
 const tier1Only = loadGatewayConfig({ AIG_ACCESS_KEY_AIR: base.AIG_ACCESS_KEY_AIR, AIG_TIER1_NODES_01: base.AIG_TIER1_NODES_01 });
 assert.equal(tier1Only.ready, true, 'Tier 1-only config must stay ready without a paid fallback');
 assert.equal(tier1Only.tiers[1].length, 1);
