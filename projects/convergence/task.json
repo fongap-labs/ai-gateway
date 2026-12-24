@@ -530,8 +530,8 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747, 748, 749],
-    "latest_merged_main_sha": "19d744111af21288af0eed1103cc7da7a6652357",
+    "follow_up_pull_requests": [747, 748, 749, 751],
+    "latest_merged_main_sha": "012a2ccb0281290e30f7cb3e7f696dc2715aca2f",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
       "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 16:48 UTC returned ready=true, degraded=false; public dashboard read at 16:51 UTC",
@@ -551,7 +551,8 @@
       "保留既有 Tier 1 object-ready 路由估算，但不写入逻辑 TTFT 分布；补充重试、非流式及 attempt-event 契约",
       "在既有 D1 模型小时表与采样路径中增加独立的非流式完整响应时间直方图，并提供模型分位数查询；流式 TTFT 与非流式完成时间使用不同计数和桶",
       "PR #748 将非流式完成时间 P50/P95 与样本数接入模型状态面板，复用现有分组 D1 查询；已合并",
-      "PR #749 为 Gateway preflight 增加独立 trace span，记录 route、结果和终止 HTTP 状态，不记录凭据或请求内容；已合并"
+      "PR #749 为 Gateway preflight 增加独立 trace span，记录 route、结果和终止 HTTP 状态，不记录凭据或请求内容；已合并",
+      "PR #751 增加配置驱动的 provider/model 合同矩阵：优先读取运行时 Tier 1/2 node shards，缺省使用仓库示例配置；本地共享合同与中央 CI、治理门禁均通过，已于 2026-12-24 合并 #751；不发网络请求"
     ],
     "verification": {
       "node": "24.24.0",
@@ -563,7 +564,8 @@
       "npm_run_migrations_check": "pass; migration 0014 accepted",
       "offline_reliability_contract": "pass; synthetic data only, not production performance evidence",
       "pr_748": "merged; CI Evidence, PR Governance and validate-merge passed",
-      "pr_749": "merged; CI Evidence, PR Governance and validate-merge passed; node scripts/check-two-tier-runtime.ts, npm run typecheck, and Biome passed locally"
+      "pr_749": "merged; CI Evidence, PR Governance and validate-merge passed; node scripts/check-two-tier-runtime.ts, npm run typecheck, and Biome passed locally",
+      "pr_751_local": "npm run check:provider-profiles, npm run typecheck, npx biome check scripts/check-provider-profiles.ts, git diff --check, and npm run validate:shared-contracts passed locally; checked-in example config covered 3 nodes / 4 mappings; no network calls; not production mapping or performance evidence"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
@@ -594,13 +596,14 @@
       "open_gap": "尚无真实 Cloudflare CPU/内存/并发资源计数与同条件生产延迟分布；未找到足以支持新运行时代码优化的生产证据"
     },
     "p7_test_matrix_audit": {
-      "status": "partial_existing_coverage",
+      "status": "config_driven_contract_merged_production_mapping_unconfirmed",
       "evidence": [
         "中央模拟测试已有 Chat Completions、Responses、Anthropic Messages、图像生成、SSE、tool call、429/5xx、超时、取消与并发覆盖",
         "现有套件覆盖的是合成配置与代表性模型；无法证明每个生产模型和供应商映射都已纳入矩阵",
-        "真实上游性能与 Worker CPU/内存仍未测量；不把模拟测试数字作为生产性能结果"
+        "真实上游性能与 Worker CPU/内存仍未测量；不把模拟测试数字作为生产性能结果",
+        "PR #751 (head 2021a094ebb2c798574015d81f1d21df87172478) adds a credential-free config-driven provider/model matrix using runtime Tier 1/2 node shards when present; local shared-contract validation passed against the checked-in example config (3 nodes / 4 mappings), with no network calls; Central CI Evidence, PR Governance and validate-merge passed; PR #751 merged"
       ],
-      "open_gap": "需要安全读取生产运行时 model/provider 映射后，生成仅做配置/路由校验的动态矩阵；真实上游抽样须另有既有遥测或授权预算"
+      "open_gap": "生产 node shards 尚不可安全读取；当前本地样例及合并的动态合同测试均不能证明全生产映射覆盖。真实上游抽样与 Worker CPU/内存仍未测量。"
     },
     "p8_architecture_audit": {
       "status": "source_contracts_verified; production cost unmeasured",
@@ -615,7 +618,8 @@
     "open": [
       "生产 D1 历史样本无法按新 TTFT 口径重分类；部署后需要采集新样本",
       "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样",
-      "需要 Cloudflare 安全登录或现有只读数据源，以确认当前生产 SHA、全模型映射及真实性能基线"
+      "需要 Cloudflare 安全登录或现有只读数据源，以确认当前生产 SHA、全模型映射及真实性能基线",
+      "PR #751 已合并；仍需可安全读取生产 node shards 才能确认生产映射覆盖"
     ]
   },
   "historical": {
