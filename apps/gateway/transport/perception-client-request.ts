@@ -12,18 +12,18 @@ export class PerceptionCenterUnavailable extends Error {
   }
 }
 
-function configuredPerceptionService(env: GatewayEnv): ExecutionTransport {
+type ConfiguredPerceptionService = { service: ExecutionTransport; key: string };
+
+function configuredPerceptionService(env: GatewayEnv): ConfiguredPerceptionService {
   const service = env.AIG_PERCEPTION_SERVICE as ExecutionTransport | undefined;
   const key = env.AIG_PERCEPTION_AUTH_KEY;
   if (!service || typeof service.fetch !== 'function' || typeof key !== 'string' || key.length < 32) {
     throw new PerceptionCenterUnavailable();
   }
-  return service;
+  return { service, key };
 }
 
-export function buildPerceptionRequest(env: GatewayEnv, invocation: InferenceInvocation): Request {
-  configuredPerceptionService(env);
-  const key = env.AIG_PERCEPTION_AUTH_KEY as string;
+function buildPerceptionRequestWithKey(invocation: InferenceInvocation, key: string): Request {
   const headers = buildExecutionHeaders(
     {
       requestId: invocation.requestId,
@@ -59,6 +59,12 @@ export function buildPerceptionRequest(env: GatewayEnv, invocation: InferenceInv
   });
 }
 
+export function buildPerceptionRequest(env: GatewayEnv, invocation: InferenceInvocation): Request {
+  const { key } = configuredPerceptionService(env);
+  return buildPerceptionRequestWithKey(invocation, key);
+}
+
 export async function invokePerceptionNode(env: GatewayEnv, invocation: InferenceInvocation): Promise<Response> {
-  return configuredPerceptionService(env).fetch(buildPerceptionRequest(env, invocation));
+  const { service, key } = configuredPerceptionService(env);
+  return service.fetch(buildPerceptionRequestWithKey(invocation, key));
 }

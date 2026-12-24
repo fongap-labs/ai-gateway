@@ -40,14 +40,19 @@ export class InferenceCenterUnavailable extends Error {
 }
 
 type InferenceService = ExecutionTransport;
+type ConfiguredInferenceService = { service: InferenceService; key: string };
 
-export function configuredInferenceService(env: GatewayEnv): InferenceService {
+function inferenceServiceConfig(env: GatewayEnv): ConfiguredInferenceService {
   const service = env.AIG_INFERENCE_SERVICE as InferenceService | undefined;
   const key = env.AIG_INFERENCE_AUTH_KEY;
   if (!service || typeof service.fetch !== 'function' || typeof key !== 'string' || key.length < 32) {
     throw new InferenceCenterUnavailable();
   }
-  return service;
+  return { service, key };
+}
+
+export function configuredInferenceService(env: GatewayEnv): InferenceService {
+  return inferenceServiceConfig(env).service;
 }
 
 function buildPrivateCenterRequest(invocation: InferenceInvocation, authHeader: string, key: string, destination: 'inference' | 'protocol'): Request {
@@ -87,29 +92,35 @@ function buildPrivateCenterRequest(invocation: InferenceInvocation, authHeader: 
 }
 
 export function buildInferenceRequest(env: GatewayEnv, invocation: InferenceInvocation): Request {
-  configuredInferenceService(env);
-  return buildPrivateCenterRequest(invocation, 'x-aig-inference-auth', env.AIG_INFERENCE_AUTH_KEY as string, 'inference');
+  const { key } = inferenceServiceConfig(env);
+  return buildPrivateCenterRequest(invocation, 'x-aig-inference-auth', key, 'inference');
 }
 
-function configuredProtocolService(env: GatewayEnv): InferenceService {
-  const service = env.AIG_PROTOCOL_SERVICE as InferenceService | undefined;
+function protocolServiceConfig(env: GatewayEnv, service: InferenceService | undefined): ConfiguredInferenceService {
   const key = env.AIG_PROTOCOL_AUTH_KEY;
   if (!service || typeof service.fetch !== 'function' || typeof key !== 'string' || key.length < 32) {
     throw new InferenceCenterUnavailable();
   }
-  return service;
+  return { service, key };
 }
 
 export function buildProtocolExecutionRequest(env: GatewayEnv, invocation: InferenceInvocation): Request {
-  configuredProtocolService(env);
-  return buildPrivateCenterRequest(invocation, 'x-aig-protocol-auth', env.AIG_PROTOCOL_AUTH_KEY as string, 'protocol');
+  const { key } = protocolServiceConfig(env, env.AIG_PROTOCOL_SERVICE as InferenceService | undefined);
+  return buildPrivateCenterRequest(invocation, 'x-aig-protocol-auth', key, 'protocol');
 }
 
 export async function invokeInferenceNode(env: GatewayEnv, invocation: InferenceInvocation): Promise<Response> {
-  const response =
-    invocation.inputSurface && env.AIG_PROTOCOL_SERVICE !== undefined
-      ? await configuredProtocolService(env).fetch(buildProtocolExecutionRequest(env, invocation))
-      : await configuredInferenceService(env).fetch(buildInferenceRequest(env, invocation));
+  const protocolService = invocation.inputSurface ? (env.AIG_PROTOCOL_SERVICE as InferenceService | undefined) : undefined;
+  const useProtocol = protocolService !== undefined;
+  const configured = useProtocol ? protocolServiceConfig(env, protocolService) : inferenceServiceConfig(env);
+  const response = await configured.service.fetch(
+    buildPrivateCenterRequest(
+      invocation,
+      useProtocol ? 'x-aig-protocol-auth' : 'x-aig-inference-auth',
+      configured.key,
+      useProtocol ? 'protocol' : 'inference',
+    ),
+  );
   const groups = response.headers.get(INFERRED_CREDENTIAL_GROUPS_HEADER);
   if (groups === null) return response;
   adoptInferredCredentialGroups(loadGatewayConfig(env).nodes, groups);
