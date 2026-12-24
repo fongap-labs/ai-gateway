@@ -5,10 +5,7 @@ import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.t
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
-import {
-  buildResponseLatencyPercentiles,
-  buildTtftPercentiles,
-} from '../src/observability/token-usage-store/queries.ts';
+import { buildResponseLatencyPercentiles, buildTtftPercentiles } from '../src/observability/token-usage-store/queries.ts';
 import { loadDashboardModelStats, loadUpstreamDashboardStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
 
 const now = Date.UTC(2026, 10, 12, 1, 0);
