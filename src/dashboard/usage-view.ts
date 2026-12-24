@@ -352,6 +352,7 @@ export type DashboardStats = {
   recentEvidence: Set<string> | null;
   historicalEvidence: Set<string> | null;
   ttft: Map<string, TtftEntry> | null;
+  responseLatency: Map<string, TtftEntry> | null;
   modelSamplePct: number;
   observedAt: string;
 };
@@ -431,6 +432,7 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
     recentEvidence,
     historicalEvidence,
     ttft,
+    responseLatency: modelStats.hasEvidence ? modelStats.responseLatency : null,
     modelSamplePct: getLimits(env).tokenD1SamplePct,
     observedAt: new Date(now).toISOString(),
   };

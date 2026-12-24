@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
+import { renderModels } from '../src/dashboard/model-status-view.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
@@ -213,7 +214,17 @@ const dashboardModelD1 = {
       async all() {
         return {
           results: [
-            { model: 'code-ultra', total: 120, attempts: 3, recent_requests: 1, historical_requests: 1, total_ttft: 5, b0: 5 },
+            {
+              model: 'code-ultra',
+              total: 120,
+              attempts: 3,
+              recent_requests: 1,
+              historical_requests: 1,
+              total_ttft: 5,
+              b0: 5,
+              total_response: 20,
+              response_b3: 20,
+            },
             { model: 'legacy-model', total: 0, attempts: 0, recent_requests: 0, historical_requests: 1, total_ttft: 0 },
           ],
         };
@@ -236,6 +247,10 @@ assert.match(
   dashboardModelQueries[0],
   /SUM\(CASE WHEN hour >= dashboard_window\.recent_start THEN successful_ttft_count ELSE 0 END\), 0\) AS total_ttft/,
 );
+assert.match(
+  dashboardModelQueries[0],
+  /SUM\(CASE WHEN hour >= dashboard_window\.recent_start THEN successful_response_count ELSE 0 END\), 0\) AS total_response/,
+);
 assert.equal(dashboardModelValues[0].length, 3, 'The combined query binds the evidence windows and scan limit.');
 assert.deepEqual(dashboardModelValues[0], [
   normalizeHour(now - 24 * 60 * 60 * 1000),
@@ -251,6 +266,16 @@ assert.deepEqual([...dashboardModelStats.recentEvidence], ['code-ultra']);
 assert.deepEqual([...dashboardModelStats.historicalEvidence], ['code-ultra', 'legacy-model']);
 assert.equal(dashboardModelStats.ttft.get('code-ultra')?.sampleCount, 5);
 assert.equal(dashboardModelStats.ttft.get('legacy-model')?.sampleCount, 0);
+assert.equal(dashboardModelStats.responseLatency.get('code-ultra')?.p50, 2_000);
+assert.equal(dashboardModelStats.responseLatency.get('code-ultra')?.sampleCount, 20);
+const renderedModelStatus = renderModels(
+  { models: [{ id: 'code-ultra', status: 'available' }] },
+  dashboardModelStats.ttft,
+  dashboardModelStats.responseLatency,
+).html;
+assert.match(renderedModelStatus, /TTFT \/ 完成时间/);
+assert.match(renderedModelStatus, /title="完成时间 P50">≤2s/);
+assert.match(renderedModelStatus, /5 \/ 20/);
 
 const fallbackEvidenceQueries = [];
 const dashboardFallbackD1 = {

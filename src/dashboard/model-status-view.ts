@@ -130,38 +130,54 @@ export function fmtModelTtft(modelTtft: TtftEntry | null | undefined): {
   return { p50, p95, samples, noSamples: samples === 0, p50Insufficient: p50Insuff, p95Insufficient: p95Insuff };
 }
 
-function renderModelRow(m: PublicModelStatusEntry, ttft: Map<string, TtftEntry> | null | undefined): string {
+function renderModelRow(
+  m: PublicModelStatusEntry,
+  ttft: Map<string, TtftEntry> | null | undefined,
+  responseLatency: Map<string, TtftEntry> | null | undefined,
+): string {
   const state = STATE_LABEL[m.status] || '暂无记录';
   const stateTooltip = STATE_TOOLTIP[m.status] || STATE_TOOLTIP.no_record;
   const style = STATE_STYLE[m.status] ?? ' down';
   const t = fmtModelTtft(ttft?.get?.(normalizeModelKey(m.id)));
-  const samplesText = t.noSamples ? '--' : String(t.samples);
+  const r = fmtModelTtft(responseLatency?.get?.(normalizeModelKey(m.id)));
+  const samplesText = responseLatency
+    ? `${t.noSamples ? '--' : t.samples} / ${r.noSamples ? '--' : r.samples}`
+    : t.noSamples
+      ? '--'
+      : String(t.samples);
   let p50Title = 'P50：近 24 小时成功请求 TTFT 第 50 百分位';
   let p95Title = 'P95：近 24 小时成功请求 TTFT 第 95 百分位';
-  let sampleTitle = '近 24 小时成功请求的 TTFT samples';
+  let sampleTitle = responseLatency ? '近 24 小时成功请求的 TTFT / 完成时间样本数' : '近 24 小时成功请求的 TTFT samples';
   if (t.p50Insufficient) p50Title = 'P50 样本不足（需 ≥5）';
   if (t.p95Insufficient) p95Title = 'P95 样本不足（需 ≥20）';
   if (t.noSamples) sampleTitle = '暂无 TTFT 样本';
   if (!ttft) p50Title = p95Title = sampleTitle = 'TTFT 统计暂不可用';
+  const responseP50 = responseLatency ? `<span class="mr-latency-secondary" title="完成时间 P50">${r.p50}</span>` : '';
+  const responseP95 = responseLatency ? `<span class="mr-latency-secondary" title="完成时间 P95">${r.p95}</span>` : '';
   return `<div class="model-row">
     <div class="mr-name" title="${escapeHtml(stateTooltip)}">${escapeHtml(m.id)}</div>
     <div class="mr-status-cell" title="${escapeHtml(stateTooltip)}">
       <span class="mr-dot${style}"></span>
       <span class="mr-status">${state}</span>
     </div>
-    <div class="mr-p50-val" title="${escapeHtml(p50Title)}">${t.p50}</div>
-    <div class="mr-p95-val" title="${escapeHtml(p95Title)}">${t.p95}</div>
+    <div class="mr-p50-val" title="${escapeHtml(p50Title)}"><span>${t.p50}</span>${responseP50}</div>
+    <div class="mr-p95-val" title="${escapeHtml(p95Title)}"><span>${t.p95}</span>${responseP95}</div>
     <div class="mr-samples" title="${escapeHtml(sampleTitle)}">${samplesText}</div>
   </div>`;
 }
 
-function renderModelBlock(title: string, models: PublicModelStatusEntry[], ttft: Map<string, TtftEntry> | null | undefined): string {
+function renderModelBlock(
+  title: string,
+  models: PublicModelStatusEntry[],
+  ttft: Map<string, TtftEntry> | null | undefined,
+  responseLatency: Map<string, TtftEntry> | null | undefined,
+): string {
   if (!models.length) return '';
-  const rows = models.map((m) => renderModelRow(m, ttft)).join('');
+  const rows = models.map((m) => renderModelRow(m, ttft, responseLatency)).join('');
   return `<div class="status-panel">
     <div class="status-panel-head">
       <div class="status-panel-title">${escapeHtml(title)}</div>
-      <div class="status-panel-note">服务状态 · TTFT (24h)</div>
+      <div class="status-panel-note">服务状态 · TTFT (24h) · 完成时间 (24h)</div>
     </div>
     <div class="model-table-head">
       <span>模型</span><span>状态</span><span>P50</span><span>P95</span><span>Samples</span>
@@ -173,10 +189,11 @@ function renderModelBlock(title: string, models: PublicModelStatusEntry[], ttft:
 export function renderModels(
   status: { models?: PublicModelStatusEntry[] } | null | undefined,
   ttft: Map<string, TtftEntry> | null | undefined,
+  responseLatency?: Map<string, TtftEntry> | null,
 ): { html: string } {
   const allModels = modelStatusRows(status);
   const general = allModels.filter((m) => !normalizeModelKey(m.id).startsWith('code-'));
   const code = allModels.filter((m) => normalizeModelKey(m.id).startsWith('code-'));
-  const html = `<div class="status-grid">${renderModelBlock('通用模型', general, ttft)}${renderModelBlock('编程模型', code, ttft)}</div>`;
+  const html = `<div class="status-grid">${renderModelBlock('通用模型', general, ttft, responseLatency)}${renderModelBlock('编程模型', code, ttft, responseLatency)}</div>`;
   return { html };
 }

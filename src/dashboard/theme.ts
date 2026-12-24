@@ -96,6 +96,7 @@ section+section{padding-top:18px}
 .mr-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2);font-size:11.5px}
 .mr-p50-val,.mr-p95-val,.mr-samples{text-align:right;font-variant-numeric:tabular-nums}
 .mr-p50-val,.mr-p95-val{color:var(--ink-2);font-weight:550}
+.mr-latency-secondary{display:block;color:var(--ink-3);font-size:10px;font-weight:450}
 .mr-samples{color:var(--ink-3)}
 
 .stat-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:18px;min-width:0}

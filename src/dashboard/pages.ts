@@ -191,7 +191,9 @@ export async function dashboardResponse(request: Request, env: Record<string, un
       }
     }
 
-    const modelsResult = renderModels(models, stats.ttft ? ensureModelTtftContainers(stats.ttft, models) : null);
+    const ttft = stats.ttft ? ensureModelTtftContainers(stats.ttft, models) : null;
+    const responseLatency = stats.responseLatency ? ensureModelTtftContainers(stats.responseLatency, models) : null;
+    const modelsResult = renderModels(models, ttft, responseLatency);
     const usageHtml = await usageSection(gatewayEnv, now, stats, officialNames);
     const quickHtml = quickStartSection({ apiBase });
 
