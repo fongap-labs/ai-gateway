@@ -530,8 +530,8 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753],
-    "latest_merged_main_sha": "f916e5b93ceb9d0de09f7c2a349a45c83ae05bd6",
+    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754],
+    "latest_merged_main_sha": "821aa6329cf5841bee12a0448b2695415dc46ba0",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
       "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 19:33 UTC returned ready=true, degraded=false; prior dashboard read at 16:51 UTC",
@@ -553,7 +553,8 @@
       "在既有 D1 模型小时表与采样路径中增加独立的非流式完整响应时间直方图，并提供模型分位数查询；流式 TTFT 与非流式完成时间使用不同计数和桶",
       "PR #748 将非流式完成时间 P50/P95 与样本数接入模型状态面板，复用现有分组 D1 查询；已合并",
       "PR #749 为 Gateway preflight 增加独立 trace span，记录 route、结果和终止 HTTP 状态，不记录凭据或请求内容；已合并",
-      "PR #751 增加配置驱动的 provider/model 合同矩阵：优先读取运行时 Tier 1/2 node shards，缺省使用仓库示例配置；本地共享合同与中央 CI、治理门禁均通过，已于 2026-12-24 合并 #751；不发网络请求"
+      "PR #751 增加配置驱动的 provider/model 合同矩阵：优先读取运行时 Tier 1/2 node shards，缺省使用仓库示例配置；本地共享合同与中央 CI、治理门禁均通过，已于 2026-12-24 合并 #751；不发网络请求",
+      "PR #754 将图像生成 attempt body 接入现有请求级序列化缓存，避免 429/404 路由切换时为同一请求重复序列化；没有改变重试策略，未测量生产收益"
     ],
     "verification": {
       "node": "24.24.0",
@@ -567,7 +568,8 @@
       "pr_748": "merged; CI Evidence, PR Governance and validate-merge passed",
       "pr_749": "merged; CI Evidence, PR Governance and validate-merge passed; node scripts/check-two-tier-runtime.ts, npm run typecheck, and Biome passed locally",
       "pr_751_local": "npm run check:provider-profiles, npm run typecheck, npx biome check scripts/check-provider-profiles.ts, git diff --check, and npm run validate:shared-contracts passed locally; checked-in example config covered 3 nodes / 4 mappings; no network calls; not production mapping or performance evidence",
-      "pr_752": "merged as f916e5b93ceb9d0de09f7c2a349a45c83ae05bd6; validate-merge, Main Write Guard, and merge-group CI Evidence passed"
+      "pr_752": "merged as f916e5b93ceb9d0de09f7c2a349a45c83ae05bd6; validate-merge, Main Write Guard, and merge-group CI Evidence passed",
+      "pr_754": "merged as 821aa6329cf5841bee12a0448b2695415dc46ba0; local check:stream, check:generation-contract, typecheck and Biome passed; PR Governance, validate-merge and merge-group CI Evidence passed"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
@@ -582,7 +584,8 @@
         "fallback.ts 复用 request-conversion-cache.ts；inference-dispatch.ts 复用 request-body-cache.ts，已有请求级转换与请求体序列化缓存",
         "tier1-scheduler.ts 对候选基线按选择轮次复用；本轮未确认可直接修改的高收益公共热点",
         "PR #749 已补充 aig.gateway.preflight span；现有 aig.gateway.attempt 与 private-center span 可与 Gateway 准备阶段耗时对照",
-        "源码审计未确认可凭静态证据实施的高收益 P3 热点；不把合成微基准当成生产瓶颈证据"
+        "PR #754 依据可复现的每次 generation attempt JSON.stringify 路径，改用既有 requestBodyForAttempt 缓存；check:stream、generation contract、typecheck、Biome 及中央门禁通过；未声明生产性能收益",
+        "源码审计没有生产 trace 或资源样本，剩余公共热点不能按真实延迟贡献排序；不把合成微基准当成生产瓶颈证据"
       ],
       "blocker": "缺少生产 trace 与资源数据，无法对剩余热点按真实贡献排序；Cloudflare 当前未认证；不以静态猜测实施性能改动"
     },
