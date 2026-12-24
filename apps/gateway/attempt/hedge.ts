@@ -10,8 +10,6 @@ import { pickCandidate } from '../scheduling/scheduler.ts';
 import { pickTier1Candidate } from '../scheduling/tier1-scheduler.ts';
 import { attemptNode, isBufferedUpstreamReply } from './dispatch.ts';
 
-const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 const HEDGE_MAX_BODY_CHARS = 1024 * 1024;
 
 export async function dispatchWithHedge(args: AttemptContext, tierNodes: ReadonlyArray<RuntimeNode>): Promise<AttemptOutcome> {
@@ -35,13 +33,18 @@ export async function dispatchWithHedge(args: AttemptContext, tierNodes: Readonl
 
   const primaryArgs = { ...args, hedgeAbort: new AbortController() };
   const primary = attemptNode(primaryArgs);
+  let hedgeTimerId: ReturnType<typeof setTimeout> | undefined;
+  const hedgeDelay = new Promise<'hedge'>((resolve) => {
+    hedgeTimerId = setTimeout(() => resolve('hedge'), hedgeDelayMs);
+  });
   const verdict = await Promise.race([
     primary.then(
-      () => 'settled',
-      () => 'settled',
+      () => 'settled' as const,
+      () => 'settled' as const,
     ),
-    sleepMs(hedgeDelayMs).then(() => 'hedge'),
+    hedgeDelay,
   ]);
+  clearTimeout(hedgeTimerId);
   if (verdict === 'settled') return primary;
 
   if (args.state.hedges >= maxHedges) return primary;
