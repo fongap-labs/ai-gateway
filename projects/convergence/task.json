@@ -530,21 +530,25 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747],
+    "follow_up_pull_requests": [747, 748, 749],
+    "latest_merged_main_sha": "19d744111af21288af0eed1103cc7da7a6652357",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
-      "production_readiness": "ready",
-      "production_build_sha": "e56b203af8f5b74b0a9120999c61f62ae67eceee",
+      "production_readiness": "last_verified_ready; current state not rechecked",
+      "last_verified_production_build_sha": "e56b203af8f5b74b0a9120999c61f62ae67eceee",
       "main_baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
       "model_provider_inventory": "未能从当前环境确认；运行时映射依赖环境配置与 Secrets，当前环境没有运行时凭据",
-      "production_metrics": "样本不足；无 Cloudflare 账户 CPU、内存、P50/P95/P99 与请求级遥测"
+      "production_metrics": "样本不足；无 Cloudflare 账户 CPU、内存、P50/P95/P99 与请求级遥测",
+      "cloudflare_read_only_access": "blocked: Wrangler whoami reports unauthenticated; no login or read-only connector available in this environment"
     },
     "completed": [
       "Gateway 接收请求时记录逻辑起点，并贯穿 preflight、tier loop 与重试尝试上下文",
       "首个符合协议的流式输出记录逻辑 TTFT，成功重试包含此前等待；单次 Provider attempt 计时仍独立用于路由",
       "D1 持久化 TTFT 仅接收流式逻辑 TTFT；非流式 attempt event 的 ttft_ms 为 -1，完整非流式尝试耗时保留在现有 latency_ms",
       "保留既有 Tier 1 object-ready 路由估算，但不写入逻辑 TTFT 分布；补充重试、非流式及 attempt-event 契约",
-      "在既有 D1 模型小时表与采样路径中增加独立的非流式完整响应时间直方图，并提供模型分位数查询；流式 TTFT 与非流式完成时间使用不同计数和桶"
+      "在既有 D1 模型小时表与采样路径中增加独立的非流式完整响应时间直方图，并提供模型分位数查询；流式 TTFT 与非流式完成时间使用不同计数和桶",
+      "PR #748 将非流式完成时间 P50/P95 与样本数接入模型状态面板，复用现有分组 D1 查询；已合并",
+      "PR #749 为 Gateway preflight 增加独立 trace span，记录 route、结果和终止 HTTP 状态，不记录凭据或请求内容；已合并"
     ],
     "verification": {
       "node": "24.24.0",
@@ -554,7 +558,9 @@
       "npm_run_typecheck": "pass",
       "npm_run_check_upstream_summary_read": "pass; validates buffered histogram counters and separate percentile mapping",
       "npm_run_migrations_check": "pass; migration 0014 accepted",
-      "offline_reliability_contract": "pass; synthetic data only, not production performance evidence"
+      "offline_reliability_contract": "pass; synthetic data only, not production performance evidence",
+      "pr_748": "merged; CI Evidence, PR Governance and validate-merge passed",
+      "pr_749": "merged; CI Evidence, PR Governance and validate-merge passed; node scripts/check-two-tier-runtime.ts, npm run typecheck, and Biome passed locally"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
@@ -567,13 +573,25 @@
       "evidence": [
         "配置入口位于 src/config/access-keys.ts 与 packages/config-core/{models,policies,nodes}.ts；需以各加载器缓存实现为准，不能据调用点重复出现认定重复解析",
         "fallback.ts 复用 request-conversion-cache.ts；inference-dispatch.ts 复用 request-body-cache.ts，已有请求级转换与请求体序列化缓存",
-        "tier1-scheduler.ts 对候选基线按选择轮次复用；本轮未确认可直接修改的高收益公共热点"
+        "tier1-scheduler.ts 对候选基线按选择轮次复用；本轮未确认可直接修改的高收益公共热点",
+        "PR #749 已补充 aig.gateway.preflight span；现有 aig.gateway.attempt 与 private-center span 可与 Gateway 准备阶段耗时对照",
+        "源码审计未确认可凭静态证据实施的高收益 P3 热点；不把合成微基准当成生产瓶颈证据"
       ],
-      "blocker": "缺少生产阶段耗时/资源数据，无法对剩余热点按真实贡献排序；不以静态猜测实施性能改动"
+      "blocker": "缺少生产 trace 与资源数据，无法对剩余热点按真实贡献排序；Cloudflare 当前未认证；不以静态猜测实施性能改动"
+    },
+    "p7_test_matrix_audit": {
+      "status": "partial_existing_coverage",
+      "evidence": [
+        "中央模拟测试已有 Chat Completions、Responses、Anthropic Messages、图像生成、SSE、tool call、429/5xx、超时、取消与并发覆盖",
+        "现有套件覆盖的是合成配置与代表性模型；无法证明每个生产模型和供应商映射都已纳入矩阵",
+        "真实上游性能与 Worker CPU/内存仍未测量；不把模拟测试数字作为生产性能结果"
+      ],
+      "open_gap": "需要安全读取生产运行时 model/provider 映射后，生成仅做配置/路由校验的动态矩阵；真实上游抽样须另有既有遥测或授权预算"
     },
     "open": [
       "生产 D1 历史样本无法按新 TTFT 口径重分类；部署后需要采集新样本",
-      "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样"
+      "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样",
+      "需要 Cloudflare 安全登录或现有只读数据源，以确认当前生产 SHA、全模型映射及真实性能基线"
     ]
   },
   "historical": {
