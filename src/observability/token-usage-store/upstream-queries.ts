@@ -15,7 +15,12 @@ import {
   utc8DayStartUtcMs,
 } from './keys.ts';
 import type { TtftEntry, TtftRow } from './queries.ts';
-import { buildTtftPercentiles, MODEL_STATUS_HISTORICAL_WINDOW_MS, MODEL_STATUS_RECENT_WINDOW_MS } from './queries.ts';
+import {
+  buildResponseLatencyPercentiles,
+  buildTtftPercentiles,
+  MODEL_STATUS_HISTORICAL_WINDOW_MS,
+  MODEL_STATUS_RECENT_WINDOW_MS,
+} from './queries.ts';
 
 export type UpstreamDailyWindowRow = { total: number; requests: number; reports: number; missing: number };
 
@@ -144,6 +149,14 @@ type UpstreamModelRow = TtftRow & {
   attempts?: NumericCell;
   recent_requests?: NumericCell;
   historical_requests?: NumericCell;
+  total_response?: NumericCell;
+  response_b0?: NumericCell;
+  response_b1?: NumericCell;
+  response_b2?: NumericCell;
+  response_b3?: NumericCell;
+  response_b4?: NumericCell;
+  response_b5?: NumericCell;
+  response_b6?: NumericCell;
 };
 
 type UpstreamModelRowsResult = { available: true; rows: UpstreamModelRow[] } | { available: false; error: string };
@@ -602,6 +615,7 @@ export async function loadDashboardModelStats(
   recentEvidence: Set<string>;
   historicalEvidence: Set<string>;
   ttft: Map<string, TtftEntry>;
+  responseLatency: Map<string, TtftEntry>;
 }> {
   await flushBeforeRead();
   const result = await queryUpstreamModelRows(env, 7, now, true);
@@ -615,6 +629,7 @@ export async function loadDashboardModelStats(
       recentEvidence: new Set<string>(),
       historicalEvidence: new Set<string>(),
       ttft: new Map(),
+      responseLatency: new Map(),
     };
   }
 
@@ -632,6 +647,19 @@ export async function loadDashboardModelStats(
     recentEvidence,
     historicalEvidence,
     ttft: buildTtftPercentiles(result.rows),
+    responseLatency: buildResponseLatencyPercentiles(
+      result.rows.map((row) => ({
+        model: row.model,
+        total_response: row.total_response,
+        b0: row.response_b0,
+        b1: row.response_b1,
+        b2: row.response_b2,
+        b3: row.response_b3,
+        b4: row.response_b4,
+        b5: row.response_b5,
+        b6: row.response_b6,
+      })),
+    ),
   };
 }
 
@@ -666,7 +694,15 @@ async function queryUpstreamModelRows(
               COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b3 ELSE 0 END), 0) AS b3,
               COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b4 ELSE 0 END), 0) AS b4,
               COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b5 ELSE 0 END), 0) AS b5,
-              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b6 ELSE 0 END), 0) AS b6`
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN ttft_b6 ELSE 0 END), 0) AS b6,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN successful_response_count ELSE 0 END), 0) AS total_response,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b0 ELSE 0 END), 0) AS response_b0,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b1 ELSE 0 END), 0) AS response_b1,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b2 ELSE 0 END), 0) AS response_b2,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b3 ELSE 0 END), 0) AS response_b3,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b4 ELSE 0 END), 0) AS response_b4,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b5 ELSE 0 END), 0) AS response_b5,
+              COALESCE(SUM(CASE WHEN hour >= dashboard_window.recent_start THEN response_b6 ELSE 0 END), 0) AS response_b6`
     : '';
   const values: string[] = [];
   if (shouldIncludeEvidence) values.push(recentStart, historicalStart);
