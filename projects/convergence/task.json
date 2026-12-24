@@ -534,8 +534,9 @@
     "latest_merged_main_sha": "19d744111af21288af0eed1103cc7da7a6652357",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
-      "production_readiness": "last_verified_ready; current state not rechecked",
-      "last_verified_production_build_sha": "e56b203af8f5b74b0a9120999c61f62ae67eceee",
+      "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-24 16:48 UTC returned ready=true, degraded=false",
+      "last_verified_production_build_sha": "c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5",
+      "production_build_mapping": "Public health response build SHA resolves to PR #746 squash commit; production is behind recorded main SHA 19d744111af21288af0eed1103cc7da7a6652357",
       "main_baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
       "model_provider_inventory": "未能从当前环境确认；运行时映射依赖环境配置与 Secrets，当前环境没有运行时凭据",
       "production_metrics": "样本不足；无 Cloudflare 账户 CPU、内存、P50/P95/P99 与请求级遥测",
