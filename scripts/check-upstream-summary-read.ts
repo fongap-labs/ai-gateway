@@ -4,9 +4,16 @@ import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageB
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
+import { buildResponseLatencyPercentiles } from '../src/observability/token-usage-store/queries.ts';
 import { loadDashboardModelStats, loadUpstreamDashboardStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
 
 const now = Date.UTC(2026, 10, 12, 1, 0);
+const responsePercentiles = buildResponseLatencyPercentiles([
+  { model: 'Code-Ultra', total_response: 20, b0: 0, b1: 0, b2: 0, b3: 20, b4: 0, b5: 0, b6: 0 },
+  { model: 'Stream-Only', total_response: 0, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0 },
+]);
+assert.equal(responsePercentiles.get('code-ultra')?.p50, 2_000);
+assert.equal(responsePercentiles.get('stream-only')?.sampleCount, 0, 'stream-only models have no nonstream completion samples');
 const currentTotals = {
   upstream_effective_input_tokens: 100,
   upstream_output_tokens: 20,
@@ -330,7 +337,7 @@ const usagePayload = {
   reports: 1,
   missing: 0,
 };
-const usageEvent = { now, model: 'Code-Ultra', usage: usagePayload, ttftMs: 250, exactGlobal: true, includeModel: true };
+const usageEvent = { now, model: 'Code-Ultra', usage: usagePayload, ttftMs: 250, responseMs: 1_500, exactGlobal: true, includeModel: true };
 await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', usageEvent);
 const committed = snapshotUsageBuffer();
 assert.equal(committed.batchAttempts, 1);
@@ -367,7 +374,8 @@ assert.equal(modelUsageBindings.length, 2);
 for (const statement of modelUsageBindings) {
   assert.deepEqual(statement.values.slice(2, 10), [2, 4, 0, 0, 6, 2, 2, 0]);
   assert.deepEqual(statement.values.slice(10, 18), [2, 0, 2, 0, 0, 0, 0, 0], 'TTFT counts must merge across events');
-  assert.deepEqual(statement.values.slice(18), [2, 4, 0, 0, 6, 2, 2, 0, 2, 0, 0, 0]);
+  assert.deepEqual(statement.values.slice(18, 26), [2, 0, 0, 0, 2, 0, 0, 0], 'stream TTFT and object completion histograms stay separate');
+  assert.deepEqual(statement.values.slice(26), [2, 4, 0, 0, 6, 2, 2, 0, 2, 0, 0, 0]);
 }
 assert.ok(
   modelUsageBindings.every((statement) => !statement.values.includes(987654321)),
@@ -385,6 +393,7 @@ await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', { ...usageEvent, t
 const noTtftModelBinding = writeBindings.slice(noTtftBindingOffset).find((statement) => statement.sql.includes('token_usage_model_hourly'));
 assert.ok(noTtftModelBinding);
 assert.deepEqual(noTtftModelBinding.values.slice(10, 18), Array(8).fill(0), 'events without TTFT keep zero counters');
+assert.deepEqual(noTtftModelBinding.values.slice(18, 26), [1, 0, 0, 0, 1, 0, 0, 0], 'nonstream completion duration is recorded separately from TTFT');
 __resetUsageBufferForTests();
 
 const noMetaD1 = {

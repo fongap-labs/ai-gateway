@@ -106,7 +106,10 @@ function scheduleD1TokenPersist(
   normalizedReport?: AttemptSettlement['normalizedUsageReport'],
 ): void {
   const modelForPersist = logicalModel ?? logicalModelOf(c);
-  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.logicalTtftMs ?? null, normalizedReport).catch((err) => {
+  const logicalStart = c.logicalRequestStartMs ?? c.requestStartMs;
+  const responseMs =
+    !c.clientWantsStream && typeof logicalStart === 'number' && Number.isFinite(logicalStart) ? Math.max(0, Date.now() - logicalStart) : null;
+  const task = persistTokenUsage(c.env, usage, Date.now(), modelForPersist, c.logicalTtftMs ?? null, normalizedReport, responseMs).catch((err) => {
     const scope = err?.scope === 'per-model' ? 'per-model' : 'global';
     try {
       c.logger?.error?.(`token-stats D1 ${scope} persist failed: ${err?.message || err}`);

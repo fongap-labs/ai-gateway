@@ -526,7 +526,7 @@
     }
   },
   "performance_round_2026_12_24": {
-    "status": "partial",
+    "status": "in_progress",
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
@@ -542,7 +542,8 @@
       "Gateway 接收请求时记录逻辑起点，并贯穿 preflight、tier loop 与重试尝试上下文",
       "首个符合协议的流式输出记录逻辑 TTFT，成功重试包含此前等待；单次 Provider attempt 计时仍独立用于路由",
       "D1 持久化 TTFT 仅接收流式逻辑 TTFT；非流式 attempt event 的 ttft_ms 为 -1，完整非流式尝试耗时保留在现有 latency_ms",
-      "保留既有 Tier 1 object-ready 路由估算，但不写入逻辑 TTFT 分布；补充重试、非流式及 attempt-event 契约"
+      "保留既有 Tier 1 object-ready 路由估算，但不写入逻辑 TTFT 分布；补充重试、非流式及 attempt-event 契约",
+      "在既有 D1 模型小时表与采样路径中增加独立的非流式完整响应时间直方图，并提供模型分位数查询；流式 TTFT 与非流式完成时间使用不同计数和桶"
     ],
     "verification": {
       "node": "24.24.0",
@@ -550,17 +551,19 @@
       "npm_run_validate_merge": "pass",
       "npm_run_check_deploy": "pass (Wrangler dry-run; no deployment)",
       "npm_run_typecheck": "pass",
+      "npm_run_check_upstream_summary_read": "pass; validates buffered histogram counters and separate percentile mapping",
+      "npm_run_migrations_check": "pass; migration 0014 accepted",
       "offline_reliability_contract": "pass; synthetic data only, not production performance evidence"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
       "Cloudflare Worker CPU、内存、并发与真实流量资源消耗",
       "真实上游对照样本；本轮没有真实模型请求，也没有生产部署",
-      "逻辑请求级非流式完成时间直方图；本轮复用现有 attempt latency_ms，不新增监控平台或存储"
+      "逻辑请求级非流式完成时间生产样本；实现已进入 D1 新桶，部署并采集后才能建立真实分布"
     ],
     "open": [
       "生产 D1 历史样本无法按新 TTFT 口径重分类；部署后需要采集新样本",
-      "P0 全模型生产基线和 P2-P9 证据驱动优化仍未完成；继续前需要可访问的现有生产遥测或经授权的真实抽样"
+      "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样"
     ]
   },
   "historical": {

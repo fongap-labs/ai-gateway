@@ -13,6 +13,7 @@ export {
 export {
   MODEL_STATUS_HISTORICAL_WINDOW_MS,
   MODEL_STATUS_RECENT_WINDOW_MS,
+  queryAllModelsResponseLatencyPercentiles,
   queryAllModelsTtftPercentiles,
   queryModelUsageCoverage,
   queryRecentModelEvidence,
