@@ -9,18 +9,18 @@ export const THEME_CSS = `
   --ink-2:#565b54;
   --ink-3:#8b8f84;
 
-  --brand:#0f5d53;
-  --brand-deep:#0a413a;
-  --brand-soft:#e4efec;
-  --data-1:#0f5d53;
-  --data-2:#3f8b7c;
-  --data-3:#7cb4a5;
-  --data-4:#a9d0c4;
+  --brand:#19283E;
+  --brand-deep:#101a2b;
+  --brand-soft:#e8edf4;
+  --data-1:#19283E;
+  --data-2:#435a7a;
+  --data-3:#7287a5;
+  --data-4:#a8b6ca;
 
-  --heat-1:#bfdcd2;
-  --heat-2:#8cc3b2;
-  --heat-3:#4f9f8a;
-  --heat-4:#0f5d53;
+  --heat-1:#dce3ed;
+  --heat-2:#b5c1d2;
+  --heat-3:#7f91ac;
+  --heat-4:#19283E;
 
   --ok:#3f8b7c;
   --ok-soft:#e4efec;
@@ -37,7 +37,7 @@ export const THEME_CSS = `
 html{scroll-behavior:smooth;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 body{
   margin:0;
-  background:radial-gradient(circle at 50% -16%,rgba(15,93,83,.055),transparent 30%),var(--paper);
+  background:radial-gradient(circle at 50% -16%,rgba(25,40,62,.055),transparent 30%),var(--paper);
   color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   line-height:1.65
@@ -168,7 +168,7 @@ section+section{padding-top:18px}
 .code-key{color:var(--ink-3)}
 .code-value{color:var(--brand-deep)}
 .copy{position:absolute;top:22px;right:24px;border:0;border-radius:9px;padding:7px 13px;background:var(--brand-soft);color:var(--brand-deep);cursor:pointer;font-size:12px}
-.copy:hover{background:#d7e8e2}
+.copy:hover{background:#dce4ef}
 .copy:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
 .tooltip{position:fixed;pointer-events:none;z-index:1000;background:var(--surface);border:1px solid var(--card-border);border-radius:10px;padding:7px 11px;font-size:12px;color:var(--ink);box-shadow:0 8px 24px rgba(35,54,86,.12);white-space:pre-wrap;width:max-content;max-width:90vw;opacity:0;transition:opacity 120ms ease}

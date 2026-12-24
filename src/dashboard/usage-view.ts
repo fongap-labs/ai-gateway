@@ -15,11 +15,11 @@ import type { TtftEntry } from './model-status-view.ts';
 
 const DAY_MS = 86_400_000;
 const HEATMAP_WEEKS = 52;
-const BRAND_SHADES = ['#0f5d53', '#3f8b7c', '#7cb4a5', '#a9d0c4', '#c0d9d1'];
+const BRAND_SHADES = ['#19283E', '#435a7a', '#7287a5', '#a8b6ca', '#d4dce8'];
 
 function modelShade(i: number): string {
   const index = Math.min(i, BRAND_SHADES.length - 1);
-  return BRAND_SHADES[index] ?? '#0f5d53';
+  return BRAND_SHADES[index] ?? '#19283E';
 }
 
 export function buildHeatmap(
