@@ -7,6 +7,7 @@ import type { AttemptContext, AttemptOutcome } from '../../../src/types/request.
 import { quotaFromCenter } from '../reliability/center-quota.ts';
 import { gatewayError } from '../response/errors.ts';
 import { GenerationCenterUnavailable, invokeGenerationNode } from '../transport/generation-client-request.ts';
+import { requestBodyForAttempt } from '../transport/request-body-cache.ts';
 import { recordUndeliveredUpstreamAttempt } from './observability.ts';
 import { recordOutcome, rotateWithNeutralEnd } from './outcome.ts';
 import { handleSuccess } from './success.ts';
@@ -34,8 +35,7 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
   }
   c.attemptDeadlineMs = Math.min(Date.now() + windowMs, c.requestStartMs + c.failoverBudgetMs, Date.now() + 540_000);
   const effectiveModel = reqDescriptor.model;
-  const reuseRaw = Boolean(c.rawBody?.text) && c.bodyJson.model === effectiveModel;
-  const outboundBody = reuseRaw && c.rawBody ? c.rawBody.text : JSON.stringify({ ...c.bodyJson, model: effectiveModel });
+  const outboundBody = requestBodyForAttempt(c.state, c.bodyJson, c.rawBody?.text, effectiveModel, false);
   if (c.rawBody && c.rawBody.text.length > 50_000) c.rawBody.text = '';
 
   const controller = new AbortController();
