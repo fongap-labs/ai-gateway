@@ -5,10 +5,29 @@ import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.t
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
-import { buildResponseLatencyPercentiles } from '../src/observability/token-usage-store/queries.ts';
+import {
+  buildResponseLatencyPercentiles,
+  buildTtftPercentiles,
+} from '../src/observability/token-usage-store/queries.ts';
 import { loadDashboardModelStats, loadUpstreamDashboardStats, loadUpstreamSummary } from '../src/observability/token-usage-store/upstream-queries.ts';
 
 const now = Date.UTC(2026, 10, 12, 1, 0);
+const ttftPercentiles = buildTtftPercentiles([
+  {
+    model: 'TTFT-P99-Ready',
+    total_ttft: 1_000,
+    b0: 989,
+    b1: 11,
+    b2: 0,
+    b3: 0,
+    b4: 0,
+    b5: 0,
+    b6: 0,
+  },
+]);
+assert.equal(ttftPercentiles.get('ttft-p99-ready')?.p99, 500);
+assert.equal(ttftPercentiles.get('ttft-p99-ready')?.p99Insufficient, false);
+assert.equal(fmtModelTtft(ttftPercentiles.get('ttft-p99-ready')).p99, '≤500ms');
 const responsePercentiles = buildResponseLatencyPercentiles([
   { model: 'Code-Ultra', total_response: 20, b0: 0, b1: 0, b2: 0, b3: 20, b4: 0, b5: 0, b6: 0 },
   { model: 'P99-Ready', total_response: 1_000, b0: 989, b1: 11, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0 },
