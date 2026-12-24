@@ -81,9 +81,11 @@ export type TtftEntry = {
   available?: boolean;
   p50?: number | null;
   p95?: number | null;
+  p99?: number | null;
   sampleCount?: number;
   p50Insufficient?: boolean;
   p95Insufficient?: boolean;
+  p99Insufficient?: boolean;
 };
 
 export function ensureModelTtftContainers(
@@ -99,7 +101,16 @@ export function ensureModelTtftContainers(
   for (const m of rows) {
     const key = normalizeModelKey(m?.id);
     if (!key || map.has(key)) continue;
-    map.set(key, { available: true, p50: null, p95: null, sampleCount: 0, p50Insufficient: true, p95Insufficient: true });
+    map.set(key, {
+      available: true,
+      p50: null,
+      p95: null,
+      p99: null,
+      sampleCount: 0,
+      p50Insufficient: true,
+      p95Insufficient: true,
+      p99Insufficient: true,
+    });
   }
   return map;
 }
@@ -114,20 +125,42 @@ function fmtTtftInterval(bucketUpperBoundMs: number): string {
 export function fmtModelTtft(modelTtft: TtftEntry | null | undefined): {
   p50: string;
   p95: string;
+  p99: string;
   samples: number;
   noSamples: boolean;
   p50Insufficient: boolean;
   p95Insufficient: boolean;
+  p99Insufficient: boolean;
 } {
   if (!modelTtft || modelTtft.available === false) {
-    return { p50: '--', p95: '--', samples: 0, noSamples: true, p50Insufficient: true, p95Insufficient: true };
+    return {
+      p50: '--',
+      p95: '--',
+      p99: '--',
+      samples: 0,
+      noSamples: true,
+      p50Insufficient: true,
+      p95Insufficient: true,
+      p99Insufficient: true,
+    };
   }
   const samples = modelTtft.sampleCount ?? 0;
   const p50Insuff = modelTtft.p50Insufficient === true;
   const p95Insuff = modelTtft.p95Insufficient === true;
+  const p99Insuff = modelTtft.p99Insufficient === true;
   const p50 = p50Insuff || modelTtft.p50 == null ? '--' : fmtTtftInterval(modelTtft.p50);
   const p95 = p95Insuff || modelTtft.p95 == null ? '--' : fmtTtftInterval(modelTtft.p95);
-  return { p50, p95, samples, noSamples: samples === 0, p50Insufficient: p50Insuff, p95Insufficient: p95Insuff };
+  const p99 = p99Insuff || modelTtft.p99 == null ? '--' : fmtTtftInterval(modelTtft.p99);
+  return {
+    p50,
+    p95,
+    p99,
+    samples,
+    noSamples: samples === 0,
+    p50Insufficient: p50Insuff,
+    p95Insufficient: p95Insuff,
+    p99Insufficient: p99Insuff,
+  };
 }
 
 function renderModelRow(
@@ -147,13 +180,17 @@ function renderModelRow(
       : String(t.samples);
   let p50Title = 'P50：近 24 小时成功请求 TTFT 第 50 百分位';
   let p95Title = 'P95：近 24 小时成功请求 TTFT 第 95 百分位';
+  let p99Title = 'P99：近 24 小时成功请求 TTFT 第 99 百分位';
   let sampleTitle = responseLatency ? '近 24 小时成功请求的 TTFT / 完成时间样本数' : '近 24 小时成功请求的 TTFT samples';
   if (t.p50Insufficient) p50Title = 'P50 样本不足（需 ≥5）';
   if (t.p95Insufficient) p95Title = 'P95 样本不足（需 ≥20）';
+  if (t.p99Insufficient) p99Title = 'P99 样本不足（需 ≥1000）';
   if (t.noSamples) sampleTitle = '暂无 TTFT 样本';
-  if (!ttft) p50Title = p95Title = sampleTitle = 'TTFT 统计暂不可用';
+  if (!ttft) p50Title = p95Title = p99Title = sampleTitle = 'TTFT 统计暂不可用';
   const responseP50 = responseLatency ? `<span class="mr-latency-secondary" title="完成时间 P50">${r.p50}</span>` : '';
   const responseP95 = responseLatency ? `<span class="mr-latency-secondary" title="完成时间 P95">${r.p95}</span>` : '';
+  const responseP99Title = r.p99Insufficient ? '完成时间 P99 样本不足（需 ≥1000）' : '完成时间 P99';
+  const responseP99 = responseLatency ? `<span class="mr-latency-secondary" title="${escapeHtml(responseP99Title)}">${r.p99}</span>` : '';
   return `<div class="model-row">
     <div class="mr-name" title="${escapeHtml(stateTooltip)}">${escapeHtml(m.id)}</div>
     <div class="mr-status-cell" title="${escapeHtml(stateTooltip)}">
@@ -161,7 +198,7 @@ function renderModelRow(
       <span class="mr-status">${state}</span>
     </div>
     <div class="mr-p50-val" title="${escapeHtml(p50Title)}"><span>${t.p50}</span>${responseP50}</div>
-    <div class="mr-p95-val" title="${escapeHtml(p95Title)}"><span>${t.p95}</span>${responseP95}</div>
+    <div class="mr-p95-val" title="${escapeHtml(p95Title)}"><span>${t.p95}</span><span class="mr-latency-secondary" title="${escapeHtml(p99Title)}">${t.p99}</span>${responseP95}${responseP99}</div>
     <div class="mr-samples" title="${escapeHtml(sampleTitle)}">${samplesText}</div>
   </div>`;
 }
@@ -180,7 +217,7 @@ function renderModelBlock(
       <div class="status-panel-note">服务状态 · TTFT (24h) · 完成时间 (24h)</div>
     </div>
     <div class="model-table-head">
-      <span>模型</span><span>状态</span><span>P50</span><span>P95</span><span>Samples</span>
+      <span>模型</span><span>状态</span><span>P50</span><span>P95 / P99</span><span>Samples</span>
     </div>
     <div class="status-grid-inner">${rows}</div>
   </div>`;

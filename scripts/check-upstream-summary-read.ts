@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
-import { renderModels } from '../src/dashboard/model-status-view.ts';
+import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
@@ -11,10 +11,28 @@ import { loadDashboardModelStats, loadUpstreamDashboardStats, loadUpstreamSummar
 const now = Date.UTC(2026, 10, 12, 1, 0);
 const responsePercentiles = buildResponseLatencyPercentiles([
   { model: 'Code-Ultra', total_response: 20, b0: 0, b1: 0, b2: 0, b3: 20, b4: 0, b5: 0, b6: 0 },
+  { model: 'P99-Ready', total_response: 1_000, b0: 989, b1: 11, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0 },
+  { model: 'P99-Long-Tail', total_response: 1_000, b0: 989, b1: 0, b2: 0, b3: 0, b4: 0, b5: 0, b6: 11 },
+  { model: 'P99-Insufficient', total_response: 130, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, b5: 0, b6: 130 },
   { model: 'Stream-Only', total_response: 0, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0 },
 ]);
 assert.equal(responsePercentiles.get('code-ultra')?.p50, 2_000);
+assert.equal(responsePercentiles.get('p99-ready')?.p99, 500);
+assert.equal(responsePercentiles.get('p99-ready')?.p99Insufficient, false);
+assert.equal(fmtModelTtft(responsePercentiles.get('p99-ready')).p99, '≤500ms');
+assert.equal(responsePercentiles.get('p99-long-tail')?.p99, Number.POSITIVE_INFINITY);
+assert.equal(fmtModelTtft(responsePercentiles.get('p99-long-tail')).p99, '≥10s');
+assert.equal(responsePercentiles.get('p99-insufficient')?.p99, null);
+assert.equal(responsePercentiles.get('p99-insufficient')?.p99Insufficient, true);
 assert.equal(responsePercentiles.get('stream-only')?.sampleCount, 0, 'stream-only models have no nonstream completion samples');
+const renderedP99Status = renderModels(
+  { models: [{ id: 'p99-ready', status: 'available' }, { id: 'p99-long-tail', status: 'available' }] },
+  responsePercentiles,
+  responsePercentiles,
+).html;
+assert.match(renderedP99Status, /≤500ms/);
+assert.match(renderedP99Status, /title="完成时间 P99">≤500ms/);
+assert.match(renderedP99Status, /≥10s/);
 const currentTotals = {
   upstream_effective_input_tokens: 100,
   upstream_output_tokens: 20,
@@ -265,9 +283,11 @@ assert.equal(dashboardModelStats.hasEvidence, true);
 assert.deepEqual([...dashboardModelStats.recentEvidence], ['code-ultra']);
 assert.deepEqual([...dashboardModelStats.historicalEvidence], ['code-ultra', 'legacy-model']);
 assert.equal(dashboardModelStats.ttft.get('code-ultra')?.sampleCount, 5);
+assert.equal(dashboardModelStats.ttft.get('code-ultra')?.p99Insufficient, true);
 assert.equal(dashboardModelStats.ttft.get('legacy-model')?.sampleCount, 0);
 assert.equal(dashboardModelStats.responseLatency.get('code-ultra')?.p50, 2_000);
 assert.equal(dashboardModelStats.responseLatency.get('code-ultra')?.sampleCount, 20);
+assert.equal(dashboardModelStats.responseLatency.get('code-ultra')?.p99Insufficient, true);
 const renderedModelStatus = renderModels(
   { models: [{ id: 'code-ultra', status: 'available' }] },
   dashboardModelStats.ttft,
@@ -275,6 +295,9 @@ const renderedModelStatus = renderModels(
 ).html;
 assert.match(renderedModelStatus, /TTFT \/ 完成时间/);
 assert.match(renderedModelStatus, /title="完成时间 P50">≤2s/);
+assert.match(renderedModelStatus, /P95 \/ P99/);
+assert.match(renderedModelStatus, /P99 样本不足（需 ≥1000）/);
+assert.match(renderedModelStatus, /title="完成时间 P99 样本不足（需 ≥1000）">--/);
 assert.match(renderedModelStatus, /5 \/ 20/);
 
 const fallbackEvidenceQueries = [];
