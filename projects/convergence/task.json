@@ -599,6 +599,16 @@
       ],
       "open_gap": "需要安全读取生产运行时 model/provider 映射后，生成仅做配置/路由校验的动态矩阵；真实上游抽样须另有既有遥测或授权预算"
     },
+    "p8_architecture_audit": {
+      "status": "source_contracts_verified; production cost unmeasured",
+      "evidence": [
+        "npm run validate:shared-contracts 通过；包含模块边界、公共 provider/protocol、路由、转换缓存、SSE 与资源预算合同",
+        "PR #748 复用既有分组 D1 查询与 dashboard，不新增依赖或第二套统计存储",
+        "PR #749 复用现有 tracing，在 preflight 增加一个 span；未新增日志平台、配置或运行时依赖",
+        "本轮变更仅更新现有 convergence/task.json 台账；未引入第二份任务状态文件"
+      ],
+      "open_gap": "生产 CPU、内存、D1/KV 访问成本与完整 CI 成本尚未量测；不能据合同通过推断生产成本降低"
+    },
     "open": [
       "生产 D1 历史样本无法按新 TTFT 口径重分类；部署后需要采集新样本",
       "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样",
