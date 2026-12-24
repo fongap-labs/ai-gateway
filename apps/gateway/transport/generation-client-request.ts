@@ -4,6 +4,7 @@ import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 
 type GenerationService = ExecutionTransport;
+type ConfiguredGenerationService = { service: GenerationService; key: string };
 
 export type GenerationInvocation = {
   request: Request;
@@ -23,17 +24,16 @@ export class GenerationCenterUnavailable extends Error {
   }
 }
 
-function serviceOf(env: GatewayEnv): GenerationService {
+function serviceOf(env: GatewayEnv): ConfiguredGenerationService {
   const service = env.AIG_GENERATION_SERVICE as GenerationService | undefined;
   const key = env.AIG_GENERATION_AUTH_KEY;
   if (!service || typeof service.fetch !== 'function' || typeof key !== 'string' || key.length < 32) {
     throw new GenerationCenterUnavailable();
   }
-  return service;
+  return { service, key };
 }
 
-export function buildGenerationRequest(env: GatewayEnv, invocation: GenerationInvocation): Request {
-  serviceOf(env);
+function buildGenerationRequestWithKey(invocation: GenerationInvocation, key: string): Request {
   const headers = buildExecutionHeaders(
     {
       requestId: invocation.requestId,
@@ -44,7 +44,7 @@ export function buildGenerationRequest(env: GatewayEnv, invocation: GenerationIn
       deadlineMs: invocation.deadlineMs,
     },
     'x-aig-generation-auth',
-    env.AIG_GENERATION_AUTH_KEY as string,
+    key,
   );
   return new Request('https://generation.internal/internal/execute', {
     method: 'POST',
@@ -54,7 +54,12 @@ export function buildGenerationRequest(env: GatewayEnv, invocation: GenerationIn
   });
 }
 
+export function buildGenerationRequest(env: GatewayEnv, invocation: GenerationInvocation): Request {
+  const { key } = serviceOf(env);
+  return buildGenerationRequestWithKey(invocation, key);
+}
+
 export async function invokeGenerationNode(env: GatewayEnv, invocation: GenerationInvocation): Promise<Response> {
-  const service = serviceOf(env);
-  return service.fetch(buildGenerationRequest(env, invocation));
+  const { service, key } = serviceOf(env);
+  return service.fetch(buildGenerationRequestWithKey(invocation, key));
 }

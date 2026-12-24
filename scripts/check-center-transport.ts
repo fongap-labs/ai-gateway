@@ -236,4 +236,69 @@ assert.equal(
   calls.every((call) => call.url.endsWith('/internal/execute')),
   true,
 );
-console.log('All three centers passed standard HTTP Mock transport and isolation contracts.');
+
+const singleReadTransport = { fetch: async () => new Response('{}', { status: 200 }) };
+let inferenceServiceReads = 0;
+let inferenceKeyReads = 0;
+const singleReadInferenceEnv = {
+  get AIG_INFERENCE_SERVICE() {
+    inferenceServiceReads++;
+    return singleReadTransport;
+  },
+  get AIG_INFERENCE_AUTH_KEY() {
+    inferenceKeyReads++;
+    return inferenceKey;
+  },
+};
+await invokeInferenceNode(singleReadInferenceEnv, inference);
+assert.equal(inferenceServiceReads, 1, 'inference service binding is resolved once per invocation');
+assert.equal(inferenceKeyReads, 1, 'inference auth key is resolved once per invocation');
+
+let protocolServiceReads = 0;
+let protocolKeyReads = 0;
+const singleReadProtocolEnv = {
+  get AIG_PROTOCOL_SERVICE() {
+    protocolServiceReads++;
+    return singleReadTransport;
+  },
+  get AIG_PROTOCOL_AUTH_KEY() {
+    protocolKeyReads++;
+    return inferenceKey;
+  },
+};
+await invokeInferenceNode(singleReadProtocolEnv, { ...inference, inputSurface: 'chat_completions' });
+assert.equal(protocolServiceReads, 1, 'protocol service binding is resolved once per invocation');
+assert.equal(protocolKeyReads, 1, 'protocol auth key is resolved once per invocation');
+
+let generationServiceReads = 0;
+let generationKeyReads = 0;
+const singleReadGenerationEnv = {
+  get AIG_GENERATION_SERVICE() {
+    generationServiceReads++;
+    return singleReadTransport;
+  },
+  get AIG_GENERATION_AUTH_KEY() {
+    generationKeyReads++;
+    return generationKey;
+  },
+};
+await invokeGenerationNode(singleReadGenerationEnv, generation);
+assert.equal(generationServiceReads, 1, 'generation service binding is resolved once per invocation');
+assert.equal(generationKeyReads, 1, 'generation auth key is resolved once per invocation');
+
+let perceptionServiceReads = 0;
+let perceptionKeyReads = 0;
+const singleReadPerceptionEnv = {
+  get AIG_PERCEPTION_SERVICE() {
+    perceptionServiceReads++;
+    return singleReadTransport;
+  },
+  get AIG_PERCEPTION_AUTH_KEY() {
+    perceptionKeyReads++;
+    return perceptionKey;
+  },
+};
+await invokePerceptionNode(singleReadPerceptionEnv, inference);
+assert.equal(perceptionServiceReads, 1, 'perception service binding is resolved once per invocation');
+assert.equal(perceptionKeyReads, 1, 'perception auth key is resolved once per invocation');
+console.log('Private center transports passed HTTP Mock, isolation, and single-read contracts.');
