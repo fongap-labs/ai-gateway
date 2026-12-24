@@ -1,5 +1,6 @@
 import { canRouteImageGeneration } from '../../packages/contracts/image-capabilities.ts';
 import { validateImageGenerationRequest } from '../../packages/contracts/image-request.ts';
+import { withNativeSpan } from '../../packages/contracts/native-tracing.ts';
 import { stripReasoningDefaultMarkers } from '../../packages/contracts/reasoning-preference.ts';
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
 import { loadAccessKeysConfig } from '../../src/config/access-keys.ts';
@@ -119,6 +120,31 @@ export async function preflight(
   routeContext?: RequestRouteContext,
 ): Promise<PreflightResult> {
   const requestId = crypto.randomUUID();
+  const requestUrl = routeContext?.url ?? new URL(request.url);
+  const pathname = routeContext?.pathname ?? normalizePath(requestUrl.pathname);
+  const route = routeContext?.route ?? detectRoute(request.method, pathname);
+  const resolvedRouteContext = routeContext ?? { url: requestUrl, pathname, route };
+  return withNativeSpan(
+    ctx,
+    'aig.gateway.preflight',
+    { requestId, center: 'gateway', phase: 'preflight' },
+    () => preflightWithRequestId(request, env, ctx, requestId, observeBodyBytes, resolvedRouteContext),
+    (span, result) => {
+      span.setAttribute('aig.route', route);
+      span.setAttribute('aig.preflight.result', result.ok ? 'ready' : 'terminal');
+      if (!result.ok) span.setAttribute('http.response.status_code', result.response.status);
+    },
+  );
+}
+
+async function preflightWithRequestId(
+  request: Request,
+  env: GatewayEnv,
+  ctx: ExecutionContextLike,
+  requestId: string,
+  observeBodyBytes?: (actualBytes: number) => boolean,
+  routeContext?: RequestRouteContext,
+): Promise<PreflightResult> {
   const requestUrl = routeContext?.url ?? new URL(request.url);
   const pathname = routeContext?.pathname ?? normalizePath(requestUrl.pathname);
   const route = routeContext?.route ?? detectRoute(request.method, pathname);
