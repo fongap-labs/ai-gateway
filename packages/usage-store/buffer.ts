@@ -21,6 +21,7 @@ export type UsageEvent = {
   model: string | null;
   usage: UsagePayload;
   ttftMs?: number | null;
+  responseMs?: number | null;
   exactGlobal?: boolean;
   includeModel?: boolean;
 };
@@ -33,6 +34,8 @@ type UsageEntry = {
   modelUpstream: UsagePayload | null;
   successTtftCount: number;
   ttftBuckets: number[];
+  responseBuckets: number[];
+  successfulResponseCount: number;
   updatedAt: number;
   events: number;
   countTowardGlobal: boolean;
@@ -124,6 +127,7 @@ function mergeEntry(into: Map<string, UsageEntry>, entry: UsageEntry): void {
       payload: { ...entry.payload },
       modelUpstream: entry.modelUpstream && { ...entry.modelUpstream },
       ttftBuckets: [...entry.ttftBuckets],
+      responseBuckets: [...entry.responseBuckets],
     });
     return;
   }
@@ -132,6 +136,10 @@ function mergeEntry(into: Map<string, UsageEntry>, entry: UsageEntry): void {
   current.successTtftCount += entry.successTtftCount;
   for (let index = 0; index < current.ttftBuckets.length; index++) {
     current.ttftBuckets[index] = (current.ttftBuckets[index] ?? 0) + (entry.ttftBuckets[index] ?? 0);
+  }
+  current.successfulResponseCount += entry.successfulResponseCount;
+  for (let index = 0; index < current.responseBuckets.length; index++) {
+    current.responseBuckets[index] = (current.responseBuckets[index] ?? 0) + (entry.responseBuckets[index] ?? 0);
   }
   current.updatedAt = Math.max(current.updatedAt, entry.updatedAt);
   current.events += entry.events;
@@ -174,12 +182,22 @@ export function bufferPersist(env: GatewayEnv, kind: UsageKind, event: UsageEven
   const model = typeof event.model === 'string' && event.model.length > 0 ? normalizeModelKey(event.model) : null;
   let ttftBuckets = ZERO_TTFT_BUCKETS;
   let successTtftCount = 0;
+  let responseBuckets = ZERO_TTFT_BUCKETS;
+  let successfulResponseCount = 0;
   if (model !== null && kind === 'delivered' && event.ttftMs != null) {
     const bucket = ttftBucketIndex(event.ttftMs);
     if (bucket >= 0) {
       ttftBuckets = ZERO_TTFT_BUCKETS.slice();
       ttftBuckets[bucket] = 1;
       successTtftCount = 1;
+    }
+  }
+  if (model !== null && kind === 'delivered' && event.responseMs != null) {
+    const bucket = ttftBucketIndex(event.responseMs);
+    if (bucket >= 0) {
+      responseBuckets = ZERO_TTFT_BUCKETS.slice();
+      responseBuckets[bucket] = 1;
+      successfulResponseCount = 1;
     }
   }
   const batch = pendingFor(database);
@@ -196,6 +214,8 @@ export function bufferPersist(env: GatewayEnv, kind: UsageKind, event: UsageEven
     modelUpstream,
     successTtftCount: entryModel === null ? 0 : successTtftCount,
     ttftBuckets: entryModel === null ? EMPTY_TTFT_BUCKETS : ttftBuckets,
+    responseBuckets: entryModel === null ? EMPTY_TTFT_BUCKETS : responseBuckets,
+    successfulResponseCount: entryModel === null ? 0 : successfulResponseCount,
     updatedAt: event.now,
     events: 1,
     countTowardGlobal: shouldCountTowardGlobal,
@@ -252,6 +272,8 @@ function buildFlushStatements(database: UsageDatabase, taken: Iterable<UsageEntr
           entry.payload,
           entry.successTtftCount,
           entry.ttftBuckets,
+          entry.successfulResponseCount,
+          entry.responseBuckets,
           entry.modelUpstream,
         ),
       );

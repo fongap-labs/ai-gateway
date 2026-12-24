@@ -25,6 +25,7 @@ export type TtftEntry = {
   p50Insufficient: boolean;
   p95Insufficient: boolean;
 };
+export type ResponseLatencyEntry = TtftEntry;
 type NumericCell = number | null;
 type TotalsRow = {
   total_tokens?: NumericCell;
@@ -60,6 +61,17 @@ type ModelKeyRow = { model?: string | null };
 export type TtftRow = {
   model?: string | null;
   total_ttft?: NumericCell;
+  b0?: NumericCell;
+  b1?: NumericCell;
+  b2?: NumericCell;
+  b3?: NumericCell;
+  b4?: NumericCell;
+  b5?: NumericCell;
+  b6?: NumericCell;
+};
+type ResponseLatencyRow = {
+  model?: string | null;
+  total_response?: NumericCell;
   b0?: NumericCell;
   b1?: NumericCell;
   b2?: NumericCell;
@@ -391,6 +403,56 @@ export function buildTtftPercentiles(rows: readonly TtftRow[]): Map<string, Ttft
     });
   }
   return ttft;
+}
+
+export async function queryAllModelsResponseLatencyPercentiles(
+  env: GatewayEnv,
+  windowMs: number = MODEL_STATUS_RECENT_WINDOW_MS,
+  now: number = Date.now(),
+) {
+  await flushBeforeRead();
+  const d1 = tokenStatsD1(env);
+  if (!d1) return { available: false, error: 'TOKEN_STATS_DB binding missing' };
+  const startHour = normalizeHour(now - windowMs);
+  try {
+    const res = await d1
+      .prepare(
+        `SELECT LOWER(TRIM(model)) AS model,
+              COALESCE(SUM(successful_response_count), 0) AS total_response,
+              COALESCE(SUM(response_b0), 0) AS b0,
+              COALESCE(SUM(response_b1), 0) AS b1,
+              COALESCE(SUM(response_b2), 0) AS b2,
+              COALESCE(SUM(response_b3), 0) AS b3,
+              COALESCE(SUM(response_b4), 0) AS b4,
+              COALESCE(SUM(response_b5), 0) AS b5,
+              COALESCE(SUM(response_b6), 0) AS b6
+       FROM ${TABLE_MODEL}
+       WHERE hour >= ?
+       GROUP BY LOWER(TRIM(model))`,
+      )
+      .bind(startHour)
+      .all<ResponseLatencyRow>();
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    return { available: true, responseLatency: buildResponseLatencyPercentiles(rows) };
+  } catch (e) {
+    return { available: false, error: `queryAllModelsResponseLatencyPercentiles: ${asMessage(e)}` };
+  }
+}
+
+export function buildResponseLatencyPercentiles(rows: readonly ResponseLatencyRow[]): Map<string, ResponseLatencyEntry> {
+  return buildTtftPercentiles(
+    rows.map((row) => ({
+      model: row.model,
+      total_ttft: row.total_response,
+      b0: row.b0,
+      b1: row.b1,
+      b2: row.b2,
+      b3: row.b3,
+      b4: row.b4,
+      b5: row.b5,
+      b6: row.b6,
+    })),
+  );
 }
 
 const TTFT_P50_MIN_SAMPLES = 5;

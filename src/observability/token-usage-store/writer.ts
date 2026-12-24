@@ -53,12 +53,14 @@ export function persistTokenUsage(
   model: string | null = null,
   ttftMs: number | null = null,
   normalizedReport?: NormalizedUsageReport | null,
+  responseMs: number | null = null,
 ): Promise<void> {
   return bufferPersist(env, 'delivered', {
     now,
     model,
     usage: tokenUsagePayload(usage, normalizedReport),
     ttftMs,
+    responseMs,
     exactGlobal: true,
     includeModel: model !== null && shouldSampleModel(env),
   });

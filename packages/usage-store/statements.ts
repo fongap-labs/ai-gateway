@@ -32,10 +32,12 @@ export function buildModelStatement(
   p: UsagePayload,
   successTtftCount: number,
   ttftBuckets: readonly number[],
+  successfulResponseCount: number,
+  responseBuckets: readonly number[],
   modelUpstream: UsagePayload | null,
 ): UsageStatement {
   return kind === 'delivered'
-    ? deliveredModelStatement(d1, hour, model, p, successTtftCount, ttftBuckets, modelUpstream ?? p)
+    ? deliveredModelStatement(d1, hour, model, p, successTtftCount, ttftBuckets, successfulResponseCount, responseBuckets, modelUpstream ?? p)
     : upstreamModelStatement(d1, hour, model, p);
 }
 
@@ -169,6 +171,8 @@ function deliveredModelStatement(
   p: UsagePayload,
   successTtftCount: number,
   buckets: readonly number[],
+  successfulResponseCount: number,
+  responseBuckets: readonly number[],
   upstream: UsagePayload,
 ): UsageStatement {
   return d1
@@ -183,9 +187,11 @@ function deliveredModelStatement(
         upstream_cache_creation_input_tokens, upstream_cache_read_input_tokens, upstream_total_tokens,
         upstream_attempts, upstream_usage_reports, upstream_usage_missing,
         upstream_effective_input_tokens, upstream_cache_observed_read_tokens,
-        upstream_cache_observed_input_tokens, upstream_cache_read_reports
+        upstream_cache_observed_input_tokens, upstream_cache_read_reports,
+        successful_response_count,
+        response_b0, response_b1, response_b2, response_b3, response_b4, response_b5, response_b6
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(hour, model) DO UPDATE SET
         input_tokens = ${TABLE_MODEL}.input_tokens + excluded.input_tokens,
         output_tokens = ${TABLE_MODEL}.output_tokens + excluded.output_tokens,
@@ -214,7 +220,15 @@ function deliveredModelStatement(
         upstream_effective_input_tokens = ${TABLE_MODEL}.upstream_effective_input_tokens + excluded.upstream_effective_input_tokens,
         upstream_cache_observed_read_tokens = ${TABLE_MODEL}.upstream_cache_observed_read_tokens + excluded.upstream_cache_observed_read_tokens,
         upstream_cache_observed_input_tokens = ${TABLE_MODEL}.upstream_cache_observed_input_tokens + excluded.upstream_cache_observed_input_tokens,
-        upstream_cache_read_reports = ${TABLE_MODEL}.upstream_cache_read_reports + excluded.upstream_cache_read_reports`,
+        upstream_cache_read_reports = ${TABLE_MODEL}.upstream_cache_read_reports + excluded.upstream_cache_read_reports,
+        successful_response_count = ${TABLE_MODEL}.successful_response_count + excluded.successful_response_count,
+        response_b0 = ${TABLE_MODEL}.response_b0 + excluded.response_b0,
+        response_b1 = ${TABLE_MODEL}.response_b1 + excluded.response_b1,
+        response_b2 = ${TABLE_MODEL}.response_b2 + excluded.response_b2,
+        response_b3 = ${TABLE_MODEL}.response_b3 + excluded.response_b3,
+        response_b4 = ${TABLE_MODEL}.response_b4 + excluded.response_b4,
+        response_b5 = ${TABLE_MODEL}.response_b5 + excluded.response_b5,
+        response_b6 = ${TABLE_MODEL}.response_b6 + excluded.response_b6`,
     )
     .bind(
       hour,
@@ -247,6 +261,14 @@ function deliveredModelStatement(
       upstream.observedCacheRead,
       upstream.observedCacheInput,
       upstream.cacheReadReports,
+      successfulResponseCount,
+      responseBuckets[0],
+      responseBuckets[1],
+      responseBuckets[2],
+      responseBuckets[3],
+      responseBuckets[4],
+      responseBuckets[5],
+      responseBuckets[6],
     );
 }
 
