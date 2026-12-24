@@ -21,9 +21,11 @@ export type TtftEntry = {
   available: true;
   p50: number | null;
   p95: number | null;
+  p99: number | null;
   sampleCount: number;
   p50Insufficient: boolean;
   p95Insufficient: boolean;
+  p99Insufficient: boolean;
 };
 export type ResponseLatencyEntry = TtftEntry;
 type NumericCell = number | null;
@@ -381,7 +383,16 @@ export function buildTtftPercentiles(rows: readonly TtftRow[]): Map<string, Ttft
     if (!key) continue;
     const total = Number(row.total_ttft) || 0;
     if (total < TTFT_P50_MIN_SAMPLES) {
-      ttft.set(key, { available: true, p50: null, p95: null, sampleCount: total, p50Insufficient: true, p95Insufficient: true });
+      ttft.set(key, {
+        available: true,
+        p50: null,
+        p95: null,
+        p99: null,
+        sampleCount: total,
+        p50Insufficient: true,
+        p95Insufficient: true,
+        p99Insufficient: true,
+      });
       continue;
     }
     const buckets = [
@@ -397,9 +408,11 @@ export function buildTtftPercentiles(rows: readonly TtftRow[]): Map<string, Ttft
       available: true,
       p50: percentileFromBuckets(buckets, total, 0.5),
       p95: total >= TTFT_P95_MIN_SAMPLES ? percentileFromBuckets(buckets, total, 0.95) : null,
+      p99: total >= TTFT_P99_MIN_SAMPLES ? percentileFromBuckets(buckets, total, 0.99) : null,
       sampleCount: total,
       p50Insufficient: false,
       p95Insufficient: total < TTFT_P95_MIN_SAMPLES,
+      p99Insufficient: total < TTFT_P99_MIN_SAMPLES,
     });
   }
   return ttft;
@@ -457,6 +470,8 @@ export function buildResponseLatencyPercentiles(rows: readonly ResponseLatencyRo
 
 const TTFT_P50_MIN_SAMPLES = 5;
 const TTFT_P95_MIN_SAMPLES = 20;
+// Keep at least ten observations in the upper 1% tail before displaying P99.
+const TTFT_P99_MIN_SAMPLES = 1_000;
 
 function percentileFromBuckets(buckets: number[], total: number, pct: number): number {
   const threshold = Math.ceil(total * pct);
