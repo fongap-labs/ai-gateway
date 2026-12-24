@@ -374,8 +374,8 @@ assert.equal(modelUsageBindings.length, 2);
 for (const statement of modelUsageBindings) {
   assert.deepEqual(statement.values.slice(2, 10), [2, 4, 0, 0, 6, 2, 2, 0]);
   assert.deepEqual(statement.values.slice(10, 18), [2, 0, 2, 0, 0, 0, 0, 0], 'TTFT counts must merge across events');
-  assert.deepEqual(statement.values.slice(18, 26), [2, 0, 0, 0, 2, 0, 0, 0], 'stream TTFT and object completion histograms stay separate');
-  assert.deepEqual(statement.values.slice(26), [2, 4, 0, 0, 6, 2, 2, 0, 2, 0, 0, 0]);
+  assert.deepEqual(statement.values.slice(18, 30), [2, 4, 0, 0, 6, 2, 2, 0, 2, 0, 0, 0]);
+  assert.deepEqual(statement.values.slice(30), [2, 0, 0, 0, 2, 0, 0, 0], 'response histogram is appended after the stable upstream bindings');
 }
 assert.ok(
   modelUsageBindings.every((statement) => !statement.values.includes(987654321)),
@@ -393,7 +393,7 @@ await bufferPersist({ TOKEN_STATS_DB: writeD1 }, 'delivered', { ...usageEvent, t
 const noTtftModelBinding = writeBindings.slice(noTtftBindingOffset).find((statement) => statement.sql.includes('token_usage_model_hourly'));
 assert.ok(noTtftModelBinding);
 assert.deepEqual(noTtftModelBinding.values.slice(10, 18), Array(8).fill(0), 'events without TTFT keep zero counters');
-assert.deepEqual(noTtftModelBinding.values.slice(18, 26), [1, 0, 0, 0, 1, 0, 0, 0], 'nonstream completion duration is recorded separately from TTFT');
+assert.deepEqual(noTtftModelBinding.values.slice(30), [1, 0, 0, 0, 1, 0, 0, 0], 'nonstream completion duration is recorded separately from TTFT');
 __resetUsageBufferForTests();
 
 const noMetaD1 = {
