@@ -1,4 +1,4 @@
-export const LOGO_COLOR = '#0f5d53';
+export const BRAND_COLOR = '#19283E';
 
 export const THEME_CSS = `
 :root{
@@ -11,13 +11,12 @@ export const THEME_CSS = `
   --ink-2:#565b54;
   --ink-3:#8b8f84;
 
-  --brand:#19283E;
+  --brand:${BRAND_COLOR};
   --brand-deep:#244B7A;
   --brand-accent:#3478C9;
   --brand-light:#76A9E8;
   --brand-pale:#C4DCF7;
   --brand-text:#101a2b;
-  --logo:${LOGO_COLOR};
   --brand-soft:#e8edf4;
   --data-1:var(--brand);
   --data-2:var(--brand-accent);
@@ -67,7 +66,7 @@ button{font:inherit}
 header{padding:16px 0 12px;background:var(--header-bg);backdrop-filter:blur(10px)}
 .header-row{display:flex;align-items:center;justify-content:space-between;gap:24px}
 .brand{display:flex;align-items:center;gap:13px}
-.brand-logo{width:38px;height:38px;display:block;color:var(--logo);flex:none}
+.brand-logo{width:38px;height:38px;display:block;color:var(--brand);flex:none}
 .brand-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
 .brand-name{font-size:18px;font-weight:650;letter-spacing:-.015em;line-height:1.25}
 .brand-slogan{color:var(--ink-3);font-size:11.5px;line-height:1.35;white-space:nowrap}

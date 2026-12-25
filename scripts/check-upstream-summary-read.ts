@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
-import { THEME_CSS } from '../src/dashboard/theme.ts';
+import { BRAND_COLOR, THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
@@ -73,7 +73,9 @@ assert.match(missingCompletionStatus, /— \/ —/);
 assert.doesNotMatch(missingCompletionStatus, /P99/);
 const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('}'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
+assert.equal(BRAND_COLOR, '#19283E');
 assert.match(THEME_CSS, /--brand:#19283E;/);
+assert.match(THEME_CSS, /\.brand-logo\{[^}]*color:var\(--brand\)/);
 assert.match(THEME_CSS, /--brand-deep:#244B7A;/);
 assert.match(THEME_CSS, /--brand-accent:#3478C9;/);
 assert.match(THEME_CSS, /--brand-light:#76A9E8;/);
