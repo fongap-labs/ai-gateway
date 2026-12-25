@@ -54,7 +54,11 @@ const renderedP99Status = renderModels(
 ).html;
 assert.match(renderedP99Status, /≤100ms/);
 assert.doesNotMatch(renderedP99Status, /P99/);
-assert.match(renderedP99Status, /title="完成时间 P95"> \/ ≤100ms/);
+assert.match(renderedP99Status, /完成时间不在本表展示/);
+assert.match(
+  renderModels({ models: [{ id: 'slow', status: 'available' }] }, new Map([['slow', { p95: Infinity, sampleCount: 20 }]])).html,
+  /TTFT 偏高/,
+);
 const missingCompletionStatus = renderModels(
   {
     models: [
@@ -66,21 +70,22 @@ const missingCompletionStatus = renderModels(
   null,
 ).html;
 assert.equal((missingCompletionStatus.match(/class="model-row"/g) || []).length, 2);
-assert.equal((missingCompletionStatus.match(/class="status-panel"/g) || []).length, 2);
-assert.match(missingCompletionStatus, /title="完成时间统计暂不可用"> \/ —/);
-assert.match(missingCompletionStatus, /1000 \/ —/);
-assert.match(missingCompletionStatus, /— \/ —/);
+assert.equal((missingCompletionStatus.match(/class="status-panel"/g) || []).length, 1);
+assert.match(missingCompletionStatus, /完成时间暂未采集/);
+assert.match(missingCompletionStatus, /class="mr-samples">1000<\/td>/);
+assert.match(missingCompletionStatus, /data-idle="1" hidden/);
 assert.doesNotMatch(missingCompletionStatus, /P99/);
-const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('}'));
+const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('*{'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
-assert.equal(BRAND_COLOR, '#19283E');
-assert.match(THEME_CSS, /--brand:#19283E;/);
+assert.equal(BRAND_COLOR, '#2458CC');
+assert.match(THEME_CSS, /--brand:#2458CC;/);
 assert.match(THEME_CSS, /\.brand-logo\{[^}]*color:var\(--brand\)/);
-assert.match(THEME_CSS, /--brand-deep:#244B7A;/);
-assert.match(THEME_CSS, /--brand-accent:#3478C9;/);
-assert.match(THEME_CSS, /--brand-light:#76A9E8;/);
-assert.match(THEME_CSS, /--brand-pale:#C4DCF7;/);
-assert.match(THEME_CSS, /--heat-0:#EDF2F7;/);
+assert.match(THEME_CSS, /--brand-hover:#1B44A3;/);
+assert.match(THEME_CSS, /--paper:#F4F6FB;/);
+assert.match(THEME_CSS, /--heat-0:#EBEEF5;/);
+assert.match(THEME_CSS, /--heat-4:#163680;/);
+assert.match(THEME_CSS, /--paper:#0F1420;/);
+assert.match(THEME_CSS, /--heat-4:#9AB8FF;/);
 const currentTotals = {
   upstream_effective_input_tokens: 100,
   upstream_output_tokens: 20,
@@ -219,6 +224,14 @@ assert.deepEqual(dashboardStats.summary?.d7, { total: 77, requests: 3 });
 assert.equal(dashboardStats.summary?.h24.input, 26);
 assert.equal(dashboardStats.daily instanceof Map, true);
 assert.equal(dashboardStats.daily.get('2026-11-12')?.total, 7, 'recent hourly rows override the materialized daily value');
+// At 01:00 UTC, the previous UTC day's 20:00 row belongs to today's
+// UTC+8 calendar but not to the dashboard's UTC Today KPI.
+dashboardHours.push({ ...dashboardHours[0], hour: normalizeHour(now - 5 * 60 * 60 * 1000), upstream_total_tokens: 19 });
+const utcDashboard = await loadUpstreamDashboardStats({ TOKEN_STATS_DB: dashboardD1 }, '2026-11-08', now);
+assert.deepEqual(utcDashboard.summary?.today, { total: 7, requests: 1 });
+assert.equal(utcDashboard.summary?.h24.total, 26);
+assert.equal(utcDashboard.daily.get('2026-11-12')?.total, 26);
+dashboardHours.pop();
 
 const legacySql = [];
 const legacyD1 = {
@@ -341,12 +354,12 @@ const renderedModelStatus = renderModels(
   dashboardModelStats.ttft,
   dashboardModelStats.responseLatency,
 ).html;
-assert.match(renderedModelStatus, /TTFT \/ 完成时间/);
-assert.match(renderedModelStatus, /title="完成时间 P50"> \/ ≤2s/);
-assert.match(renderedModelStatus, /<span>P95<\/span>/);
+assert.match(renderedModelStatus, /仅展示首字延迟 TTFT/);
+assert.match(renderedModelStatus, /完成时间不在本表展示/);
+assert.match(renderedModelStatus, /P95 \(TTFT\)/);
 assert.doesNotMatch(renderedModelStatus, /P99/);
 assert.match(renderedModelStatus, /TTFT P95 样本不足（需 ≥20）/);
-assert.match(renderedModelStatus, /5 \/ 20/);
+assert.match(renderedModelStatus, /class="mr-samples">5<\/td>/);
 
 const fallbackEvidenceQueries = [];
 const dashboardFallbackD1 = {

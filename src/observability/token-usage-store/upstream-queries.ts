@@ -163,8 +163,7 @@ type UpstreamModelRowsResult = { available: true; rows: UpstreamModelRow[] } | {
 
 const asMessage = (e: unknown): string => String((e as { message?: unknown } | null | undefined)?.message || e);
 
-function summarizeDashboardHours(rows: ReadonlyArray<UpstreamDashboardHourlyRow>, now: number): UpstreamWindowRow {
-  const todayStart = normalizeHour(utc8DayStartUtcMs(now));
+function summarizeDashboardHours(rows: ReadonlyArray<UpstreamDashboardHourlyRow>, now: number, todayStart: string): UpstreamWindowRow {
   const h24Start = normalizeHour(now - 24 * HOUR_MS);
   const d7Start = normalizeHour(now - 7 * DAY_MS);
   const summary: UpstreamWindowRow = {
@@ -213,11 +212,12 @@ async function loadUpstreamSummaryInternal(
   env: GatewayEnv,
   now: number,
   readDashboardRows?: () => Promise<UpstreamDashboardHourlyRow[] | null>,
+  dashboardUtcToday = false,
 ): Promise<UpstreamSummaryResult> {
   await flushBeforeRead();
   const d1 = tokenStatsD1(env);
   if (!d1) return null;
-  const todayStart = normalizeHour(utc8DayStartUtcMs(now));
+  const todayStart = normalizeHour(dashboardUtcToday ? Math.floor(now / DAY_MS) * DAY_MS : utc8DayStartUtcMs(now));
   const h24Start = normalizeHour(now - 24 * HOUR_MS);
   const d7Start = normalizeHour(now - 7 * DAY_MS);
 
@@ -275,7 +275,7 @@ async function loadUpstreamSummaryInternal(
     if (readDashboardRows) {
       const dashboardRows = await readDashboardRows();
       if (dashboardRows) {
-        return { hourlyRow: summarizeDashboardHours(dashboardRows, now), hasHourlyObservation, error: null as string | null };
+        return { hourlyRow: summarizeDashboardHours(dashboardRows, now, todayStart), hasHourlyObservation, error: null as string | null };
       }
     }
     try {
@@ -460,11 +460,16 @@ export async function loadUpstreamDashboardStats(
   now: number = Date.now(),
 ): Promise<{ summary: UpstreamSummaryResult; daily: UpstreamDailyResult }> {
   let daily: UpstreamDailyResult = null;
-  const summary = await loadUpstreamSummaryInternal(env, now, async () => {
-    const result = await readUpstreamDaily(env, startDayIso, now, true);
-    daily = result.daily;
-    return result.summaryRows;
-  });
+  const summary = await loadUpstreamSummaryInternal(
+    env,
+    now,
+    async () => {
+      const result = await readUpstreamDaily(env, startDayIso, now, true);
+      daily = result.daily;
+      return result.summaryRows;
+    },
+    true,
+  );
   return { summary, daily };
 }
 
