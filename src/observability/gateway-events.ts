@@ -10,6 +10,8 @@ export type AttemptEvent = {
   outcome: string;
   role: AttemptRole;
   route: string;
+  protocol: string;
+  surface: string;
   status: number;
   headersMs: number;
   ttftMs: number;
@@ -29,7 +31,7 @@ export function recordAttemptEvent(env: GatewayEnv, event: AttemptEvent): void {
   try {
     dataset.writeDataPoint({
       indexes: [event.nodeId],
-      blobs: [event.nodeId, event.provider, event.tier, event.model, event.outcome, event.role, event.route],
+      blobs: [event.nodeId, event.provider, event.tier, event.model, event.outcome, event.role, event.route, event.protocol, event.surface],
       doubles: [event.status, event.headersMs, event.ttftMs, event.latencyMs],
     });
   } catch {}

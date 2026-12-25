@@ -43,6 +43,8 @@ async function attemptNodeUntraced(c: AttemptContext): Promise<AttemptOutcome> {
       outcome: outcome.response?.ok ? 'ok' : (outcome.kind ?? (outcome.response?.status === 499 ? 'client_abort' : 'client')),
       role: c.hedgedAttempt ? 'hedge' : previouslyAttempted ? 'retry' : 'primary',
       route: c.route,
+      protocol: c.upstreamProtocol ?? c.node.protocol,
+      surface: c.surface ?? c.reqDescriptor.surface,
       status: c.upstreamStatus ?? 0,
       headersMs: c.headersMs ?? -1,
       ttftMs: c.clientWantsStream ? (c.ttftMs ?? -1) : -1,

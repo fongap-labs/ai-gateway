@@ -63,7 +63,7 @@ Cache API 按数据中心隔离，需显式 opt-in 与有效域名，单次填�
 
 ## 跨 isolate 观测
 
-设置 `AIG_ANALYTICS_DATASET` 后，每次真实上游调用写入一个数据点；未设置或写入失败不改变网关行为。字段：`index1` 为 node id；`blob1`–`blob7` 含 node、provider、tier、逻辑模型、结果、角色与路由；`double1`–`double4` 含 HTTP 状态、响应头耗时、首输出耗时与调用耗时。数据仅用于观测，不参与路由。
+设置 `AIG_ANALYTICS_DATASET` 后，每次真实上游调用写入一个数据点；未设置或写入失败不改变网关行为。字段：`index1` 为 node id；`blob1`–`blob9` 含 node、provider、tier、逻辑模型、结果、角色、Gateway route、实际 upstream protocol 与请求 surface；`double1`–`double4` 含 HTTP 状态、响应头耗时、首输出耗时与调用耗时。数据仅用于观测，不参与路由。
 
 ## 故障排查
 
