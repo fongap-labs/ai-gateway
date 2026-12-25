@@ -530,19 +530,20 @@
     "baseline_sha": "ad68fdfc06d4efb32064e09b08914eeba27214be",
     "branch": "codex/logical-ttft-across-retries",
     "pull_request": 746,
-    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754, 760, 765, 766, 767],
-    "latest_merged_main_sha": "31dd0628a6d97705a68ff7c6c74104d7d6c083f6",
+    "follow_up_pull_requests": [747, 748, 749, 751, 752, 753, 754, 760, 765, 766, 767, 768],
+    "latest_merged_main_sha": "70068694e8e65d824c879b30673a897eb463760e",
     "objective": "P0 只读证据收集与 P1 逻辑流式 TTFT 统计修正的最小可验证切片；不声称生产延迟改善",
     "p0_evidence": {
       "production_readiness": "GET https://api.135468.xyz/health/ready at 2026-12-25 00:09:56 UTC returned HTTP 200, ready=true, degraded=false.",
-      "last_verified_production_build_sha": "c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5",
-      "production_build_mapping": "GET https://api.135468.xyz/health/ready and the public HTML dashboard at 2026-12-25 00:09:56 UTC both identify build c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5. GitHub resolves this to PR #746; latest main is 31dd0628a6d97705a68ff7c6c74104d7d6c083f6, 20 commits ahead, so production has not received PRs #747–#767.",
-      "main_baseline_sha": "31dd0628a6d97705a68ff7c6c74104d7d6c083f6",
-      "public_dashboard_models": "Direct HTTP GET with Accept: text/html at 2026-12-25 00:09:56 UTC displayed 8 aliases: Air/Pro/Max/Ultra and Code-Air/Code-Pro/Code-Max/Code-Ultra. Current 24h TTFT: Code-Max P50 ≤2s, P95 ≤10s, 130 samples; the other seven rows have insufficient samples to show percentiles. These public display rows do not prove the full runtime model/provider mapping.",
-      "public_dashboard_usage_sampling": "At 2026-12-25 00:09:56 UTC the dashboard states model-dimension usage over 7 days is sampled at 1% and not extrapolated. Visible sampled token totals: Code-Max 27.4万 (91.6%), Max 2.5万 (8.4%), Code-Pro 0, other 18. The page provides no provider/protocol slices, P99, or complete-response percentile distribution.",
+      "post_deploy_verification": "GET /health/ready and GET / with Accept: text/html at 2026-12-25 00:23 UTC both confirmed production build 70068694e8e65d824c879b30673a897eb463760e; HTTP 200, ready=true, degraded=false.",
+      "last_verified_production_build_sha": "70068694e8e65d824c879b30673a897eb463760e",
+      "production_build_mapping": "GET https://api.135468.xyz/health/ready at 2026-12-25 00:23 UTC returned build 70068694e8e65d824c879b30673a897eb463760e, exactly matching latest main. This confirms deployment of PRs #747–#768 as of the observation.",
+      "main_baseline_sha": "70068694e8e65d824c879b30673a897eb463760e",
+      "public_dashboard_models": "Direct HTTP GET with Accept: text/html at 2026-12-25 00:23 UTC displayed 8 aliases: Air/Pro/Max/Ultra and Code-Air/Code-Pro/Code-Max/Code-Ultra. Code-Max 24h streaming TTFT: P50 ≤2s, P95 ≤10s, 130 samples. TTFT P99 is hidden because the display requires ≥1000 samples; complete-response sample count is 0. Other seven aliases have insufficient samples to show percentiles. These aliases do not prove the complete runtime provider/model mapping.",
+      "public_dashboard_usage_sampling": "At 2026-12-25 00:23 UTC the dashboard states model-dimension usage over 7 days is sampled at 1% and not extrapolated. Visible token totals remained Code-Max 27.4万 (91.6%), Max 2.5万 (8.4%), Code-Pro 0, other 18. The page provides no provider/protocol slices.",
       "model_provider_inventory": "Only the eight public dashboard aliases above are observed; full runtime mappings and provider inventory remain unconfirmed because environment configuration and Secrets are not exposed on the public dashboard.",
-      "production_metrics": "Public dashboard provides partial aggregate TTFT evidence only: Code-Max P50 ≤2s/P95 ≤10s (130 samples); the other seven aliases have insufficient samples. No public per-provider/protocol split, P99, full-response distribution, Worker CPU/memory, or request-level traces.",
-      "public_status_surface_latest": "Direct HTTP GET at 2026-12-25 00:09:56 UTC returned HTML and showed today 5.21M, 24h 17.95M, 7d 48.8M, all-time 10.7B; cache read share 79.9%, input 4.455B, output 36.96M; 52-week activity 61,901 requests with 36.9% recorded. The page identifies production build c0f2b5238f0436bd4d48adf299a19ba8e14fb7d5. This is a partial public aggregate, not a full provider/protocol/resource baseline.",
+      "production_metrics": "After deployment, public dashboard still provides only aggregate TTFT: Code-Max P50 ≤2s/P95 ≤10s (130 samples); P99 requires ≥1000 samples and complete-response sample count is 0. No public per-provider/protocol split, Worker CPU/memory, or request-level traces.",
+      "public_status_surface_latest": "Direct HTTP GET at 2026-12-25 00:23 UTC returned HTML served by build 70068694e8e65d824c879b30673a897eb463760e. Dashboard usage aggregates remained today 5.21M, 24h 17.95M, 7d 48.8M, all-time 10.7B; cache read share 79.9%, input 4.455B, output 36.96M; 52-week activity 61,901 requests with 36.9% recorded.",
       "cloudflare_read_only_access": "Wrangler account-level read access remains unavailable; public health and dashboard endpoints are readable and were fetched directly."
     },
     "completed": [
@@ -557,9 +558,10 @@
       "PR #754 将图像生成 attempt body 接入现有请求级序列化缓存，避免 429/404 路由切换时为同一请求重复序列化；没有改变重试策略，未测量生产收益",
       "PR #760 将诊断健康摘要的 5 次数组遍历及重复 blocked-status 数组分配合并为一次线性累加；Central CI、PR Governance、validate-merge 均通过，已于 2026-12-24 合并；只确认源码 CPU/分配路径减少，未声称生产收益",
       "PR #763 将 inference、protocol、generation、perception transport 的 service binding 与 auth key 读取收敛为每次调用一次；CI 全绿并合入 main@5f106766；源代码操作减少已验证，生产收益未测量",
-      "PR #765 将采样 P99 TTFT 和完整响应分位数接入现有模型状态展示；已合并，生产未部署。",
-      "PR #766 清理主 attempt 先完成时遗留的 hedge delay timer；路由/hedge 策略未改变，已合并，生产未部署。",
-      "PR #767 在现有 Analytics Engine attempt event 中加入 protocol 与 surface；本地 runtime/typecheck/Biome 及中央 CI、治理、validate-merge 均通过，已合并，生产未部署。"
+      "PR #765 将采样 P99 TTFT 和完整响应分位数接入现有模型状态展示；已合并并部署，当前样本不足以显示 P99 / 完成时间分位数。",
+      "PR #766 清理主 attempt 先完成时遗留的 hedge delay timer；路由/hedge 策略未改变，已合并并部署，生产收益未量化。",
+      "PR #767 在现有 Analytics Engine attempt event 中加入 protocol 与 surface；本地 runtime/typecheck/Biome 及中央 CI、治理、validate-merge 均通过，已合并。",
+      "PR #768 刷新 P0 公开页面证据及合并状态；已合并，台账变更本身不含运行时逻辑。"
     ],
     "verification": {
       "node": "24.24.0",
@@ -577,7 +579,8 @@
       "pr_754": "merged as 821aa6329cf5841bee12a0448b2695415dc46ba0; local check:stream, check:generation-contract, typecheck and Biome passed; PR Governance, validate-merge and merge-group CI Evidence passed",
       "pr_760": "merged as 6e36a2c8555fb1fcf7c78916a229906ff1ee0afd; Central CI Evidence, PR Governance, validate-merge and merge-group CI Evidence passed; diagnostics source-level operation/allocation reduction only, production benefit unmeasured",
       "pr_763": "merged as 5f10676685224b937595804b94e49d0543c4912d; node scripts/check-center-transport.ts passed; CI Evidence, PR Governance, validate-merge and Main Write Guard passed; resolves each private center service/key once per invocation; source-level operation reduction only, production benefit unmeasured",
-      "pr_767": "merged as 31dd0628a6d97705a68ff7c6c74104d7d6c083f6; CI Evidence, PR Governance and validate-merge passed; check:two-tier-runtime, typecheck, Biome and diff-check passed locally; adds protocol/surface to existing attempt events; production deployment and performance impact unverified"
+      "pr_767": "merged as 31dd0628a6d97705a68ff7c6c74104d7d6c083f6; CI Evidence, PR Governance and validate-merge passed; check:two-tier-runtime, typecheck, Biome and diff-check passed locally; adds protocol/surface to existing attempt events; production deployment verified at 70068694e8e65d824c879b30673a897eb463760e",
+      "pr_768": "merged as 70068694e8e65d824c879b30673a897eb463760e; refreshed public production/deployment evidence; JSON parse and git diff --check passed; no runtime changes"
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
@@ -597,7 +600,7 @@
         "PR #763 为 inference、protocol、generation、perception transport 加入每次调用单次 service binding/auth key 读取合同；node scripts/check-center-transport.ts 与 git diff --check 通过；CI Evidence、PR Governance、validate-merge、Main Write Guard 均通过；已合并为 5f10676685224b937595804b94e49d0543c4912d；源代码减少重复配置读取，生产收益未测量",
         "源码审计没有生产 trace 或资源样本，剩余公共热点不能按真实延迟贡献排序；不把合成微基准当成生产瓶颈证据"
       ],
-      "blocker": "公共首页可提供局部模型 TTFT 与采样用量，但没有生产 trace、完整模型/供应商映射或 Worker 资源数据，无法对剩余热点按真实贡献排序；生产配置仍不可安全读取；PR #767 已合并但尚未部署，新增维度无生产数据；不对其他热点作静态猜测"
+      "blocker": "线上已部署至 main@70068694；公开页面仍无供应商/协议分段或 Worker 资源数据，Code-Max P99 样本未达 1000、完整响应样本为 0。无真实数据支持给剩余热点排序或量化生产收益；不对其他热点作静态猜测。"
     },
     "p4_p6_contract_audit": {
       "status": "existing_contracts_verified; production resources unmeasured",
@@ -635,8 +638,9 @@
       "P0 全模型生产基线和 P2-P9 代码审计/优化仍未完成；真实生产对照仍需可访问的现有遥测或经授权的真实抽样",
       "公共首页已确认生产 SHA；仍需可安全读取生产 node shards、供应商映射、trace 与 Worker 资源数据，以补全全模型真实性能基线",
       "PR #751 已合并；仍需可安全读取生产 node shards 才能确认生产映射覆盖",
-      "P0 公开数据已于 2026-12-25 00:09 UTC 重新读取；生产仍运行 #746 commit，main 后续 20 个提交的生产收益均未验证。",
-      "#767 部署后需从 Analytics Engine 既有事件按 provider/model/protocol/surface 查询；当前公开页不提供这些切片。"
+      "P0 公开数据于 2026-12-25 00:23 UTC 重新读取；生产 SHA 与 main 一致，部署后样本尚不足以评价 P99 或完整响应分布。",
+      "#767 已部署；其 Analytics Engine provider/model/protocol/surface 事件仍需可用的只读查询渠道，当前公开页不展示这些切片。",
+      "当前部署后 Code-Max 24h TTFT 样本仍为 130，未达 P99 展示门槛；完整响应样本仍为 0。"
     ]
   },
   "historical": {
