@@ -1236,6 +1236,8 @@ async function verifyStreamGuardAcceptsJsonFallback() {
   assert.deepEqual(physicalRequests, [{ path: '/internal/execute', stream: true }]);
   assert.equal(attemptEvents.length, 1, 'one physical execution produces exactly one accounting event');
   assert.equal(attemptEvents[0].blobs[4], 'ok');
+  assert.equal(attemptEvents[0].blobs[7], 'openai', 'the event records the actual upstream protocol');
+  assert.equal(attemptEvents[0].blobs[8], 'chat_completions', 'the event records the request surface');
   const [status, headersMs, ttftMs, latencyMs] = attemptEvents[0].doubles;
   assert.equal(status, 200);
   assert.equal(ttftMs, -1, 'a nonstream client request has no TTFT sample, even when an upstream stream is assembled');
