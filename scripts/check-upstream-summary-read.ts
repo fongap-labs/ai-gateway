@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
+import { THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
@@ -51,9 +52,33 @@ const renderedP99Status = renderModels(
   responsePercentiles,
   responsePercentiles,
 ).html;
-assert.match(renderedP99Status, /≤500ms/);
-assert.match(renderedP99Status, /title="完成时间 P99">≤500ms/);
-assert.match(renderedP99Status, /≥10s/);
+assert.match(renderedP99Status, /≤100ms/);
+assert.doesNotMatch(renderedP99Status, /P99/);
+assert.match(renderedP99Status, /title="完成时间 P95"> \/ ≤100ms/);
+const missingCompletionStatus = renderModels(
+  {
+    models: [
+      { id: 'p99-ready', status: 'available' },
+      { id: 'code-missing', status: 'no_record' },
+    ],
+  },
+  responsePercentiles,
+  null,
+).html;
+assert.equal((missingCompletionStatus.match(/class="model-row"/g) || []).length, 2);
+assert.equal((missingCompletionStatus.match(/class="status-panel"/g) || []).length, 2);
+assert.match(missingCompletionStatus, /title="完成时间统计暂不可用"> \/ —/);
+assert.match(missingCompletionStatus, /1000 \/ —/);
+assert.match(missingCompletionStatus, /— \/ —/);
+assert.doesNotMatch(missingCompletionStatus, /P99/);
+const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('}'));
+assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
+assert.match(THEME_CSS, /--brand:#19283E;/);
+assert.match(THEME_CSS, /--brand-deep:#244B7A;/);
+assert.match(THEME_CSS, /--brand-accent:#3478C9;/);
+assert.match(THEME_CSS, /--brand-light:#76A9E8;/);
+assert.match(THEME_CSS, /--brand-pale:#C4DCF7;/);
+assert.match(THEME_CSS, /--heat-0:#EDF2F7;/);
 const currentTotals = {
   upstream_effective_input_tokens: 100,
   upstream_output_tokens: 20,
@@ -315,10 +340,10 @@ const renderedModelStatus = renderModels(
   dashboardModelStats.responseLatency,
 ).html;
 assert.match(renderedModelStatus, /TTFT \/ 完成时间/);
-assert.match(renderedModelStatus, /title="完成时间 P50">≤2s/);
-assert.match(renderedModelStatus, /P95 \/ P99/);
-assert.match(renderedModelStatus, /P99 样本不足（需 ≥1000）/);
-assert.match(renderedModelStatus, /title="完成时间 P99 样本不足（需 ≥1000）">--/);
+assert.match(renderedModelStatus, /title="完成时间 P50"> \/ ≤2s/);
+assert.match(renderedModelStatus, /<span>P95<\/span>/);
+assert.doesNotMatch(renderedModelStatus, /P99/);
+assert.match(renderedModelStatus, /TTFT P95 样本不足（需 ≥20）/);
 assert.match(renderedModelStatus, /5 \/ 20/);
 
 const fallbackEvidenceQueries = [];
