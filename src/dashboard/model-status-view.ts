@@ -163,50 +163,69 @@ export function fmtModelTtft(modelTtft: TtftEntry | null | undefined): {
   };
 }
 
-function renderModelRow(m: PublicModelStatusEntry, ttft: Map<string, TtftEntry> | null | undefined): string {
+function renderModelRow(
+  m: PublicModelStatusEntry,
+  ttft: Map<string, TtftEntry> | null | undefined,
+  responseLatency: Map<string, TtftEntry> | null | undefined,
+): string {
   const state = STATE_LABEL[m.status] || '暂无记录';
   const stateTooltip = STATE_TOOLTIP[m.status] || STATE_TOOLTIP.no_record;
   const style = STATE_STYLE[m.status] ?? ' down';
-  const entry = ttft?.get(normalizeModelKey(m.id));
-  const t = fmtModelTtft(entry);
-  const idle = t.noSamples && (m.status === 'no_record' || m.status === 'no_recent');
-  const category = normalizeModelKey(m.id).startsWith('code-') ? 'code' : 'general';
-  const badge =
-    m.status === 'available' && t.noSamples && ttft
-      ? '<span class="badge">无 24h 样本</span>'
-      : !t.p95Insufficient && entry?.p95 != null && entry.p95 >= 10000
-        ? '<span class="badge warning">TTFT 偏高</span>'
-        : '';
-  const p50Title = !ttft ? 'TTFT 统计暂不可用' : t.p50Insufficient ? 'TTFT P50 样本不足（需 ≥5）' : '近 24 小时 TTFT P50';
-  const p95Title = !ttft ? 'TTFT 统计暂不可用' : t.p95Insufficient ? 'TTFT P95 样本不足（需 ≥20）' : '近 24 小时 TTFT P95';
-  return `<tr class="model-row" data-category="${category}" data-idle="${idle ? '1' : '0'}"${idle ? ' hidden' : ''}>
-    <th scope="row" class="mr-name">${escapeHtml(m.id)}</th>
-    <td class="mr-category">${category === 'code' ? '编程模型' : '通用模型'}</td>
-    <td class="mr-status-cell" title="${escapeHtml(stateTooltip)}"><span class="mr-dot${style}"></span><span class="mr-status">${state}</span>${badge}</td>
-    <td class="mr-p50-val" title="${escapeHtml(p50Title)}">${t.p50}</td>
-    <td class="mr-p95-val" title="${escapeHtml(p95Title)}">${t.p95}</td>
-    <td class="mr-samples">${t.noSamples ? '—' : t.samples}</td>
-  </tr>`;
+  const t = fmtModelTtft(ttft?.get?.(normalizeModelKey(m.id)));
+  const r = fmtModelTtft(responseLatency?.get?.(normalizeModelKey(m.id)));
+  const samplesText = `${t.noSamples ? '—' : t.samples} / ${r.noSamples ? '—' : r.samples}`;
+  let p50Title = 'P50：近 24 小时成功请求 TTFT 第 50 百分位';
+  let p95Title = 'P95：近 24 小时成功请求 TTFT 第 95 百分位';
+  if (t.p50Insufficient) p50Title = 'TTFT P50 样本不足（需 ≥5）';
+  if (t.p95Insufficient) p95Title = 'TTFT P95 样本不足（需 ≥20）';
+  if (!ttft) p50Title = p95Title = 'TTFT 统计暂不可用';
+  const responseP50Title = !responseLatency ? '完成时间统计暂不可用' : r.p50Insufficient ? '完成时间 P50 样本不足（需 ≥5）' : '完成时间 P50';
+  const responseP95Title = !responseLatency ? '完成时间统计暂不可用' : r.p95Insufficient ? '完成时间 P95 样本不足（需 ≥20）' : '完成时间 P95';
+  const responseP50 = `<span class="mr-latency-secondary" title="${escapeHtml(responseP50Title)}"> / ${r.p50}</span>`;
+  const responseP95 = `<span class="mr-latency-secondary" title="${escapeHtml(responseP95Title)}"> / ${r.p95}</span>`;
+  const sampleTitle = '近 24 小时成功请求的 TTFT / 完成时间样本数';
+  return `<div class="model-row">
+    <div class="mr-name" title="${escapeHtml(stateTooltip)}">${escapeHtml(m.id)}</div>
+    <div class="mr-status-cell" title="${escapeHtml(stateTooltip)}">
+      <span class="mr-dot${style}"></span>
+      <span class="mr-status">${state}</span>
+    </div>
+    <div class="mr-p50-val" title="${escapeHtml(p50Title)}"><span>${t.p50}</span>${responseP50}</div>
+    <div class="mr-p95-val" title="${escapeHtml(p95Title)}"><span>${t.p95}</span>${responseP95}</div>
+    <div class="mr-samples" title="${escapeHtml(sampleTitle)}">${samplesText}</div>
+  </div>`;
+}
+
+function renderModelBlock(
+  title: string,
+  models: PublicModelStatusEntry[],
+  ttft: Map<string, TtftEntry> | null | undefined,
+  responseLatency: Map<string, TtftEntry> | null | undefined,
+): string {
+  if (!models.length) return '';
+  const rows = models.map((m) => renderModelRow(m, ttft, responseLatency)).join('');
+  return `<div class="status-panel">
+    <div class="status-panel-head">
+      <div class="status-panel-title">${escapeHtml(title)}</div>
+      <div class="status-panel-note">服务状态 · TTFT / 完成时间 (24h)</div>
+    </div>
+    <div class="model-table">
+    <div class="model-table-head">
+      <span>模型</span><span>状态</span><span>P50</span><span>P95</span><span>Samples</span>
+    </div>
+    <div class="status-grid-inner">${rows}</div>
+    </div>
+  </div>`;
 }
 
 export function renderModels(
   status: { models?: PublicModelStatusEntry[] } | null | undefined,
   ttft: Map<string, TtftEntry> | null | undefined,
-  _responseLatency?: Map<string, TtftEntry> | null,
-): { html: string; active: number; available: number; total: number } {
+  responseLatency?: Map<string, TtftEntry> | null,
+): { html: string } {
   const allModels = modelStatusRows(status);
-  const active = allModels.filter((m) => (ttft?.get(normalizeModelKey(m.id))?.sampleCount ?? 0) > 0).length;
-  const available = allModels.filter((m) => m.status === 'available').length;
-  const html = `<div class="status-panel">
-    <div class="panel-head inline-heading"><h3 class="panel-title">服务状态</h3><p class="panel-note">首字延迟 TTFT（近 24 小时）</p></div>
-    <div class="status-controls"><div class="filter-tabs" role="group" aria-label="模型分类">
-      <button type="button" data-filter="all" aria-pressed="true">全部</button>
-      <button type="button" data-filter="general" aria-pressed="false">通用模型</button>
-      <button type="button" data-filter="code" aria-pressed="false">编程模型</button>
-    </div><button class="idle-toggle" type="button" aria-expanded="false" aria-controls="model-rows">展开暂无记录</button></div>
-    <div class="table-scroll"><table class="model-table"><thead><tr><th scope="col">模型</th><th scope="col">分类</th><th scope="col">状态</th><th scope="col">P50 (TTFT)</th><th scope="col">P95 (TTFT)</th><th scope="col">样本数</th></tr></thead>
-    <tbody id="model-rows">${allModels.map((m) => renderModelRow(m, ttft)).join('')}</tbody></table></div>
-    <p class="model-usage-empty" id="model-empty" hidden>当前筛选条件下暂无模型</p>
-    </div>`;
-  return { html, active, available, total: allModels.length };
+  const general = allModels.filter((m) => !normalizeModelKey(m.id).startsWith('code-'));
+  const code = allModels.filter((m) => normalizeModelKey(m.id).startsWith('code-'));
+  const html = `<div class="status-grid">${renderModelBlock('通用模型', general, ttft, responseLatency)}${renderModelBlock('编程模型', code, ttft, responseLatency)}</div>`;
+  return { html };
 }

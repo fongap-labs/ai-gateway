@@ -163,7 +163,8 @@ type UpstreamModelRowsResult = { available: true; rows: UpstreamModelRow[] } | {
 
 const asMessage = (e: unknown): string => String((e as { message?: unknown } | null | undefined)?.message || e);
 
-function summarizeDashboardHours(rows: ReadonlyArray<UpstreamDashboardHourlyRow>, now: number, todayStart: string): UpstreamWindowRow {
+function summarizeDashboardHours(rows: ReadonlyArray<UpstreamDashboardHourlyRow>, now: number): UpstreamWindowRow {
+  const todayStart = normalizeHour(utc8DayStartUtcMs(now));
   const h24Start = normalizeHour(now - 24 * HOUR_MS);
   const d7Start = normalizeHour(now - 7 * DAY_MS);
   const summary: UpstreamWindowRow = {
@@ -274,7 +275,7 @@ async function loadUpstreamSummaryInternal(
     if (readDashboardRows) {
       const dashboardRows = await readDashboardRows();
       if (dashboardRows) {
-        return { hourlyRow: summarizeDashboardHours(dashboardRows, now, todayStart), hasHourlyObservation, error: null as string | null };
+        return { hourlyRow: summarizeDashboardHours(dashboardRows, now), hasHourlyObservation, error: null as string | null };
       }
     }
     try {
@@ -660,64 +661,6 @@ export async function loadDashboardModelStats(
       })),
     ),
   };
-}
-
-type ReconciledModelRow = UpstreamModelRow & { window_marker?: NumericCell; gap_hour?: string | null };
-
-/**
- * The normal seven-day query remains authoritative when it reconciles.
- * Only for an incomplete window, find the most recent mismatched hour and
- * rank the contiguous reconciled suffix in one consistent D1 read.
- */
-export async function loadReconciledDashboardModelUsage(
-  env: GatewayEnv,
-  now: number = Date.now(),
-): Promise<{ rows: Array<{ model: string; total: number; requests: number }>; windowStart: number } | null> {
-  const d1 = tokenStatsD1(env);
-  if (!d1) return null;
-  const start = normalizeHour(now - 7 * DAY_MS);
-  const end = normalizeHour(now);
-  try {
-    const result = await d1
-      .prepare(
-        `WITH model_hours AS (
-        SELECT hour, LOWER(TRIM(model)) AS model,
-               SUM(upstream_total_tokens) AS total, SUM(upstream_attempts) AS attempts
-        FROM ${TABLE_MODEL}
-        WHERE hour >= ? AND hour <= ? AND TRIM(model) <> ''
-        GROUP BY hour, LOWER(TRIM(model))
-      ), balances AS (
-        SELECT hour, upstream_total_tokens AS total, upstream_attempts AS attempts
-        FROM ${TABLE} WHERE hour >= ? AND hour <= ?
-        UNION ALL
-        SELECT hour, -total, -attempts FROM model_hours
-      ), last_gap AS (
-        SELECT MAX(hour) AS gap_hour FROM (
-          SELECT hour FROM balances GROUP BY hour
-          HAVING SUM(total) <> 0 OR SUM(attempts) <> 0
-        )
-      )
-      SELECT model, SUM(total) AS total, SUM(attempts) AS attempts, 0 AS window_marker, NULL AS gap_hour
-      FROM model_hours CROSS JOIN last_gap
-      WHERE last_gap.gap_hour IS NULL OR model_hours.hour > last_gap.gap_hour
-      GROUP BY model
-      UNION ALL
-      SELECT NULL, 0, 0, 1, gap_hour FROM last_gap`,
-      )
-      .bind(start, end, start, end)
-      .all<ReconciledModelRow>();
-    const rows = Array.isArray(result?.results) ? result.results : [];
-    const markers = rows.filter((row) => row.window_marker === 1);
-    if (markers.length !== 1) return null;
-    const gap = markers[0]?.gap_hour;
-    const windowStart = gap == null ? Date.parse(start) : Date.parse(gap) + HOUR_MS;
-    // A mismatch in the current hour leaves no independently complete suffix.
-    if (!Number.isFinite(windowStart) || windowStart < Date.parse(start) || windowStart > now) return null;
-    return { rows: modelUsageRows(rows.filter((row) => row.window_marker === 0)), windowStart };
-  } catch {
-    // Never substitute sampled or partially reconciled rows on read failure.
-    return null;
-  }
 }
 
 async function queryUpstreamModelRows(

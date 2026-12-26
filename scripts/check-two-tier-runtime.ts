@@ -155,11 +155,11 @@ assert.equal(resolveTier1SessionId(sessionRequest({ 'x-session-id': 'short' })),
 
 assert.equal(getLimits({}).tokenD1SamplePct, 100);
 assert.equal(getLimits({ AIG_COST_GUARDS: 'false' }).tokenD1SamplePct, 100);
-assert.equal(getLimits({ AIG_COST_GUARDS: 'true' }).tokenD1SamplePct, 100);
-assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_TOKEN_D1_SAMPLE_PCT: '0' }).tokenD1SamplePct, 100);
-assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_TOKEN_D1_SAMPLE_PCT: '37' }).tokenD1SamplePct, 100);
+assert.equal(getLimits({ AIG_COST_GUARDS: 'true' }).tokenD1SamplePct, 1);
+assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_TOKEN_D1_SAMPLE_PCT: '0' }).tokenD1SamplePct, 0);
+assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_TOKEN_D1_SAMPLE_PCT: '37' }).tokenD1SamplePct, 37);
 assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_TOKEN_D1_SAMPLE_PCT: '100' }).tokenD1SamplePct, 100);
-assert.equal(getLimits({ AIG_COST_GUARDS: 'false', AIG_TOKEN_D1_SAMPLE_PCT: '37' }).tokenD1SamplePct, 100);
+assert.equal(getLimits({ AIG_COST_GUARDS: 'false', AIG_TOKEN_D1_SAMPLE_PCT: '37' }).tokenD1SamplePct, 37);
 assert.equal(getLimits({ AIG_COST_GUARDS: 'true' }).tier1AffinityWrite, false);
 assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_AFFINITY_WRITE: '1' }).tier1AffinityWrite, true);
 

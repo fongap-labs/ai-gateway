@@ -1,7 +1,15 @@
+import { getLimits } from '../../config/timeouts.ts';
 import type { GatewayEnv } from '../../types/runtime.ts';
 import { type NormalizedUsageReport, normalizeUsageReport } from '../token-usage.ts';
 import { bufferPersist } from './buffer.ts';
 import type { UsagePayload } from './statements.ts';
+
+function shouldSampleModel(env: GatewayEnv): boolean {
+  const pct = getLimits(env).tokenD1SamplePct;
+  if (pct >= 100) return true;
+  if (pct <= 0) return false;
+  return Math.random() * 100 < pct;
+}
 
 export function tokenUsagePayload(usage: unknown, normalizedReport?: NormalizedUsageReport | null): UsagePayload {
   const report = normalizedReport === undefined ? normalizeUsageReport(usage) : normalizedReport;
@@ -54,7 +62,7 @@ export function persistTokenUsage(
     ttftMs,
     responseMs,
     exactGlobal: true,
-    includeModel: model !== null,
+    includeModel: model !== null && shouldSampleModel(env),
   });
 }
 
@@ -70,6 +78,6 @@ export function persistUpstreamAttemptUsage(
     model,
     usage: tokenUsagePayload(usage, normalizedReport),
     exactGlobal: true,
-    includeModel: model !== null,
+    includeModel: model !== null && shouldSampleModel(env),
   });
 }
