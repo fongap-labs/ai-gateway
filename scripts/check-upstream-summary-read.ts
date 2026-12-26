@@ -248,8 +248,16 @@ const activityHtml = await usageSection({}, now, {
   responseLatency: null,
   observedAt: new Date(now).toISOString(),
 });
-assert.match(activityHtml, /class="badge activity-summary">2 次请求 · 26 Token<\/span>/, 'the calendar sum excludes older and future rows');
-assert.match(activityHtml, /stat-label">累计总量<\/div><div class="stat-value">90万<\/div>/, 'lifetime uses the independent cumulative total');
+assert.match(
+  activityHtml,
+  /class="badge activity-summary" title="2 次请求 · 26 Token">2 次请求 · 26 Token<\/span>/,
+  'the calendar sum excludes older and future rows',
+);
+assert.match(
+  activityHtml,
+  /stat-label">累计总量<\/div><div class="stat-value" title="900,000">90万<\/div>/,
+  'lifetime uses the independent cumulative total',
+);
 assert.match(activityHtml, /历史模型明细尚不完整/);
 assert.doesNotMatch(activityHtml, /class="model-rank-row"/);
 
