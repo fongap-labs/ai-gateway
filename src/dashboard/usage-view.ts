@@ -1,4 +1,3 @@
-import { getLimits } from '../config/timeouts.ts';
 import {
   isoDayUtc8,
   loadDashboardModelStats,
@@ -64,7 +63,7 @@ function renderTokenComposition(cumulative: SummaryCumulative, h24: SummaryH24):
   const cacheReadValue = hasCacheRead || cumulative.cacheRead > 0 ? fmtTokens(cumulative.cacheRead) : '—';
   const cacheTitle = '累计缓存读取 Token';
   return `<div class="composition-card" aria-label="累计 Token 统计">
-    <h3 class="panel-title">Token 构成分布</h3><p class="panel-note">累计总 Token = 输入 + 输出 + 缓存读取（100%）</p>
+    <div class="panel-head inline-heading"><h3 class="panel-title">Token 构成分布</h3><p class="panel-note">累计总 Token = 输入 + 输出 + 缓存读取（100%）</p></div>
     <div class="composition-data">
       <div class="composition-track" aria-hidden="true">
         <i class="composition-cache" style="width:${cachePct}%"></i>
@@ -181,27 +180,23 @@ function renderModelUsage(
   modelUsage: ModelUsageResult | null | undefined,
   officialNames: Map<string, string> | null | undefined,
   rawDashboardModels: unknown,
-  modelSamplePct: number,
+  complete: boolean,
 ): string {
-  const rows =
-    modelUsage?.available === false || modelSamplePct <= 0 ? [] : selectDashboardModelUsageRows(modelUsage?.rows, rawDashboardModels, officialNames);
+  const rows = modelUsage?.available === false || !complete ? [] : selectDashboardModelUsageRows(modelUsage?.rows, rawDashboardModels, officialNames);
   const unavailable = modelUsage?.available === false;
   const emptyText = unavailable
     ? modelUsage?.error?.includes('binding missing')
       ? 'D1 未绑定'
       : 'D1 查询失败'
-    : modelSamplePct <= 0
-      ? '模型维度抽样率为 0%，未持久化'
+    : !complete
+      ? '近 7 天历史模型明细尚不完整'
       : '近 7 天暂无数据';
   const body = rows.length ? renderBars(rows) : `<div class="model-usage-empty">${emptyText}</div>`;
-  let samplingNote = '模型维度数据未抽样。';
-  if (modelSamplePct < 100) samplingNote = `按 ${modelSamplePct}% 抽样，未外推`;
 
   return `<div class="usage-panel model-panel">
     <div class="panel-head">
       <div>
         <h3 class="panel-title">模型使用 · 近 7 天</h3>
-        <div class="panel-meta">${samplingNote}</div>
       </div><span class="badge">Top 3</span>
     </div>
     ${body}
@@ -241,16 +236,31 @@ export async function usageSection(
 
   const kpis = summaryOk
     ? [
-        statCell(fmtTokens(summary.today.total), '今日（UTC）'),
+        statCell(fmtTokens(summary.today.total), '今日（UTC+8）'),
         statCell(fmtTokens(summary.h24.total), '近 24 小时'),
         statCell(fmtTokens(summary.d7.total), '近 7 天'),
         statCell(fmtTokens(summary.cumulative.total), '累计总量'),
       ].join('')
-    : [statCell('—', '今日（UTC）'), statCell('—', '近 24 小时'), statCell('—', '近 7 天'), statCell('—', '累计总量')].join('');
+    : [statCell('—', '今日（UTC+8）'), statCell('—', '近 24 小时'), statCell('—', '近 7 天'), statCell('—', '累计总量')].join('');
 
   let totalAttempts = 0;
+  let totalTokens = 0;
   const day = isoDayUtc8(utc8DayStartUtcMs(now));
-  if (dailyMap) for (const [date, v] of dailyMap) if (date <= day) totalAttempts += v.requests;
+  const start = heatmapStartDay(now);
+  if (dailyMap)
+    for (const [date, v] of dailyMap) {
+      if (date >= start && date <= day) {
+        totalAttempts += v.requests;
+        totalTokens += v.total;
+      }
+    }
+  // Model detail written under the old sampling policy cannot be reconstructed.
+  // Verify both totals against the identical persisted global seven-day window.
+  const modelComplete =
+    summaryOk &&
+    modelUsage?.available === true &&
+    (modelUsage.rows ?? []).reduce((sum, row) => sum + row.total, 0) === summary.d7.total &&
+    (modelUsage.rows ?? []).reduce((sum, row) => sum + row.requests, 0) === summary.d7.requests;
 
   const errors: string[] = [];
   if (summaryErrorMessage(summary)) errors.push(summaryErrorMessage(summary) as string);
@@ -275,7 +285,7 @@ export async function usageSection(
         );
         const weekTracks = `--week-count:${weekCount}`;
         return (
-          `<div class="heatmap-wrap" role="group" aria-label="${escapeHtml(ariaLabel)}">` +
+          `<div class="heatmap-wrap" style="${weekTracks}" role="group" aria-label="${escapeHtml(ariaLabel)}">` +
           `<div class="months" style="${weekTracks}" aria-hidden="true">${labels.join('')}</div>` +
           `<div class="weekdays" aria-hidden="true"><span>一</span><span>三</span><span>五</span><span>日</span></div><div class="heatmap" style="${weekTracks}">${cells.join('')}</div></div>`
         );
@@ -286,9 +296,8 @@ export async function usageSection(
     <div class="panel-head">
       <div>
         <h3 class="panel-title">Token 活动 · 近 52 周</h3>
-        <div class="panel-meta">${dailyMap ? `${fmtInt(totalAttempts)} 次请求` : '请求数暂不可用'} · UTC+8 日历</div>
       </div>
-      <span class="badge">活动日历</span>
+      <span class="badge activity-summary">${dailyMap ? `${fmtInt(totalAttempts)} 次请求 · ${fmtTokens(totalTokens)} Token` : '统计暂不可用'}</span>
     </div>
     <div class="calendar-main">${activity}</div>
     <div class="calendar-footer"><span id="calendar-reading" aria-live="polite">悬停或聚焦查看日期与请求量</span><span class="legend" aria-label="少到多五档">少 ${[0, 1, 2, 3, 4].map((level) => `<i class="heat-swatch" data-level="${level}"></i>`).join('')} 多</span></div>
@@ -312,7 +321,7 @@ export async function usageSection(
     ${summaryOk ? renderTokenComposition(summary.cumulative, summary.h24) : ''}
     <div class="usage-detail-grid">
       ${activityPanel}
-      ${renderModelUsage(modelUsage, officialNames, env?.AIG_DASHBOARD_MODELS, cache.modelSamplePct)}
+      ${renderModelUsage(modelUsage, officialNames, env?.AIG_DASHBOARD_MODELS, modelComplete)}
     </div>
   </div>
 </section>`;
@@ -359,7 +368,6 @@ export type DashboardStats = {
   historicalEvidence: Set<string> | null;
   ttft: Map<string, TtftEntry> | null;
   responseLatency: Map<string, TtftEntry> | null;
-  modelSamplePct: number;
   observedAt: string;
 };
 
@@ -411,11 +419,15 @@ export function __resetDashboardCacheForTests(): void {
   missingBindingCache = newDashboardCacheEntry();
 }
 
-async function loadDashboardStats(env: Record<string, unknown>, now: number): Promise<DashboardStats> {
+function heatmapStartDay(now: number): string {
   const gridStartUtc8 = utc8DayStartUtcMs(now);
   const dow = (new Date(isoDayUtc8(gridStartUtc8)).getUTCDay() + 6) % 7;
   const currentWeekStartUtc8 = gridStartUtc8 - dow * DAY_MS;
-  const startIso = isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
+  return isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
+}
+
+async function loadDashboardStats(env: Record<string, unknown>, now: number): Promise<DashboardStats> {
+  const startIso = heatmapStartDay(now);
   const [dashboardStats, modelStats] = await Promise.all([loadUpstreamDashboardStats(env, startIso, now), loadDashboardModelStats(env, now)]);
   const { summary, daily } = dashboardStats;
   let recentEvidence = modelStats.recentEvidence;
@@ -439,7 +451,6 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
     historicalEvidence,
     ttft,
     responseLatency: modelStats.hasEvidence ? modelStats.responseLatency : null,
-    modelSamplePct: getLimits(env).tokenD1SamplePct,
     observedAt: new Date(now).toISOString(),
   };
 }

@@ -1,4 +1,4 @@
-import { escapeHtml, fmtInt, fmtTokens } from './format.ts';
+import { escapeHtml, fmtInt } from './format.ts';
 import type { HeatmapResult } from './heatmap.ts';
 
 const MONTH_NAMES_CN = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
@@ -48,10 +48,10 @@ export function renderHeatmap(
         if (v > 0 && max > 0) {
           level = Math.min(4, Math.max(1, Math.ceil((v / max) * 4)));
         }
-        tip = `${iso}\n${fmtTokens(v)} ${valueLabel} · ${fmtInt(requests)} ${countLabel}`;
+        tip = `${iso} · ${fmtInt(v)} ${valueLabel} · ${fmtInt(requests)} ${countLabel}`;
       }
       cells.push(
-        `<i class="cell" data-week="${weekIndex}" data-weekday="${weekdayIndex}" style="grid-column:${weekIndex + 1};grid-row:${weekdayIndex + 1}" data-level="${level}" data-date="${escapeHtml(iso)}" data-future="${isFuture ? '1' : '0'}" data-inrange="${inRange ? '1' : '0'}" tabindex="0" data-tooltip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></i>`,
+        `<i class="cell" data-week="${weekIndex}" data-weekday="${weekdayIndex}" style="grid-column:${weekIndex + 2};grid-row:${weekdayIndex + 2}" data-level="${level}" data-date="${escapeHtml(iso)}" data-future="${isFuture ? '1' : '0'}" data-inrange="${inRange ? '1' : '0'}" tabindex="0" data-tooltip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></i>`,
       );
     }
   }

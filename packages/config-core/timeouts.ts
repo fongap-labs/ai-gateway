@@ -312,12 +312,8 @@ export function getLimits(env: Record<string, unknown>): Limits {
             LIMITS.AIG_AFFINITY_WRITE.def,
           ) === 1
         : !costGuards,
-    tokenD1SamplePct: clampInt(
-      readEnv(env, 'AIG_TOKEN_D1_SAMPLE_PCT'),
-      LIMITS.AIG_TOKEN_D1_SAMPLE_PCT.min,
-      LIMITS.AIG_TOKEN_D1_SAMPLE_PCT.max,
-      costGuards ? 1 : LIMITS.AIG_TOKEN_D1_SAMPLE_PCT.def,
-    ),
+    // Legacy configuration is accepted, but model accounting is always complete.
+    tokenD1SamplePct: 100,
     logLevelDefault: costGuards ? 'warn' : 'info',
     hotPathGuards,
     affinityReadTimeoutMs: clampInt(

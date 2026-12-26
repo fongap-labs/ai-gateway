@@ -192,24 +192,20 @@ function renderModelRow(m: PublicModelStatusEntry, ttft: Map<string, TtftEntry> 
 export function renderModels(
   status: { models?: PublicModelStatusEntry[] } | null | undefined,
   ttft: Map<string, TtftEntry> | null | undefined,
-  responseLatency?: Map<string, TtftEntry> | null,
+  _responseLatency?: Map<string, TtftEntry> | null,
 ): { html: string; active: number; available: number; total: number } {
   const allModels = modelStatusRows(status);
   const active = allModels.filter((m) => (ttft?.get(normalizeModelKey(m.id))?.sampleCount ?? 0) > 0).length;
   const available = allModels.filter((m) => m.status === 'available').length;
-  const completionCollected = [...(responseLatency?.values() ?? [])].some((m) => (m.sampleCount ?? 0) > 0);
-  const subtitle = completionCollected
-    ? '仅展示首字延迟 TTFT（近 24 小时），完成时间不在本表展示'
-    : '仅展示首字延迟 TTFT（近 24 小时），完成时间暂未采集';
   const html = `<div class="status-panel">
-    <h3 class="panel-title">服务状态</h3><p class="panel-note">${subtitle}</p>
+    <div class="panel-head inline-heading"><h3 class="panel-title">服务状态</h3><p class="panel-note">首字延迟 TTFT（近 24 小时）</p></div>
     <div class="status-controls"><div class="filter-tabs" role="group" aria-label="模型分类">
       <button type="button" data-filter="all" aria-pressed="true">全部</button>
       <button type="button" data-filter="general" aria-pressed="false">通用模型</button>
       <button type="button" data-filter="code" aria-pressed="false">编程模型</button>
     </div><button class="idle-toggle" type="button" aria-expanded="false" aria-controls="model-rows">展开暂无记录</button></div>
-    <table class="model-table"><thead><tr><th scope="col">模型</th><th scope="col">分类</th><th scope="col">状态</th><th scope="col">P50 (TTFT)</th><th scope="col">P95 (TTFT)</th><th scope="col">样本数</th></tr></thead>
-    <tbody id="model-rows">${allModels.map((m) => renderModelRow(m, ttft)).join('')}</tbody></table>
+    <div class="table-scroll"><table class="model-table"><thead><tr><th scope="col">模型</th><th scope="col">分类</th><th scope="col">状态</th><th scope="col">P50 (TTFT)</th><th scope="col">P95 (TTFT)</th><th scope="col">样本数</th></tr></thead>
+    <tbody id="model-rows">${allModels.map((m) => renderModelRow(m, ttft)).join('')}</tbody></table></div>
     <p class="model-usage-empty" id="model-empty" hidden>当前筛选条件下暂无模型</p>
     </div>`;
   return { html, active, available, total: allModels.length };

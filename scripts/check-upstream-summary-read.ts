@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
 import { BRAND_COLOR, THEME_CSS } from '../src/dashboard/theme.ts';
-import { __resetDashboardCacheForTests, getCachedDashboardStats } from '../src/dashboard/usage-view.ts';
+import { __resetDashboardCacheForTests, getCachedDashboardStats, usageSection } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
 import { buildResponseLatencyPercentiles, buildTtftPercentiles } from '../src/observability/token-usage-store/queries.ts';
@@ -54,7 +54,7 @@ const renderedP99Status = renderModels(
 ).html;
 assert.match(renderedP99Status, /≤100ms/);
 assert.doesNotMatch(renderedP99Status, /P99/);
-assert.match(renderedP99Status, /完成时间不在本表展示/);
+assert.match(renderedP99Status, /首字延迟 TTFT（近 24 小时）/);
 assert.match(
   renderModels({ models: [{ id: 'slow', status: 'available' }] }, new Map([['slow', { p95: Infinity, sampleCount: 20 }]])).html,
   /TTFT 偏高/,
@@ -71,7 +71,7 @@ const missingCompletionStatus = renderModels(
 ).html;
 assert.equal((missingCompletionStatus.match(/class="model-row"/g) || []).length, 2);
 assert.equal((missingCompletionStatus.match(/class="status-panel"/g) || []).length, 1);
-assert.match(missingCompletionStatus, /完成时间暂未采集/);
+assert.match(missingCompletionStatus, /首字延迟 TTFT（近 24 小时）/);
 assert.match(missingCompletionStatus, /class="mr-samples">1000<\/td>/);
 assert.match(missingCompletionStatus, /data-idle="1" hidden/);
 assert.doesNotMatch(missingCompletionStatus, /P99/);
@@ -225,13 +225,33 @@ assert.equal(dashboardStats.summary?.h24.input, 26);
 assert.equal(dashboardStats.daily instanceof Map, true);
 assert.equal(dashboardStats.daily.get('2026-11-12')?.total, 7, 'recent hourly rows override the materialized daily value');
 // At 01:00 UTC, the previous UTC day's 20:00 row belongs to today's
-// UTC+8 calendar but not to the dashboard's UTC Today KPI.
+// UTC+8 calendar and must also count towards the Today KPI.
 dashboardHours.push({ ...dashboardHours[0], hour: normalizeHour(now - 5 * 60 * 60 * 1000), upstream_total_tokens: 19 });
 const utcDashboard = await loadUpstreamDashboardStats({ TOKEN_STATS_DB: dashboardD1 }, '2026-11-08', now);
-assert.deepEqual(utcDashboard.summary?.today, { total: 7, requests: 1 });
+assert.deepEqual(utcDashboard.summary?.today, { total: 26, requests: 2 });
 assert.equal(utcDashboard.summary?.h24.total, 26);
 assert.equal(utcDashboard.daily.get('2026-11-12')?.total, 26);
 dashboardHours.pop();
+
+const historySummary = { ...utcDashboard.summary, cumulative: { ...utcDashboard.summary.cumulative, total: 900_000 } };
+const activityHtml = await usageSection({}, now, {
+  summary: historySummary,
+  daily: new Map([
+    ['2025-01-01', { total: 800_000, requests: 80 }],
+    ['2026-11-12', { total: 26, requests: 2 }],
+    ['2026-11-13', { total: 900_000, requests: 90 }],
+  ]),
+  modelUsage: { available: true, rows: [{ model: 'sampled', total: 1, requests: 1 }] },
+  recentEvidence: null,
+  historicalEvidence: null,
+  ttft: null,
+  responseLatency: null,
+  observedAt: new Date(now).toISOString(),
+});
+assert.match(activityHtml, /class="badge activity-summary">2 次请求 · 26 Token<\/span>/, 'the calendar sum excludes older and future rows');
+assert.match(activityHtml, /stat-label">累计总量<\/div><div class="stat-value">90万<\/div>/, 'lifetime uses the independent cumulative total');
+assert.match(activityHtml, /历史模型明细尚不完整/);
+assert.doesNotMatch(activityHtml, /class="model-rank-row"/);
 
 const legacySql = [];
 const legacyD1 = {
@@ -354,8 +374,8 @@ const renderedModelStatus = renderModels(
   dashboardModelStats.ttft,
   dashboardModelStats.responseLatency,
 ).html;
-assert.match(renderedModelStatus, /仅展示首字延迟 TTFT/);
-assert.match(renderedModelStatus, /完成时间不在本表展示/);
+assert.match(renderedModelStatus, /首字延迟 TTFT（近 24 小时）/);
+assert.match(renderedModelStatus, /首字延迟 TTFT（近 24 小时）/);
 assert.match(renderedModelStatus, /P95 \(TTFT\)/);
 assert.doesNotMatch(renderedModelStatus, /P99/);
 assert.match(renderedModelStatus, /TTFT P95 样本不足（需 ≥20）/);
