@@ -80,7 +80,6 @@ export type Limits = {
   conversionBudgetMaxTokens: number;
   conversionPreferNonstream: boolean;
   requestAdmission: boolean;
-  isolateMaxInFlight: number;
   chunkedBodyMaxBytes: number;
   streamMaxAttempts: number;
   nonStreamMaxAttempts: number;
@@ -279,12 +278,6 @@ export function getLimits(env: Record<string, unknown>): Limits {
     ),
     conversionPreferNonstream: getBool(env, 'AIG_CONVERSION_PREFER_NONSTREAM', false),
     requestAdmission: getBool(env, 'AIG_REQUEST_ADMISSION', false),
-    isolateMaxInFlight: clampInt(
-      readEnv(env, 'AIG_ISOLATE_MAX_IN_FLIGHT'),
-      LIMITS.AIG_ISOLATE_MAX_IN_FLIGHT.min,
-      LIMITS.AIG_ISOLATE_MAX_IN_FLIGHT.max,
-      LIMITS.AIG_ISOLATE_MAX_IN_FLIGHT.def,
-    ),
     chunkedBodyMaxBytes: clampInt(
       readEnv(env, 'AIG_CHUNKED_BODY_MAX_BYTES'),
       LIMITS.AIG_CHUNKED_BODY_MAX_BYTES.min,

@@ -32,6 +32,10 @@ function tier1LiveCount(
   return tier1CountDispatchableNodes(nodes, req, attempted, now, knownModels, maxInFlight, maxCount);
 }
 
+function tier2DefaultAttemptLimit(policy: PolicyConfig): number {
+  return Number.isFinite(policy.tier2DefaultAttempts) ? Math.max(0, Math.trunc(policy.tier2DefaultAttempts)) : 0;
+}
+
 export type TierPickResult = {
   node?: RuntimeNode;
   raceLost?: boolean;
@@ -108,13 +112,19 @@ export function computeTierCaps(
     for (const tier of TIER_ORDER) caps[tier] = Math.max(0, (caps[tier] ?? 0) - (consumed[tier] ?? 0));
     return caps;
   };
+  const finalizeCaps = (): TierMap<number> => {
+    if (policy.tierAttempts?.tier2 === undefined) {
+      caps[2] = Math.min(caps[2] ?? 0, tier2DefaultAttemptLimit(policy));
+    }
+    return applyConsumed();
+  };
 
   const dispatchable = TIER_ORDER.filter((t) =>
     t === 1
       ? tier1Dispatchable(tiers[t], reqDescriptor, attempted, now, knownModels, maxInFlight)
       : tierHasDispatchableNode(tiers[t], reqDescriptor, attempted, now, knownModels),
   );
-  if (dispatchable.length === 0) return applyConsumed();
+  if (dispatchable.length === 0) return finalizeCaps();
 
   const max = policy.maxAttempts;
   const explicitTotal = dispatchable.reduce((sum, t) => sum + (policy.tierAttempts?.[`tier${t}`] ?? 0), 0);
@@ -125,15 +135,15 @@ export function computeTierCaps(
     if (override !== undefined) caps[t] = override;
   }
 
-  if (adjustable.length === 0) return applyConsumed();
+  if (adjustable.length === 0) return finalizeCaps();
   const remaining = Math.max(0, max - explicitTotal);
-  if (remaining === 0) return applyConsumed();
+  if (remaining === 0) return finalizeCaps();
 
   const baselineCount = Math.min(remaining, adjustable.length);
   for (const tier of adjustable.slice(0, baselineCount)) caps[tier] = 1;
   const firstAdjustable = adjustable[0];
   if (remaining > baselineCount && firstAdjustable !== undefined) caps[firstAdjustable] += remaining - baselineCount;
-  return applyConsumed();
+  return finalizeCaps();
 }
 
 export function redistributeUnusedTierAttempts(
@@ -141,11 +151,18 @@ export function redistributeUnusedTierAttempts(
   afterTier: Tier,
   unusedAttempts: number,
   policy: PolicyConfig,
+  consumed?: Partial<Record<Tier, number>>,
 ): TierMap<number> {
   const unused = Number.isFinite(unusedAttempts) ? Math.max(0, Math.trunc(unusedAttempts)) : 0;
   if (unused === 0) return caps;
   const next = TIER_ORDER.find((tier) => tier > afterTier && policy.tierAttempts?.[`tier${tier}`] === undefined);
-  if (next !== undefined) caps[next] = (caps[next] ?? 0) + unused;
+  if (next === 2) {
+    const tier2Consumed = Number.isFinite(consumed?.[2]) ? Math.max(0, Math.trunc(consumed?.[2] ?? 0)) : 0;
+    const remainingDefaultTier2 = Math.max(0, tier2DefaultAttemptLimit(policy) - tier2Consumed);
+    caps[next] = Math.min(remainingDefaultTier2, Math.max(0, caps[next] ?? 0) + unused);
+  } else if (next !== undefined) {
+    caps[next] = (caps[next] ?? 0) + unused;
+  }
   return caps;
 }
 

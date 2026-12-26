@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { attemptNode } from '../apps/gateway/attempt/dispatch.ts';
+import { runExplicitImageTool } from '../apps/gateway/chat-image-tool.ts';
 import { quotaFromCenter } from '../apps/gateway/reliability/center-quota.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildGenerationRequest, GenerationCenterUnavailable } from '../apps/gateway/transport/generation-client-request.ts';
@@ -241,11 +242,13 @@ try {
   delete gatewayImageEnv.AIG_TIER1_CREDENTIALS_01;
   let centerCalls = 0;
   let physicalCalls = 0;
+  const generationRequestIds: string[] = [];
   const originalGenerationJson = '{\n  "model": "Image-Creator",\n  "prompt": "Draw a square",\n  "size": "1024x1024"\n}';
   let expectedCenterRawBody = originalGenerationJson;
   gatewayImageEnv.AIG_GENERATION_SERVICE = {
     async fetch(centerRequest) {
       centerCalls += 1;
+      generationRequestIds.push(centerRequest.headers.get('x-aig-request-id') || '');
       assert.equal(centerRequest.headers.get('authorization'), null, 'client Authorization must never reach Generation Center');
       assert.equal(centerRequest.headers.get('x-aig-generation-auth'), internalKey);
       assert.equal(centerRequest.headers.get('x-aig-node-id'), 'image-1');
@@ -332,6 +335,70 @@ try {
       Max: { policy: 'default', capabilities: { tools: true } },
     }),
   };
+  const decisionCenterEnv = {
+    ...toolEnv,
+    AIG_TIER1_CREDENTIALS_01: JSON.stringify({ 'chat-model': 'mock-text-secret', 'image-1': 'upstream-mock-secret' }),
+  };
+  toolEnv.AIG_INFERENCE_AUTH_KEY = 't'.repeat(32);
+  decisionCenterEnv.AIG_INFERENCE_AUTH_KEY = toolEnv.AIG_INFERENCE_AUTH_KEY;
+  let decisionCalls = 0;
+  let shouldReturnOnlyText = false;
+  let failFinalText = false;
+  const textRequestIds: string[] = [];
+  toolEnv.AIG_INFERENCE_SERVICE = {
+    async fetch(decisionRequest) {
+      decisionCalls++;
+      textRequestIds.push(decisionRequest.headers.get('x-aig-request-id') || '');
+      assert.equal(decisionRequest.headers.get('x-aig-node-id'), 'chat-model');
+      return handleInferenceCenterRequest(decisionRequest, decisionCenterEnv);
+    },
+  };
+  const imageFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const payload = JSON.parse(options.body);
+    if (payload.model !== 'upstream-max') return imageFetch(url, options);
+    assert.equal(String(url), 'https://mock.example/v1/chat/completions');
+    assert.equal(payload.stream, false);
+    assert.equal(payload.metadata?.aig_image_model, undefined, 'internal image model metadata must not reach the text Provider');
+    if (!Array.isArray(payload.tools)) {
+      assert.equal(payload.tool_choice, undefined);
+      assert.match(JSON.stringify(payload.messages), /image generation completed successfully/);
+      if (failFinalText) return new Response('text provider unavailable', { status: 503 });
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-final-tool',
+          object: 'chat.completion',
+          created: 1,
+          model: 'upstream-max',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'The image is ready.' }, finish_reason: 'stop' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    const reply = shouldReturnOnlyText
+      ? { role: 'assistant', content: 'No image requested.' }
+      : {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: 'call-image',
+              type: 'function',
+              function: { name: 'generate_image', arguments: JSON.stringify({ prompt: 'Draw a square' }) },
+            },
+          ],
+        };
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl-auto-tool',
+        object: 'chat.completion',
+        created: 1,
+        model: 'upstream-max',
+        choices: [{ index: 0, message: reply, finish_reason: shouldReturnOnlyText ? 'stop' : 'tool_calls' }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
   function toolChatBody(extra = {}) {
     return {
       model: 'Max',
@@ -342,6 +409,105 @@ try {
       ...extra,
     };
   }
+  const directToolAuth = {
+    authorized: true as const,
+    mode: 'grouped' as const,
+    group: 'AGENT',
+    allowAll: false,
+    allowlist: new Set(['Max', imageModel]),
+  };
+  const childMetricsHeaders = {
+    'x-request-id': '12345678-1234-4234-8234-123456789012',
+    'x-gateway-attempts': '3',
+    'x-gateway-dispatches': '4',
+    'x-gateway-failover': 'true',
+  };
+  const directRequestMetrics = { dispatches: 4, logicalAttempts: 3, failover: true };
+  const failedImageStage = await runExplicitImageTool({
+    request: gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: '12345678-1234-4234-8234-123456789012',
+    requestMetrics: directRequestMetrics,
+    execute: async () => new Response('generation failed', { status: 503, headers: childMetricsHeaders }),
+  });
+  assert.equal(failedImageStage.status, 502);
+  assert.equal(failedImageStage.headers.get('x-gateway-dispatches'), '4');
+  assert.equal(failedImageStage.headers.get('x-gateway-attempts'), '3');
+  assert.equal(failedImageStage.headers.get('x-request-id'), childMetricsHeaders['x-request-id']);
+  let directToolStage = 0;
+  const failedFinalTextStage = await runExplicitImageTool({
+    request: gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: '12345678-1234-4234-8234-123456789012',
+    requestMetrics: directRequestMetrics,
+    execute: async (subrequest) => {
+      directToolStage++;
+      if (new URL(subrequest.url).pathname === '/v1/images/generations') {
+        return new Response(JSON.stringify({ data: [{ b64_json: imageToolPng }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('final text failed', { status: 503, headers: childMetricsHeaders });
+    },
+  });
+  assert.equal(directToolStage, 2);
+  assert.equal(failedFinalTextStage.status, 502);
+  assert.equal(failedFinalTextStage.headers.get('x-gateway-dispatches'), '4');
+  assert.equal(failedFinalTextStage.headers.get('x-gateway-attempts'), '3');
+  assert.equal(failedFinalTextStage.headers.get('x-request-id'), childMetricsHeaders['x-request-id']);
+  let thrownImageStage = 0;
+  const rejectedImageStage = await runExplicitImageTool({
+    request: gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: '12345678-1234-4234-8234-123456789012',
+    requestMetrics: directRequestMetrics,
+    execute: async () => {
+      thrownImageStage++;
+      throw new Error('synthetic generation transport rejection');
+    },
+  });
+  assert.equal(thrownImageStage, 1);
+  assert.equal(rejectedImageStage.headers.get('x-gateway-dispatches'), '4');
+  assert.equal(rejectedImageStage.headers.get('x-gateway-attempts'), '3');
+  let thrownFinalTextStage = 0;
+  const rejectedFinalTextStage = await runExplicitImageTool({
+    request: gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: '12345678-1234-4234-8234-123456789012',
+    requestMetrics: directRequestMetrics,
+    execute: async (subrequest) => {
+      thrownFinalTextStage++;
+      if (new URL(subrequest.url).pathname === '/v1/images/generations') {
+        return new Response(JSON.stringify({ data: [{ b64_json: imageToolPng }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error('synthetic final text transport rejection');
+    },
+  });
+  assert.equal(thrownFinalTextStage, 2);
+  assert.equal(rejectedFinalTextStage.headers.get('x-gateway-dispatches'), '4');
+  assert.equal(rejectedFinalTextStage.headers.get('x-gateway-attempts'), '3');
+  const generationRequestIdStart = generationRequestIds.length;
+  const textRequestIdStart = textRequestIds.length;
   const chatGenerated = await handleRequest(
     gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
     toolEnv,
@@ -351,9 +517,15 @@ try {
   assert.equal(chatGenerated.headers.get('x-gateway-image-tool'), 'true');
   const chatOutput = await chatGenerated.json();
   assert.equal(chatOutput.model, 'Max');
-  assert.equal(chatOutput.choices[0].message.content, `![Generated image](data:image/png;base64,${imageToolPng})`);
-  assert.equal(physicalCalls, 2, 'Chat bridge must generate exactly one image without a text-model dispatch');
+  assert.equal(chatOutput.choices[0].message.content, `The image is ready.\n\n![Generated image](data:image/png;base64,${imageToolPng})`);
+  assert.equal(physicalCalls, 2, 'Chat bridge must generate exactly one image');
   assert.equal(centerCalls, 2);
+  assert.equal(decisionCalls, 1, 'one final text-model call must follow image generation');
+  const imageFlowRequestIds = [...generationRequestIds.slice(generationRequestIdStart), ...textRequestIds.slice(textRequestIdStart)];
+  assert.equal(imageFlowRequestIds.length, 2);
+  assert.ok(imageFlowRequestIds[0]);
+  assert.ok(imageFlowRequestIds.every((requestId) => requestId === imageFlowRequestIds[0]));
+  assert.equal(chatGenerated.headers.get('x-request-id'), imageFlowRequestIds[0]);
 
   const chatStreamed = await handleRequest(
     gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody({ stream: true })),
@@ -366,6 +538,7 @@ try {
   assert.match(streamedText, /data: \[DONE\]/);
   assert.match(streamedText, /data:image\/png;base64/);
   assert.equal(physicalCalls, 3);
+  assert.equal(decisionCalls, 2);
 
   const imageToolDenied = await handleRequest(
     gatewayImageRequest('frontend-air-test-key', '/v1/chat/completions', toolChatBody()),
@@ -391,59 +564,15 @@ try {
   assert.equal(missingImageModel.status, 400);
   assert.equal(physicalCalls, 3);
 
-  const decisionCenterEnv = {
-    ...toolEnv,
-    AIG_TIER1_CREDENTIALS_01: JSON.stringify({ 'chat-model': 'mock-text-secret', 'image-1': 'upstream-mock-secret' }),
-  };
-  toolEnv.AIG_INFERENCE_AUTH_KEY = 't'.repeat(32);
-  decisionCenterEnv.AIG_INFERENCE_AUTH_KEY = toolEnv.AIG_INFERENCE_AUTH_KEY;
-  let decisionCalls = 0;
-  let shouldReturnOnlyText = false;
-  toolEnv.AIG_INFERENCE_SERVICE = {
-    async fetch(decisionRequest) {
-      decisionCalls += 1;
-      assert.equal(decisionRequest.headers.get('x-aig-node-id'), 'chat-model');
-      return handleInferenceCenterRequest(decisionRequest, decisionCenterEnv);
-    },
-  };
-  const imageFetch = globalThis.fetch;
-  globalThis.fetch = async (url, options) => {
-    const payload = JSON.parse(options.body);
-    if (payload.model !== 'upstream-max') return imageFetch(url, options);
-    assert.equal(String(url), 'https://mock.example/v1/chat/completions');
-    assert.equal(payload.stream, false);
-    assert.equal(payload.metadata?.aig_image_model, undefined, 'internal tool metadata must not reach text Provider');
-    const reply = shouldReturnOnlyText
-      ? { role: 'assistant', content: 'No image requested.' }
-      : {
-          role: 'assistant',
-          content: null,
-          tool_calls: [
-            {
-              id: 'call-image',
-              type: 'function',
-              function: { name: 'generate_image', arguments: JSON.stringify({ prompt: 'Draw a square' }) },
-            },
-          ],
-        };
-    return new Response(
-      JSON.stringify({
-        id: 'chatcmpl-auto-tool',
-        object: 'chat.completion',
-        created: 1,
-        model: 'upstream-max',
-        choices: [{ index: 0, message: reply, finish_reason: shouldReturnOnlyText ? 'stop' : 'tool_calls' }],
-      }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
-    );
-  };
-
   const autoBody = toolChatBody({ tool_choice: 'auto' });
   const autoGenerated = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', autoBody), toolEnv, gatewayCtx);
   assert.equal(autoGenerated.status, 200, await autoGenerated.clone().text());
   assert.equal(autoGenerated.headers.get('x-gateway-image-tool'), 'true');
-  assert.equal((await autoGenerated.json()).choices[0].message.content, `![Generated image](data:image/png;base64,${imageToolPng})`);
-  assert.equal(decisionCalls, 1, 'one text model selection before image generation');
+  assert.equal(
+    (await autoGenerated.json()).choices[0].message.content,
+    `The image is ready.\n\n![Generated image](data:image/png;base64,${imageToolPng})`,
+  );
+  assert.equal(decisionCalls, 4, 'automatic image generation must include one selection and one final text-model call');
   assert.equal(physicalCalls, 4, 'exactly one billable image request after selection');
 
   const streamedAuto = await handleRequest(
@@ -454,28 +583,42 @@ try {
   assert.equal(streamedAuto.status, 200);
   assert.match(streamedAuto.headers.get('content-type') || '', /text\/event-stream/);
   assert.match(await streamedAuto.text(), /data:image\/png;base64/);
-  assert.equal(decisionCalls, 2);
+  assert.equal(decisionCalls, 6);
   assert.equal(physicalCalls, 5);
 
   shouldReturnOnlyText = true;
   const autoText = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', autoBody), toolEnv, gatewayCtx);
   assert.equal(autoText.status, 200);
   assert.equal((await autoText.json()).choices[0].message.content, 'No image requested.');
-  assert.equal(decisionCalls, 3);
+  assert.equal(decisionCalls, 7);
   assert.equal(physicalCalls, 5, 'a model text reply must never generate an image');
 
   const autoDenied = await handleRequest(gatewayImageRequest('frontend-air-test-key', '/v1/chat/completions', autoBody), toolEnv, gatewayCtx);
   assert.equal(autoDenied.status, 403);
-  assert.equal(decisionCalls, 3);
+  assert.equal(decisionCalls, 7);
   assert.equal(physicalCalls, 5);
-  globalThis.fetch = imageFetch;
-
   imageToolData = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48, 0x00, 0x48]).toString(
     'base64',
   );
   const jpegImage = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()), toolEnv, gatewayCtx);
   assert.equal(jpegImage.status, 200);
-  assert.equal((await jpegImage.json()).choices[0].message.content, `![Generated image](data:image/jpeg;base64,${imageToolData})`);
+  assert.equal(
+    (await jpegImage.json()).choices[0].message.content,
+    `The image is ready.\n\n![Generated image](data:image/jpeg;base64,${imageToolData})`,
+  );
+  const beforeFinalFailurePhysical = physicalCalls;
+  const beforeFinalFailureText = decisionCalls;
+  failFinalText = true;
+  const failedFinalReply = await handleRequest(
+    gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', toolChatBody()),
+    toolEnv,
+    gatewayCtx,
+  );
+  failFinalText = false;
+  assert.equal(failedFinalReply.status, 502);
+  assert.equal(failedFinalReply.headers.get('x-gateway-error-code'), 'gateway_image_tool_final_reply_failed');
+  assert.equal(physicalCalls, beforeFinalFailurePhysical + 1, 'a failed final text reply must not replay billable image generation');
+  assert.ok(decisionCalls > beforeFinalFailureText, 'the final text model must be attempted after image generation');
   const beforeInvalidImage = physicalCalls;
   imageToolData = 'aGVsbG8=';
   const invalidImage = await handleRequest(

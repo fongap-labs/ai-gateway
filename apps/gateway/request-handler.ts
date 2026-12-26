@@ -1,7 +1,7 @@
 import { hasImageInput } from '../../packages/contracts/image-input.ts';
 import { getProviderProfile } from '../../packages/contracts/provider-profiles.ts';
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
-import { loadModelsConfig } from '../../src/config/models.ts';
+import { loadModelsConfig, resolvePerceptionModel } from '../../src/config/models.ts';
 import { modelRegistryEntry, servesModel } from '../../src/config/registry.ts';
 import { getLimits, requestSizeAllowanceMs } from '../../src/config/timeouts.ts';
 import { getLogger, logLazy } from '../../src/observability/logger.ts';
@@ -9,11 +9,13 @@ import { admitMeteredRequestBody } from '../../src/ratelimit/body-budget.ts';
 import { trackIsolateRequest } from '../../src/ratelimit/isolate-concurrency.ts';
 import { configureTier1ProbeGate, tier1HasDispatchableNode } from '../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../src/types/node.ts';
-import type { LoopContext, RouteFeasibilityResult } from '../../src/types/request.ts';
+import type { LoopContext, RequestMetricsContext, RouteFeasibilityResult } from '../../src/types/request.ts';
 import type { TierMap } from '../../src/types/scheduler.ts';
 import { injectMissHeader, matchEdgeCache, resolveEdgeCachePlan, storeEdgeCacheResponse } from './cache/edge-cache.ts';
 import { isAutomaticImageToolCall, isExplicitImageToolCall, runAutomaticImageTool, runExplicitImageTool } from './chat-image-tool.ts';
 import { runFallbackChain } from './fallback.ts';
+import { buildPerceptionFollowupBody, readPerceptionText } from './perception-reply.ts';
+import { authorizeModel } from './policy/model-authz.ts';
 import {
   failedDomainNodeIds,
   getCachedModelFallbackPlan,
@@ -28,13 +30,54 @@ import { RetrySlot } from './reliability/retry-budget.ts';
 import { hydrateSharedTier1Cooldowns, waitForSharedTier1CooldownWrites } from './reliability/tier1-shared-cooldowns.ts';
 import { buildBudgetExhaustedResponse, buildExhaustedResponse, gatewayError } from './response/errors.ts';
 import { hasConfirmedUpstreamFailure } from './response/failover-evidence.ts';
-import { hasAtLeastTwoSupportedNodes } from './scheduling/scheduler.ts';
+import { hasAtLeastTwoSupportedNodes, modelLatencyEstimate, tierHasDispatchableNode } from './scheduling/scheduler.ts';
 import { makeTier1Rng } from './scheduling/tier-policy.ts';
 import { readTier1Affinity, resolveTier1SessionId, shouldEvaluateAffinity } from './scheduling/tier1-affinity.ts';
-import { tier1ModelAvailability } from './scheduling/tier1-scheduler.ts';
+import { tier1ModelAvailability, tier1ModelLatencyEstimate } from './scheduling/tier1-scheduler.ts';
 import { runTierLoop } from './tier-loop.ts';
 
 const SIBLING_HOP_CAP_MS = 45_000;
+
+function createRequestMetricsContext(): RequestMetricsContext {
+  return { dispatches: 0, logicalAttempts: 0, failover: false };
+}
+
+function accumulateRequestMetrics(metrics: RequestMetricsContext, loopCtx: LoopContext): void {
+  metrics.dispatches += loopCtx.state.dispatches;
+  metrics.logicalAttempts += loopCtx.state.logicalAttempts;
+  metrics.failover ||= loopCtx.state.dispatches > 1 && hasConfirmedUpstreamFailure(loopCtx.state.attempts);
+}
+
+function internalRouteContext(
+  request: Request,
+  requestId: string,
+  logicalRequestStartMs: number,
+  requestMetrics: RequestMetricsContext,
+): RequestRouteContext {
+  const url = new URL(request.url);
+  const pathname = normalizePath(url.pathname);
+  return {
+    url,
+    pathname,
+    route: detectRoute(request.method, pathname),
+    logicalRequestStartMs,
+    requestId,
+    requestMetrics,
+  };
+}
+
+function addRequestContextHeaders(response: Response, routeContext?: Pick<RequestRouteContext, 'requestId' | 'requestMetrics'>): Response {
+  if (!routeContext?.requestId && !routeContext?.requestMetrics) return response;
+  const headers = new Headers(response.headers);
+  if (routeContext.requestId) headers.set('x-request-id', routeContext.requestId);
+  const metrics = routeContext.requestMetrics;
+  if (metrics?.failover) {
+    headers.set('x-gateway-dispatches', String(metrics.dispatches));
+    headers.set('x-gateway-attempts', String(metrics.logicalAttempts));
+    headers.set('x-gateway-failover', 'true');
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 export async function handleRequest(
   request: Request,
@@ -82,12 +125,14 @@ async function handleAdmittedRequest(
   routeContext?: RequestRouteContext,
 ): Promise<Response> {
   const retrySlot = new RetrySlot();
+  let response: Response;
   try {
-    return await runAdmittedRequest(request, env, ctx, retrySlot, observeBodyBytes, routeContext);
+    response = await runAdmittedRequest(request, env, ctx, retrySlot, observeBodyBytes, routeContext);
   } finally {
     await waitForSharedTier1CooldownWrites(ctx);
     retrySlot.end();
   }
+  return addRequestContextHeaders(response, routeContext);
 }
 
 async function runAdmittedRequest(
@@ -127,7 +172,11 @@ async function runAdmittedRequest(
   const rawBody = initialRawBody;
 
   const imageInputRequired = route !== 'openai_images' && hasImageInput(bodyJson);
-  if (imageInputRequired && modelRegistryEntry(env, requestedModel).catalog.capabilities.vision !== true) {
+  const modelsConfig = loadModelsConfig(env);
+  const requestedModelHasNativeVision = modelRegistryEntry(env, requestedModel).catalog.capabilities.vision === true;
+  const configuredPerceptionModel = resolvePerceptionModel(modelsConfig, requestedModel);
+  const delegatedVision = imageInputRequired && !requestedModelHasNativeVision && configuredPerceptionModel != null;
+  if (imageInputRequired && !requestedModelHasNativeVision && !configuredPerceptionModel) {
     return gatewayError(
       request,
       env,
@@ -142,6 +191,7 @@ async function runAdmittedRequest(
   }
 
   if (route === 'openai_chat' && isExplicitImageToolCall(bodyJson)) {
+    const requestMetrics = routeContext?.requestMetrics ?? createRequestMetricsContext();
     return runExplicitImageTool({
       request,
       env,
@@ -150,11 +200,20 @@ async function runAdmittedRequest(
       knownModels,
       requestedModel,
       requestId,
-      execute: (subrequest) => handleAdmittedRequest(subrequest, env, ctx, observeBodyBytes),
+      requestMetrics,
+      execute: (subrequest) =>
+        handleAdmittedRequest(
+          subrequest,
+          env,
+          ctx,
+          observeBodyBytes,
+          internalRouteContext(subrequest, requestId, logicalRequestStartMs, requestMetrics),
+        ),
     });
   }
 
   if (route === 'openai_chat' && isAutomaticImageToolCall(bodyJson)) {
+    const requestMetrics = routeContext?.requestMetrics ?? createRequestMetricsContext();
     return runAutomaticImageTool({
       request,
       env,
@@ -163,9 +222,24 @@ async function runAdmittedRequest(
       knownModels,
       requestedModel,
       requestId,
+      requestMetrics,
       deadlineMs: requestStartMs + failoverBudgetMs,
-      executeChat: (subrequest) => handleAdmittedRequest(subrequest, env, ctx, observeBodyBytes),
-      executeImage: (subrequest) => handleAdmittedRequest(subrequest, env, ctx, observeBodyBytes),
+      executeChat: (subrequest) =>
+        handleAdmittedRequest(
+          subrequest,
+          env,
+          ctx,
+          observeBodyBytes,
+          internalRouteContext(subrequest, requestId, logicalRequestStartMs, requestMetrics),
+        ),
+      executeImage: (subrequest) =>
+        handleAdmittedRequest(
+          subrequest,
+          env,
+          ctx,
+          observeBodyBytes,
+          internalRouteContext(subrequest, requestId, logicalRequestStartMs, requestMetrics),
+        ),
     });
   }
 
@@ -187,6 +261,7 @@ async function runAdmittedRequest(
   }
 
   const requestPolicy = policy;
+  const executionBodyJson = delegatedVision ? { ...bodyJson, stream: false } : bodyJson;
   const tiers: TierMap<RuntimeNode[]> = imageInputRequired
     ? (config.imageInputTiers ?? {
         1: configuredTiers[1].filter((node) => getProviderProfile(node.provider).imageInput),
@@ -194,14 +269,14 @@ async function runAdmittedRequest(
       })
     : configuredTiers;
   const feasibility = imageInputRequired
-    ? evaluateRouteFeasibility({ route, requestedModel, requestDescriptor: reqDescriptor, tiers, env })
+    ? evaluateRouteFeasibility({ route, requestedModel: reqDescriptor.model, requestDescriptor: reqDescriptor, tiers, env })
     : initialFeasibility;
   const requiresTools = Array.isArray(bodyJson.tools) && bodyJson.tools.length > 0;
-  const modelsConfig = loadModelsConfig(env);
+  const routingModel = imageInputRequired ? reqDescriptor.model : requestedModel;
   const configuredPlan =
     route === 'openai_images'
       ? [[{ model: requestedModel, attemptCap: null }]]
-      : getCachedModelFallbackPlan(requestedModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
+      : getCachedModelFallbackPlan(routingModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
   const modelPlan: ModelFallbackPass[][] = [];
   for (const round of configuredPlan) {
     const supportedRound: ModelFallbackPass[] = [];
@@ -210,8 +285,9 @@ async function runAdmittedRequest(
       const capabilities = modelRegistryEntry(env, model).catalog.capabilities;
       const declared = modelsConfig[model]?.catalog.capabilities;
       if (imageInputRequired && capabilities.vision !== true) continue;
+      if (imageInputRequired && authorizeModel(model, knownModels, pre.authResult).allowed !== true) continue;
       if (requiresTools && declared?.tools === false) continue;
-      if (clientWantsStream && declared?.stream === false) continue;
+      if (!delegatedVision && clientWantsStream && declared?.stream === false) continue;
       supportedRound.push(pass);
     }
     if (supportedRound.length > 0) modelPlan.push(supportedRound);
@@ -288,7 +364,7 @@ async function runAdmittedRequest(
   };
   const nodesById = config.nodeById ?? new Map(config.nodes.map((node) => [node.id, node]));
 
-  const baseFeasibility = new Map<string, RouteFeasibilityResult>([[requestedModel, feasibility]]);
+  const baseFeasibility = new Map<string, RouteFeasibilityResult>([[routingModel, feasibility]]);
   let failedDomainFeasibilityCache: Map<string, { failedDomainCount: number; result: RouteFeasibilityResult }> | undefined;
   const feasibilityForModel = (model: string, excludedNodeIds?: ReadonlySet<string> | null): RouteFeasibilityResult => {
     if (!excludedNodeIds?.size) {
@@ -369,12 +445,13 @@ async function runAdmittedRequest(
     ctx,
     logger,
     requestId,
+    requestMetrics: routeContext?.requestMetrics,
     route,
     requestedModel,
-    clientWantsStream,
-    fakeStream,
-    bodyJson,
-    rawBody,
+    clientWantsStream: delegatedVision ? false : clientWantsStream,
+    fakeStream: delegatedVision ? false : fakeStream,
+    bodyJson: executionBodyJson,
+    rawBody: delegatedVision ? undefined : rawBody,
     imageInputRequired,
     bodyChars: reqDescriptor.bodyChars,
     limits,
@@ -405,12 +482,26 @@ async function runAdmittedRequest(
     if (model.trim().toLowerCase() === requestedModelKey) {
       return tier1HasDispatchableNode(tiers[1], modelRequest, excludedNodeIds, now, knownModels, requestPolicy.maxInFlight ?? null) ? 0 : Infinity;
     }
-    return tier1ModelAvailability(tiers[1], modelRequest, now, knownModels, requestPolicy.maxInFlight ?? null, excludedNodeIds);
+    const tier1Score = tier1ModelAvailability(tiers[1], modelRequest, now, knownModels, requestPolicy.maxInFlight ?? null, excludedNodeIds);
+    if (Number.isFinite(tier1Score)) return tier1Score;
+    if (delegatedVision && tierHasDispatchableNode(tiers[2], modelRequest, new Set(excludedNodeIds), now, knownModels)) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    return Infinity;
+  };
+  const latencyOf = (model: string): number => {
+    const now = Date.now();
+    const excludedNodeIds = getFailedDomainNodeIds(model);
+    const modelRequest = model === reqDescriptor.model ? reqDescriptor : { ...reqDescriptor, model };
+    return Math.min(
+      tier1ModelLatencyEstimate(tiers[1], modelRequest, now, knownModels, requestPolicy.maxInFlight ?? null, excludedNodeIds),
+      modelLatencyEstimate(tiers[2], modelRequest, now, knownModels, excludedNodeIds),
+    );
   };
   modelRoundsLoop: for (let roundIndex = 0; roundIndex < pendingRounds.length; roundIndex++) {
     const pending = pendingRounds[roundIndex] ?? [];
     while (pending.length > 0) {
-      const [pass] = pending.splice(pickNextModelPass(pending, requestedModel, availabilityOf), 1);
+      const [pass] = pending.splice(pickNextModelPass(pending, requestedModel, availabilityOf, delegatedVision ? latencyOf : undefined), 1);
       if (!pass) continue;
       if (state.logicalAttempts >= requestPolicy.maxAttempts || state.retryShed) break modelRoundsLoop;
       const remainingBudgetMs = failoverBudgetMs - (Date.now() - requestStartMs);
@@ -497,7 +588,14 @@ async function runAdmittedRequest(
       }
 
       const nativeResult = await runTierLoop(effectiveLoopCtx, effectiveReqDescriptor, null);
-      if (nativeResult) return deliver(nativeResult, effectiveLoopCtx);
+      if (nativeResult) {
+        return deliver(
+          nativeResult,
+          effectiveLoopCtx,
+          delegatedVision ? { body: bodyJson, sourceModel: requestedModel } : undefined,
+          observeBodyBytes,
+        );
+      }
       rememberFailedDomains(failedDomains, nodesById, state.attempted, effectiveModel, state.attempts);
 
       if (state.logicalAttempts >= requestPolicy.maxAttempts) break modelRoundsLoop;
@@ -513,7 +611,9 @@ async function runAdmittedRequest(
         requestedModel: effectiveModel,
         runTierLoop,
       });
-      if (fbResult) return deliver(fbResult, fallbackLoopCtx);
+      if (fbResult) {
+        return deliver(fbResult, fallbackLoopCtx, delegatedVision ? { body: bodyJson, sourceModel: requestedModel } : undefined, observeBodyBytes);
+      }
       rememberFailedDomains(failedDomains, nodesById, state.attempted, effectiveModel, state.attempts);
     }
   }
@@ -534,7 +634,54 @@ async function runAdmittedRequest(
   );
 }
 
-async function deliver(response: Response, loopCtx: LoopContext): Promise<Response> {
+async function deliver(
+  response: Response,
+  loopCtx: LoopContext,
+  delegatedVision?: { body: Record<string, unknown>; sourceModel: string },
+  observeBodyBytes?: (actualBytes: number) => boolean,
+): Promise<Response> {
+  if (delegatedVision && response.status === 200) {
+    const requestMetrics = loopCtx.requestMetrics ?? createRequestMetricsContext();
+    accumulateRequestMetrics(requestMetrics, loopCtx);
+    const deadlineMs = loopCtx.requestStartMs + loopCtx.failoverBudgetMs;
+    const perceptionText = await readPerceptionText(response, loopCtx.route, deadlineMs);
+    if (!perceptionText) {
+      return addRequestContextHeaders(
+        gatewayError(
+          loopCtx.request,
+          loopCtx.env,
+          loopCtx.route,
+          502,
+          'The Perception model returned no usable text result.',
+          loopCtx.requestId,
+          undefined,
+          undefined,
+          'gateway_perception_reply_invalid',
+        ),
+        { requestId: loopCtx.requestId, requestMetrics },
+      );
+    }
+    const followupBody = buildPerceptionFollowupBody(delegatedVision.body, loopCtx.route, delegatedVision.sourceModel, perceptionText);
+    const headers = new Headers({ 'content-type': 'application/json', 'x-gateway-deadline-ms': String(deadlineMs) });
+    for (const name of ['authorization', 'x-api-key', 'anthropic-version', 'anthropic-beta', 'origin']) {
+      const value = loopCtx.request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    const followupRequest = new Request(loopCtx.request.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(followupBody),
+      signal: loopCtx.request.signal,
+    });
+    return handleAdmittedRequest(
+      followupRequest,
+      loopCtx.env,
+      loopCtx.ctx,
+      observeBodyBytes ?? (() => true),
+      internalRouteContext(followupRequest, loopCtx.requestId, loopCtx.logicalRequestStartMs ?? loopCtx.requestStartMs, requestMetrics),
+    );
+  }
+  if (loopCtx.requestMetrics) accumulateRequestMetrics(loopCtx.requestMetrics, loopCtx);
   if (response.status === 200 && loopCtx.state.dispatches > 1 && hasConfirmedUpstreamFailure(loopCtx.state.attempts)) {
     const headers = new Headers(response.headers);
     headers.set('x-gateway-dispatches', String(loopCtx.state.dispatches));

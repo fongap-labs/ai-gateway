@@ -5,6 +5,7 @@ import { getLimits } from './timeouts.ts';
 
 const MIN_ATTEMPTS = 1;
 const MAX_ATTEMPTS = 8;
+const DEFAULT_TIER2_ATTEMPTS = 1;
 const TIER_KEYS = ['tier1', 'tier2'];
 const ALLOWED_FIELDS = new Set([
   'max_attempts',
@@ -22,6 +23,7 @@ type TierAttempts = { tier1?: number; tier2?: number } | null;
 const fast: PolicyConfig = {
   maxAttempts: 8,
   tierAttempts: null,
+  tier2DefaultAttempts: DEFAULT_TIER2_ATTEMPTS,
   hedge: { enabled: false },
   headersTimeoutMs: null,
   firstEventTimeoutMs: null,
@@ -31,6 +33,7 @@ const fast: PolicyConfig = {
 const normal: PolicyConfig = {
   maxAttempts: 8,
   tierAttempts: null,
+  tier2DefaultAttempts: DEFAULT_TIER2_ATTEMPTS,
   hedge: { enabled: false },
   headersTimeoutMs: null,
   firstEventTimeoutMs: null,
@@ -40,6 +43,7 @@ const normal: PolicyConfig = {
 const deep: PolicyConfig = {
   maxAttempts: 8,
   tierAttempts: null,
+  tier2DefaultAttempts: DEFAULT_TIER2_ATTEMPTS,
   hedge: { enabled: false },
   headersTimeoutMs: null,
   firstEventTimeoutMs: null,
@@ -113,6 +117,7 @@ function analyzePolicies(env: Record<string, unknown>): { policies: Record<strin
         const base = policies[key];
         const tierErrorsBefore = errors.length;
         const tierAttempts = cfg.tier_attempts === undefined ? (base?.tierAttempts ?? null) : parseTierAttempts(cfg.tier_attempts, key, errors);
+        const tier2DefaultAttempts = base?.tier2DefaultAttempts ?? DEFAULT_TIER2_ATTEMPTS;
         const tierAttemptsValid = errors.length === tierErrorsBefore;
         const hedge = cfg.hedge === undefined ? (base?.hedge ?? null) : parseHedge(cfg.hedge, key, errors);
         const headersTimeoutMs =
@@ -161,6 +166,7 @@ function analyzePolicies(env: Record<string, unknown>): { policies: Record<strin
         policies[key] = {
           maxAttempts: attempts,
           tierAttempts,
+          tier2DefaultAttempts,
           hedge,
           headersTimeoutMs,
           firstEventTimeoutMs,

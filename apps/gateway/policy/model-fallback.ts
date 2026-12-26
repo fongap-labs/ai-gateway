@@ -225,19 +225,32 @@ export function pickNextModelPass(
   pending: ReadonlyArray<ModelFallbackPass>,
   requestedModel: string,
   availabilityOf: (model: string) => number,
+  latencyOf?: (model: string) => number,
 ): number {
   if (pending.length <= 1) return 0;
   const requestedKey = keyOf(requestedModel);
   let best = 0;
   let bestScore = Infinity;
+  let fastest = Infinity;
+  let fastestIndex = -1;
   for (const [index, pass] of pending.entries()) {
     const score = availabilityOf(pass.model);
-    if (keyOf(pass.model) === requestedKey && Number.isFinite(score)) return index;
+    if (latencyOf && Number.isFinite(score)) {
+      const latency = latencyOf(pass.model);
+      if (Number.isFinite(latency) && latency < fastest) {
+        fastest = latency;
+        fastestIndex = index;
+      }
+    }
+    if (keyOf(pass.model) === requestedKey && Number.isFinite(score)) {
+      if (!latencyOf) return index;
+    }
     if (score < bestScore) {
       best = index;
       bestScore = score;
     }
   }
+  if (fastestIndex >= 0) return fastestIndex;
   return best;
 }
 

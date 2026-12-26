@@ -1,0 +1,9 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Reply with the single word OK."
+    }
+  ],
+  "max_completion_tokens": 16
+}

@@ -21,6 +21,30 @@ export function hasAtLeastTwoSupportedNodes(nodes: ReadonlyArray<RuntimeNode>, r
   return false;
 }
 
+export function modelLatencyEstimate(
+  nodes: ReadonlyArray<RuntimeNode>,
+  req: RoutableRequest,
+  now: number = Date.now(),
+  knownModels?: ReadonlySet<string> | null,
+  excludedNodeIds?: ReadonlySet<string> | null,
+): number {
+  let best = Infinity;
+  for (const node of nodes) {
+    if (
+      excludedNodeIds?.has(node.id) ||
+      !supportsRequest(node, req, knownModels) ||
+      peekAvailability(node.id, now) === 'no' ||
+      isModelCooling(node.id, req.model, now)
+    ) {
+      continue;
+    }
+    const perf = getModelPerf(node.id, req.model);
+    const latency = perf?.ttftSamples && perf.avgTtftMs > 0 ? perf.avgTtftMs : perf?.avgLatencyMs && perf.avgLatencyMs > 0 ? perf.avgLatencyMs : null;
+    if (latency !== null && Number.isFinite(latency)) best = Math.min(best, latency);
+  }
+  return best;
+}
+
 export function pickCandidate(
   tierNodes: ReadonlyArray<RuntimeNode>,
   req: RoutableRequest,

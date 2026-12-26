@@ -1,11 +1,12 @@
-export const BRAND_COLOR = '#2458CC';
+export const BRAND_COLOR = '#19283E';
+export const BRAND_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="brand-logo" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="${BRAND_COLOR}"/><path d="M7 37L24 5L41 37Q33 40 24 31Q15 40 7 37Z" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 export const THEME_CSS = `
 :root{
   color-scheme:light;
   --paper:#F4F6FB;--surface:#FFFFFF;--surface-soft:#F4F6FB;--code:#EAF0FD;
   --card-border:rgba(19,25,38,.08);--ink:#131926;--ink-2:#45516A;--ink-3:#58647B;
-  --brand:${BRAND_COLOR};--brand-hover:#1B44A3;--brand-soft:#EAF0FD;
+  --brand:${BRAND_COLOR};--brand-hover:${BRAND_COLOR};--brand-soft:#E9EDF2;
   --data-1:var(--brand);--data-2:#7BA2F2;--data-3:#FBBF24;--data-4:#C7D6FA;
   --composition-input:#9AB8FF;--composition-output:#D99A0D;
   --heat-0:#EBEEF5;--heat-1:var(--data-4);--heat-2:var(--data-2);--heat-3:var(--brand);--heat-4:#163680;
@@ -16,8 +17,8 @@ export const THEME_CSS = `
   color-scheme:dark;
   --paper:#0F1420;--surface:#161C2C;--surface-soft:#202738;--code:#0A0E17;
   --card-border:rgba(223,230,245,.12);--ink:#E7ECF8;--ink-2:#C3CDE0;--ink-3:#A8B4CD;
-  --brand:#6C9BFF;--brand-hover:#9AB8FF;--brand-soft:#1E2E5C;
-  --data-1:${BRAND_COLOR};
+  --brand:#A9B7C9;--brand-hover:#C1CBD8;--brand-soft:#253244;
+  --data-1:#A9B7C9;
   --heat-0:#202738;--heat-1:#1D3263;--heat-2:var(--data-1);--heat-3:#5785F0;--heat-4:#9AB8FF;
   --ok:#70DBAC;--ok-soft:#193A32;--amber:#FBBF24;--amber-soft:#443B24;--red:#FF9DAB;--red-soft:#472834;
   --future:#61708C;--shadow:none;
@@ -38,7 +39,7 @@ header{padding:18px 0}
 .header-row{justify-content:space-between}
 .brand{color:var(--ink);min-width:0}
 .brand:hover{text-decoration:none}
-.brand-logo{display:block;width:36px;height:36px;flex-shrink:0;color:var(--brand)}
+.brand-logo{display:block;width:36px;height:36px;flex-shrink:0}
 .brand-copy{display:flex;flex-direction:column;justify-content:center;line-height:1.2;min-width:0}
 .brand-name{font-size:19px;font-weight:700}
 .brand-slogan{font-size:11px;color:var(--ink-3)}

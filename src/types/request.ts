@@ -41,6 +41,12 @@ export type ConversionContext = {
   isNonstreamPreferred: boolean;
 };
 
+export type RequestMetricsContext = {
+  dispatches: number;
+  logicalAttempts: number;
+  failover: boolean;
+};
+
 export type LoopState = {
   attempted: Set<string>;
   attempts: Array<Record<string, unknown>>;
@@ -67,6 +73,7 @@ export type LoopContext = {
   env: GatewayEnv;
   ctx: ExecutionContextLike;
   logger: GatewayLogger;
+  requestMetrics?: RequestMetricsContext;
   requestId: string;
   route: string;
   requestedModel: string;

@@ -43,6 +43,7 @@ try {
 
 const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 let storedBody;
+let cachePutCount = 0;
 let resolveStored;
 let timeout;
 const stored = new Promise((resolve, reject) => {
@@ -54,6 +55,7 @@ Object.defineProperty(globalThis, 'caches', {
   value: {
     default: {
       async put(_key, response) {
+        cachePutCount++;
         storedBody = await response.text();
         resolveStored();
       },
@@ -77,6 +79,18 @@ try {
   await fallback;
   await stored;
   assert.equal(storedBody, '{"ok":true}', 'fallback must await the cache write after registration fails');
+  assert.equal(cachePutCount, 1);
+  await storeEdgeCacheResponse(
+    undefined,
+    new Request('https://gateway.invalid/__gateway_cache/v3/openai_chat/invalid-stream'),
+    new Response('data: {"choices":[{"delta":{"content":"partial"},"finish_reason":null}]}\n\ndata: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    }),
+    60,
+    true,
+    'openai_chat',
+  );
+  assert.equal(cachePutCount, 1, 'a Chat stream missing finish_reason must not enter the edge cache');
 } finally {
   clearTimeout(timeout);
   if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);

@@ -1,6 +1,6 @@
 import { tier1CapacityPredictions } from '../../../src/reliability/tier1-capacity.ts';
 import { tier1CanAcceptHedge, tier1ProviderModelHeatFactor, tier1SelectionHeatFactor } from '../../../src/reliability/tier1-heat.ts';
-import { claimTier1Slot, isTier1CandidateEligible, makeTier1ReleaseToken } from '../../../src/reliability/tier1-state.ts';
+import { claimTier1Slot, getTier1ModelPerf, isTier1CandidateEligible, makeTier1ReleaseToken } from '../../../src/reliability/tier1-state.ts';
 import { calculateTier1Score, tier1TokenThroughputBaseline, tier1TtftBaseline } from '../../../src/scheduler/tier1-scoring.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { PickedCandidate, RoutableRequest } from '../../../src/types/scheduler.ts';
@@ -200,6 +200,26 @@ export function tier1ModelAvailability(
         { requestBodyChars: req.bodyChars, tokenThroughputBaseline },
       ),
     );
+  }
+  return best;
+}
+
+export function tier1ModelLatencyEstimate(
+  tier1Nodes: ReadonlyArray<RuntimeNode>,
+  req: RoutableRequest,
+  now: number,
+  knownModels?: ReadonlySet<string> | null,
+  maxInFlight?: number | null,
+  excludedNodeIds?: ReadonlySet<string> | null,
+): number {
+  let best = Infinity;
+  for (const node of tier1Nodes) {
+    if (excludedNodeIds?.has(node.id) || !isTier1CandidateEligible(node, req, now, knownModels, maxInFlight)) continue;
+    const perf = getTier1ModelPerf(node.id, req.model);
+    const ttft = perf?.ttftEwma;
+    if (perf?.sampleCount && ttft !== null && ttft !== undefined && Number.isFinite(ttft) && ttft >= 0) {
+      best = Math.min(best, ttft);
+    }
   }
   return best;
 }

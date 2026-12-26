@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 修复: 默认策略将每次逻辑模型执行的 Tier 2 付费兜底限制为一次，Tier 1 不可用或免费重试有剩余时也不会自动扩大；可通过策略的 `tier_attempts.tier2` 显式放宽，并补充运行时回归。
+- 新增: 图片识别委派按可授权视觉候选的观测延迟动态选择，识别结果回到源文本模型组织最终答复；Chat 生图只执行一次 Generation Center 请求，再由源文本模型组织回复并附图。
 - 修复: 本地 lint 固定使用 LF 行尾，与 .editorconfig 及 Linux CI 一致，消除同一提交在 Windows 上误报、在 CI 通过的问题。
 - 维护: 将仓库文档与工具配置整理为可复用范本：根仅保留 README、AGENTS、CHANGELOG、SECURITY 四个标准名与基线 wrangler.jsonc，10 个 Wrangler 变体归入 config/wrangler/，贡献指南移到 .github/CONTRIBUTING.md；检查脚本补齐标准名、脚本路径与 Wrangler 白名单校验。
 - 新增: Node 环境通过 `process.getBuiltinModule` 同步引导已提交的 Rust WASM 核心，中央测试包与本地校验实际执行 Rust 实现；删除被取代的 TypeScript 重试预算乘数与权重表，WASM 初始化失败时返回 503 并失败关闭。

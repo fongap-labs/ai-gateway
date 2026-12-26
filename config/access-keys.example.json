@@ -2,5 +2,7 @@
   "AIG_ACCESS_KEY_AIR": "replace-with-a-long-random-air-key",
   "AIG_ACCESS_MODELS_AIR": "general-air",
   "AIG_ACCESS_KEY_PRO": "replace-with-a-long-random-pro-key",
-  "AIG_ACCESS_MODELS_PRO": "code-pro"
+  "AIG_ACCESS_MODELS_PRO": "code-pro",
+  "AIG_ACCESS_KEY_AGENT": "replace-with-a-long-random-agent-key",
+  "AIG_ACCESS_MODELS_AGENT": "code-max,omni-max,omni-pro,omni-air,image-creator"
 }

@@ -20,14 +20,14 @@ import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildExhaustedResponse } from '../apps/gateway/response/errors.ts';
 import { hasConfirmedUpstreamFailure } from '../apps/gateway/response/failover-evidence.ts';
 import { countDispatchableNodes, tierHasDispatchableNode } from '../apps/gateway/scheduling/scheduler.ts';
-import { countRemainingDispatchableAttempts, redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
+import { computeTierCaps, countRemainingDispatchableAttempts, redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
 import { readTier1Affinity, resolveTier1SessionId } from '../apps/gateway/scheduling/tier1-affinity.ts';
 import { buildPerceptionRequest } from '../apps/gateway/transport/perception-client-request.ts';
 import { authorizeExecutionRequest } from '../packages/contracts/execution.ts';
 import { loadAccessKeysConfig } from '../src/config/access-keys.ts';
 import { getModelsConfigDiagnostics, loadModelsConfig } from '../src/config/models.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
-import { getPoliciesConfigDiagnostics } from '../src/config/policies.ts';
+import { getPoliciesConfigDiagnostics, loadPoliciesConfig } from '../src/config/policies.ts';
 import { getLimits } from '../src/config/timeouts.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { __resetTokenStatsForTests, normalizeUsageReport, summarizeTokenStats } from '../src/observability/token-usage.ts';
@@ -47,6 +47,7 @@ import {
 import { __resetTier1StateForTests, adoptTier1Cooldown, getTier1Account } from '../src/reliability/tier1-state.ts';
 import { getPublicModelStatus } from '../src/runtime/model-status.ts';
 import { routingStrategyFor } from '../src/scheduler/routing-strategy.ts';
+import type { PolicyConfig } from '../src/types/policy.ts';
 import { collectSecretsFromEnv, collectVarsFromEnv, normalizeRuntimeConfig } from './github-deployment-config.ts';
 
 const tokenUsageReportInput = {
@@ -163,16 +164,6 @@ assert.equal(getLimits({ AIG_COST_GUARDS: 'false', AIG_TOKEN_D1_SAMPLE_PCT: '37'
 assert.equal(getLimits({ AIG_COST_GUARDS: 'true' }).tier1AffinityWrite, false);
 assert.equal(getLimits({ AIG_COST_GUARDS: 'true', AIG_AFFINITY_WRITE: '1' }).tier1AffinityWrite, true);
 
-assert.equal(
-  getLimits({ AIG_REQUEST_ADMISSION: 'true' }).isolateMaxInFlight,
-  0,
-  'request-body guards must not impose a hidden concurrent-request count',
-);
-assert.equal(
-  getLimits({ AIG_REQUEST_ADMISSION: 'true', AIG_ISOLATE_MAX_IN_FLIGHT: '4' }).isolateMaxInFlight,
-  4,
-  'the historical numeric setting remains parsed for deployment compatibility, but cannot deny requests',
-);
 assert.deepEqual(TIER_ORDER, [1, 2], 'only free and API Token tiers participate in routing');
 assert.equal(routingStrategyFor(1).id, 'p2c_ttft', 'the free tier retains its adaptive scheduler');
 assert.equal(routingStrategyFor(2).id, 'priority_lru', 'the API Token tier uses the health-aware scheduler');
@@ -197,14 +188,14 @@ assert.equal(getNodeState(protectedCircuitId).probeInFlight, true);
 __resetAllStateForTests();
 
 const originalCaps = { 1: 3, 2: 1 };
-const flexiblePolicy = { maxAttempts: 5, tierAttempts: null };
+const flexiblePolicy = { maxAttempts: 5, tierAttempts: null, tier2DefaultAttempts: 5 };
 assert.deepEqual(
   redistributeUnusedTierAttempts({ ...originalCaps }, 1, 2, flexiblePolicy),
   { 1: 3, 2: 3 },
   'unused free-tier attempts transfer to the paid API Token reserve',
 );
 assert.deepEqual(
-  redistributeUnusedTierAttempts({ ...originalCaps }, 1, 2, { maxAttempts: 5, tierAttempts: { tier2: 1 } }),
+  redistributeUnusedTierAttempts({ ...originalCaps }, 1, 2, { maxAttempts: 5, tierAttempts: { tier2: 1 }, tier2DefaultAttempts: 5 }),
   originalCaps,
   'explicit Token tier attempt caps are never relaxed',
 );
@@ -239,6 +230,45 @@ assert.equal(
   ),
   0,
   'an available requested model remains preferred over its family fallback',
+);
+assert.equal(
+  pickNextModelPass(
+    [
+      { model: 'entry', attemptCap: null },
+      { model: 'middle', attemptCap: null },
+    ],
+    'entry',
+    () => 0,
+    (model) => (model === 'entry' ? 900 : 100),
+  ),
+  1,
+  'an observed faster model overrides fallback declaration order',
+);
+assert.equal(
+  pickNextModelPass(
+    [
+      { model: 'entry', attemptCap: null },
+      { model: 'middle', attemptCap: null },
+    ],
+    'entry',
+    (model) => (model === 'entry' ? 5 : 1),
+    () => Infinity,
+  ),
+  1,
+  'cold-start selection uses the existing scheduler score',
+);
+assert.equal(
+  pickNextModelPass(
+    [
+      { model: 'entry', attemptCap: null },
+      { model: 'middle', attemptCap: null },
+    ],
+    'entry',
+    () => 1,
+    () => Infinity,
+  ),
+  0,
+  'cold-start score ties preserve candidate configuration order',
 );
 assert.equal(
   pickNextModelPass(
@@ -571,6 +601,106 @@ assert.equal(
   1,
   'attempt budgeting stops Tier 2 counting at the remaining cap',
 );
+const defaultPolicy = loadPoliciesConfig({}).default;
+const customDefaultPolicy = loadPoliciesConfig({
+  AIG_POLICIES_CONFIG: JSON.stringify({ custom: { max_attempts: 8 } }),
+}).custom;
+const explicitlyExpandedTier2Policy = loadPoliciesConfig({
+  AIG_POLICIES_CONFIG: JSON.stringify({ custom: { max_attempts: 8, tier_attempts: { tier2: 3 } } }),
+}).custom;
+const disabledTier2Policy = loadPoliciesConfig({
+  AIG_POLICIES_CONFIG: JSON.stringify({ custom: { max_attempts: 8, tier_attempts: { tier2: 0 } } }),
+}).custom;
+assert.equal(defaultPolicy?.tier2DefaultAttempts, 1, 'built-in policies cap Tier 2 at one attempt by default');
+assert.equal(customDefaultPolicy?.tier2DefaultAttempts, 1, 'custom policies inherit the default Tier 2 cap');
+assert.equal(explicitlyExpandedTier2Policy?.tierAttempts?.tier2, 3, 'operators may explicitly expand the Tier 2 cap');
+assert.equal(disabledTier2Policy?.tierAttempts?.tier2, 0, 'operators may explicitly disable Tier 2');
+const defaultPaidCaps = computeTierCaps(
+  { 1: [], 2: [firstDispatchableTier2Node, secondDispatchableTier2Node, { ...secondDispatchableTier2Node, id: 'tier2-third' }] },
+  tier2AvailabilityRequest,
+  new Set(),
+  defaultPolicy,
+  new Set([CUTOVER_MODEL]),
+);
+assert.deepEqual(defaultPaidCaps, { 1: 0, 2: 1 }, 'the default policy dispatches at most one paid attempt when Tier 1 is unavailable');
+assert.deepEqual(
+  computeTierCaps(
+    { 1: [], 2: [firstDispatchableTier2Node, secondDispatchableTier2Node, { ...secondDispatchableTier2Node, id: 'tier2-third-expanded' }] },
+    tier2AvailabilityRequest,
+    new Set(),
+    explicitlyExpandedTier2Policy,
+    new Set([CUTOVER_MODEL]),
+  ),
+  { 1: 0, 2: 3 },
+  'an explicit Tier 2 cap remains effective',
+);
+assert.deepEqual(
+  computeTierCaps({ 1: [], 2: [firstDispatchableTier2Node] }, tier2AvailabilityRequest, new Set(), disabledTier2Policy, new Set([CUTOVER_MODEL])),
+  { 1: 0, 2: 0 },
+  'an explicit zero Tier 2 cap prevents paid dispatch',
+);
+const singleAttemptPolicy = loadPoliciesConfig({
+  AIG_POLICIES_CONFIG: JSON.stringify({ default: { max_attempts: 1 } }),
+}).default;
+assert.deepEqual(
+  computeTierCaps(
+    {
+      1: [{ ...publicConfig.tiers[1][0], id: 'tier1-single-attempt-check' }],
+      2: [firstDispatchableTier2Node],
+    },
+    tier2AvailabilityRequest,
+    new Set(),
+    singleAttemptPolicy,
+    new Set([CUTOVER_MODEL]),
+  ),
+  { 1: 1, 2: 0 },
+  'a one-attempt request still tries free Tier 1 before paid Tier 2',
+);
+const freePriorityCaps = computeTierCaps(
+  {
+    1: [{ ...publicConfig.tiers[1][0], id: 'tier1-default-paid-cap-check' }],
+    2: [firstDispatchableTier2Node, secondDispatchableTier2Node],
+  },
+  tier2AvailabilityRequest,
+  new Set(),
+  defaultPolicy,
+  new Set([CUTOVER_MODEL]),
+);
+assert.deepEqual(freePriorityCaps, { 1: 7, 2: 1 }, 'the default policy reserves the remaining attempt budget for free Tier 1');
+assert.deepEqual(
+  redistributeUnusedTierAttempts({ ...freePriorityCaps }, 1, 6, defaultPolicy, { 2: 0 }),
+  freePriorityCaps,
+  'unused free attempts do not expand the default paid cap',
+);
+assert.deepEqual(
+  redistributeUnusedTierAttempts({ 1: 6, 2: 0 }, 1, 5, defaultPolicy, { 2: 1 }),
+  { 1: 6, 2: 0 },
+  'unused free attempts cannot restore a previously consumed Tier 2 allowance',
+);
+assert.deepEqual(
+  computeTierCaps({ 1: [], 2: [firstDispatchableTier2Node] }, tier2AvailabilityRequest, new Set(), defaultPolicy, new Set([CUTOVER_MODEL]), null, {
+    2: 1,
+  }),
+  { 1: 0, 2: 0 },
+  'a Tier 2 attempt consumed by an earlier model fallback remains consumed for the full execution',
+);
+const invalidDefaultTier2Policies = [
+  { maxAttempts: 8, tierAttempts: null },
+  { maxAttempts: 8, tierAttempts: null, tier2DefaultAttempts: Number.NaN },
+  { maxAttempts: 8, tierAttempts: null, tier2DefaultAttempts: Number.POSITIVE_INFINITY },
+] as unknown as PolicyConfig[];
+for (const invalidPolicy of invalidDefaultTier2Policies) {
+  assert.deepEqual(
+    computeTierCaps({ 1: [], 2: [firstDispatchableTier2Node] }, tier2AvailabilityRequest, new Set(), invalidPolicy, new Set([CUTOVER_MODEL])),
+    { 1: 0, 2: 0 },
+    'a missing or non-finite default Tier 2 cap fails closed',
+  );
+  assert.deepEqual(
+    redistributeUnusedTierAttempts({ 1: 6, 2: 0 }, 1, 5, invalidPolicy),
+    { 1: 6, 2: 0 },
+    'a missing or non-finite default Tier 2 cap does not grow during redistribution',
+  );
+}
 assert.deepEqual(
   publicConfig.tiers[1].map((n) => n.id),
   ['free-a'],
@@ -754,6 +884,120 @@ await verifyTier1FailureFallsBack(502);
 await verifyTier1FailureFallsBack(503);
 await verifyTier1FailureFallsBack(504);
 
+async function verifyDefaultTier2AttemptLimit() {
+  __resetAllStateForTests();
+  __resetTier1StateForTests();
+  __resetRetryBudgetForTests();
+  __resetKeyRpmForTests();
+  __resetIsolateConcurrencyForTests();
+  __resetSharedTier1CooldownsForTests();
+  const freeNodeId = 'free-default-paid-cap';
+  const paidNodeIds = ['paid-default-cap-a', 'paid-default-cap-b', 'paid-default-cap-c'];
+  const dispatches = [];
+  const env = {
+    AIG_ACCESS_KEY_AIR: 'local-contract-access-key',
+    AIG_ACCESS_MODELS_AIR: '*',
+    AIG_INFERENCE_AUTH_KEY: 'a'.repeat(32),
+    AIG_TIER1_NODES_01: JSON.stringify([node(freeNodeId)]),
+    AIG_TIER2_NODES_01: JSON.stringify(paidNodeIds.map((id) => node(id))),
+    AIG_MODELS_CONFIG: JSON.stringify({ [CUTOVER_MODEL]: { policy: 'default' } }),
+    AIG_INFERENCE_SERVICE: {
+      async fetch(request) {
+        const id = request.headers.get('x-aig-node-id');
+        dispatches.push(id);
+        return new Response(JSON.stringify({ error: { message: 'mock transient failure' } }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' },
+        });
+      },
+    },
+  };
+  const response = await handleRequest(
+    new Request('https://gateway.example.invalid/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: CUTOVER_MODEL, messages: [{ role: 'user', content: 'hello' }] }),
+    }),
+    env,
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  await response.text();
+  const nodeDispatches = dispatches.filter((id) => typeof id === 'string');
+  assert.equal(nodeDispatches[0], freeNodeId, 'Tier 1 remains first under the default policy');
+  assert.equal(nodeDispatches.length, 2, 'one free failure is followed by a single paid dispatch');
+  assert.equal(nodeDispatches.filter((id) => paidNodeIds.includes(id)).length, 1, 'default routing makes only one paid dispatch');
+  assert.ok(paidNodeIds.includes(nodeDispatches[1]), 'the paid dispatch uses a configured Tier 2 node');
+}
+
+await verifyDefaultTier2AttemptLimit();
+
+async function verifyTier2LimitAcrossModelFallbacks() {
+  __resetAllStateForTests();
+  __resetTier1StateForTests();
+  __resetRetryBudgetForTests();
+  __resetKeyRpmForTests();
+  __resetIsolateConcurrencyForTests();
+  __resetSharedTier1CooldownsForTests();
+  const primaryModel = 'tier2-shared-primary';
+  const fallbackModel = 'tier2-shared-fallback';
+  const freePrimary = 'free-tier2-shared-primary';
+  const paidPrimary = 'paid-tier2-shared-primary';
+  const freeFallback = 'free-tier2-shared-fallback';
+  const paidFallback = 'paid-tier2-shared-fallback';
+  const nodeDispatches = [];
+  const env = {
+    AIG_ACCESS_KEY_AIR: 'local-contract-access-key',
+    AIG_ACCESS_MODELS_AIR: '*',
+    AIG_INFERENCE_AUTH_KEY: 'a'.repeat(32),
+    AIG_TIER1_NODES_01: JSON.stringify([
+      node(freePrimary, { models: { [primaryModel]: 'physical-primary' } }),
+      node(freeFallback, { models: { [fallbackModel]: 'physical-fallback' } }),
+    ]),
+    AIG_TIER2_NODES_01: JSON.stringify([
+      node(paidPrimary, { models: { [primaryModel]: 'physical-primary' } }),
+      node(paidFallback, { models: { [fallbackModel]: 'physical-fallback' } }),
+    ]),
+    AIG_MODELS_CONFIG: JSON.stringify({
+      [primaryModel]: {
+        policy: 'default',
+        fallback: [fallbackModel],
+        fallback_mode: 'one_way',
+        fallback_attempt_caps: [2, 2],
+      },
+      [fallbackModel]: { policy: 'default' },
+    }),
+    AIG_POLICIES_CONFIG: JSON.stringify({ default: { max_attempts: 8 } }),
+    AIG_INFERENCE_SERVICE: {
+      async fetch(request) {
+        const nodeId = request.headers.get('x-aig-node-id');
+        if (nodeId) nodeDispatches.push(nodeId);
+        return new Response(JSON.stringify({ error: { message: 'mock transient failure' } }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'x-aig-result': 'dispatched' },
+        });
+      },
+    },
+  };
+  const response = await handleRequest(
+    new Request('https://gateway.example.invalid/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer local-contract-access-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: primaryModel, messages: [{ role: 'user', content: 'share paid cap across fallback' }] }),
+    }),
+    env,
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  await response.text();
+  assert.notEqual(response.status, 200, 'the fallback paid node must remain blocked after the default paid cap is consumed');
+  assert.deepEqual(
+    nodeDispatches,
+    [freePrimary, paidPrimary, freeFallback],
+    'the same execution shares one paid attempt across model fallback passes',
+  );
+}
+
+await verifyTier2LimitAcrossModelFallbacks();
+
 async function verifyIndependentTier2RecoveryWhenNormalRetryBudgetIsFull() {
   __resetAllStateForTests();
   __resetTier1StateForTests();
@@ -919,7 +1163,6 @@ const admissionBurstEnv = {
   AIG_ACCESS_KEY_AIR: base.AIG_ACCESS_KEY_AIR,
   AIG_ACCESS_MODELS_AIR: '*',
   AIG_REQUEST_ADMISSION: 'true',
-  AIG_ISOLATE_MAX_IN_FLIGHT: '1',
   AIG_REQUEST_HEDGE_MAX: '0',
   AIG_INFERENCE_AUTH_KEY: 'a'.repeat(32),
   AIG_TIER1_NODES_01: JSON.stringify([node('admission-burst-node')]),
@@ -963,7 +1206,7 @@ try {
   ]);
   const activity = snapshotIsolateRequestActivity();
   assert.equal(admitBurstArrivals, 12);
-  assert.ok(activity.peak >= 12, 'all twelve in-flight requests must be admitted despite legacy count=1');
+  assert.ok(activity.peak >= 12, 'all twelve in-flight requests must be admitted without a process-wide count gate');
   assert.equal(activity.active, 12);
   const metrics = await metricsResponse(new Request('https://gateway.example.invalid/metrics'), admissionBurstEnv, 'admission-metrics').text();
   assert.ok(metrics.includes('gateway_isolate_handlers_active{} 12'), 'active handler gauge must report real concurrent work');

@@ -561,7 +561,8 @@
       "PR #765 将采样 P99 TTFT 和完整响应分位数接入现有模型状态展示；已合并并部署，当前样本不足以显示 P99 / 完成时间分位数。",
       "PR #766 清理主 attempt 先完成时遗留的 hedge delay timer；路由/hedge 策略未改变，已合并并部署，生产收益未量化。",
       "PR #767 在现有 Analytics Engine attempt event 中加入 protocol 与 surface；本地 runtime/typecheck/Biome 及中央 CI、治理、validate-merge 均通过，已合并。",
-      "PR #768 刷新 P0 公开页面证据及合并状态；已合并，台账变更本身不含运行时逻辑。"
+      "PR #768 刷新 P0 公开页面证据及合并状态；已合并，台账变更本身不含运行时逻辑。",
+      "新增离线三目标顺序轮转基准工具，要求精确确认请求数；支持 OpenAI Chat/Responses 与 Anthropic Messages 的 SSE 终止验证、请求/响应体上限、密钥环境变量和项目根目录路径约束；只运行合成夹具，未发真实上游请求。"
     ],
     "verification": {
       "node": "24.24.0",
@@ -580,12 +581,25 @@
       "pr_760": "merged as 6e36a2c8555fb1fcf7c78916a229906ff1ee0afd; Central CI Evidence, PR Governance, validate-merge and merge-group CI Evidence passed; diagnostics source-level operation/allocation reduction only, production benefit unmeasured",
       "pr_763": "merged as 5f10676685224b937595804b94e49d0543c4912d; node scripts/check-center-transport.ts passed; CI Evidence, PR Governance, validate-merge and Main Write Guard passed; resolves each private center service/key once per invocation; source-level operation reduction only, production benefit unmeasured",
       "pr_767": "merged as 31dd0628a6d97705a68ff7c6c74104d7d6c083f6; CI Evidence, PR Governance and validate-merge passed; check:two-tier-runtime, typecheck, Biome and diff-check passed locally; adds protocol/surface to existing attempt events; production deployment verified at 70068694e8e65d824c879b30673a897eb463760e",
-      "pr_768": "merged as 70068694e8e65d824c879b30673a897eb463760e; refreshed public production/deployment evidence; JSON parse and git diff --check passed; no runtime changes"
+      "pr_768": "merged as 70068694e8e65d824c879b30673a897eb463760e; refreshed public production/deployment evidence; JSON parse and git diff --check passed; no runtime changes",
+      "workspace_after_benchmark_tool": {
+        "node": "local v26.13.0; package.json requires exact v24.24.0; central AGENT_POLICY does not declare a Node version and no v24.24.0 binary is installed, so validation used the available runtime",
+        "npm_run_validate_merge": "pass; Windows full-repository Biome check uses --line-ending=auto; existing info/warning diagnostics remain non-failing",
+        "npm_test": "pass 223/223, 46 suites",
+        "npm_run_typecheck": "pass",
+        "performance_benchmark_contract": "pass; request surface preflight for Chat/Responses/Messages, fetch-based timing excluding serialization, planned vs fetch-invocation counts, LF/CRLF/CR SSE handling, synthetic terminal/failure cases, request-size rejection, and output redaction",
+        "private_center_contracts": "pass; transport/auth/live-probe contracts for all three centers, inference/perception/generation contracts, private-center config and Wrangler deploy guards; all offline with zero Provider calls",
+        "private_center_production_probe": "not run; diagnostic and private-center auth environment variables are absent, and repository Wrangler baseline has workers_dev=false with no public URL configured",
+        "benchmark_provider_requests": "none",
+        "remote_main_sha": "0e71943a852e0525f786927549cbb5f8df89b51a",
+        "public_readiness_observation": "2026-12-26 GET /health/ready reported build 09688d27d85229695395565c49c7a631383f6bf0, ready=true, degraded=false; production build is behind remote main; no deployment performed"
+      }
     },
     "not_measured": [
       "按模型、供应商、协议与请求类型划分的生产 P50/P95/P99 TTFT 和完整响应时间",
       "Cloudflare Worker CPU、内存、并发与真实流量资源消耗",
       "真实上游对照样本；本轮没有真实模型请求，也没有生产部署",
+      "新三目标基准工具的真实上游/Gateway 数据；当前无只读遥测凭据和批准的付费/生产抽样条件，离线夹具不构成性能证据",
       "逻辑请求级非流式完成时间生产样本；实现已进入 D1 新桶，部署并采集后才能建立真实分布"
     ],
     "p2_p3_source_audit": {

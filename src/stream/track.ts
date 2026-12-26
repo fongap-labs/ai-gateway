@@ -38,6 +38,7 @@ function hasCleanCompletion(lifecycle: SseLifecycleObserver | null): boolean {
   return (
     lifecycle?.terminal === 'success' &&
     !lifecycle.incompleteResponse &&
+    !lifecycle.missingFinishReason &&
     !lifecycle.observationTruncated &&
     !lifecycle.malformedEvent &&
     !lifecycle.bytesAfterTerminal
@@ -45,12 +46,17 @@ function hasCleanCompletion(lifecycle: SseLifecycleObserver | null): boolean {
 }
 
 function lifecycleFailureReason(lifecycle: SseLifecycleObserver | null): string | null {
+  if (lifecycle?.missingFinishReason) return 'missing_finish_reason';
   if (lifecycle?.terminal === 'failure') return 'upstream_terminal_failure';
   if (lifecycle?.incompleteResponse) return 'incomplete_response';
   if (lifecycle?.observationTruncated) return 'sse_observation_truncated';
   if (lifecycle?.malformedEvent) return 'malformed_sse';
   if (lifecycle?.bytesAfterTerminal) return 'bytes_after_terminal';
   return null;
+}
+
+function resolveStreamFailureReason(lifecycle: SseLifecycleObserver | null, hiddenReason: string | null, fallback: string): string {
+  return lifecycle?.missingFinishReason ? 'missing_finish_reason' : hiddenReason || lifecycleFailureReason(lifecycle) || fallback;
 }
 
 export function trackStreamResponse(
@@ -303,6 +309,7 @@ export function trackStreamResponse(
           hasSeenTerminalFailure = Boolean(
             lifecycle.terminal === 'failure' ||
               lifecycle.incompleteResponse ||
+              lifecycle.missingFinishReason ||
               lifecycle.observationTruncated ||
               lifecycle.malformedEvent ||
               lifecycle.bytesAfterTerminal,
@@ -313,8 +320,11 @@ export function trackStreamResponse(
         try {
           hiddenReason = upstreamFailureReason?.() || null;
         } catch {}
-        failureReason =
-          hiddenReason || lifecycleFailureReason(lifecycle) || (hasSeenTerminalFailure ? 'upstream_terminal_failure' : 'missing_completion_marker');
+        failureReason = resolveStreamFailureReason(
+          lifecycle,
+          hiddenReason,
+          hasSeenTerminalFailure ? 'upstream_terminal_failure' : 'missing_completion_marker',
+        );
         if (encoder && lineBuffer) {
           controller.enqueue(encoder.encode(lineBuffer));
           lineBuffer = '';
@@ -348,6 +358,7 @@ export function trackStreamResponse(
           hasSeenTerminalFailure = Boolean(
             lifecycle.terminal === 'failure' ||
               lifecycle.incompleteResponse ||
+              lifecycle.missingFinishReason ||
               lifecycle.observationTruncated ||
               lifecycle.malformedEvent ||
               lifecycle.bytesAfterTerminal,
@@ -386,7 +397,7 @@ export function trackStreamResponse(
       controller.enqueue(forwarded);
       if ((hasSeenErrorEvent || hasSeenTerminalFailure) && (lifecycle || failureMarker)) {
         reader.cancel().catch(() => {});
-        failureReason = 'upstream_terminal_failure';
+        failureReason = resolveStreamFailureReason(lifecycle, null, 'upstream_terminal_failure');
         finalize('failure');
         controller.close();
         return;

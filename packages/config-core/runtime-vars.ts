@@ -26,7 +26,6 @@ export const RUNTIME_TUNABLES = [
   { name: 'AIG_FAILOVER_BUDGET_MS', type: 'int', min: 1_000, max: 900_000, def: 60_000 },
   { name: 'AIG_HEDGE_DELAY_MS', type: 'int', min: 0, max: 600_000, def: 3_000 },
   { name: 'AIG_REQUEST_HEDGE_MAX', type: 'int', min: 0, max: 3, def: 1 },
-  { name: 'AIG_ISOLATE_MAX_IN_FLIGHT', type: 'int', min: 0, max: 512, def: 0 },
   { name: 'AIG_CHUNKED_BODY_MAX_BYTES', type: 'int', min: 16_384, max: 32 * 1024 * 1024, def: 524_288 },
   { name: 'AIG_STREAM_MAX_ATTEMPTS', type: 'int', min: 1, max: 8, def: 2 },
   { name: 'AIG_NONSTREAM_MAX_ATTEMPTS', type: 'int', min: 1, max: 8, def: 3 },

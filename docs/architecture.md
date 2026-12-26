@@ -8,7 +8,7 @@ AI Gateway 是部署在 Cloudflare Workers 上的私有 AI API 网关。公开 G
 | --- | --- | --- |
 | Gateway | 鉴权、模型授权、路由、预算、冷却、协议转换、错误与成功结算 | 公开入口；仅通过内部 Service Binding 调用能力中心 |
 | Inference Center | 文本推理的凭据绑定、Provider 请求与协议转换 | 私有；持有 Tier 1/2 文本节点凭据 |
-| Perception Center | 图像识别输入 | 私有；仅处理显式声明视觉能力的模型 |
+| Perception Center | 图像识别输入 | 私有；处理原生视觉模型与显式委派目标 |
 | Generation Center | 图片生成 | 私有；单独授权，可能产生上游费用 |
 | Operations | 用量聚合与保留 | Gateway `scheduled` 入口；无独立 Worker、无 Provider 凭据 |
 
@@ -27,7 +27,7 @@ AI Gateway 是部署在 Cloudflare Workers 上的私有 AI API 网关。公开 G
 
 1. Gateway 校验访问密钥与逻辑模型权限，读取节点元数据和全局模型目录。
 2. 在预算内优先选择 Tier 1 节点；不可用时才进入 Tier 2。
-3. 纯文本请求经 Inference Center 执行；图像输入仅在模型目录显式 `vision: true` 且 Provider Profile 支持时经 Perception Center；图片生成经 Generation Center。
+3. 纯文本请求经 Inference Center 执行；图像请求可由原生视觉模型处理，也可由逻辑模型显式配置 `perception_model` 后委派给 Perception Center，再由源文本模型组织最终答复；视觉候选依据观测延迟与可用性动态选择。图片生成经 Generation Center 单次执行，再由源文本模型组织最终答复。
 4. Gateway 统一结算成功、SSE 生命周期与失败终态，并负责 Token 用量归一化。
 5. D1 用量与 Analytics Engine 仅用于观测，不参与路由决策。
 

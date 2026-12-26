@@ -70,7 +70,7 @@ const env = {
         object: 'chat.completion.chunk',
         created: 1,
         model,
-        choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: null }],
+        choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }],
       })}\n\ndata: [DONE]\n\n`;
       return new Response(
         new ReadableStream({
