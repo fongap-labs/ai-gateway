@@ -92,7 +92,7 @@ export async function dispatchGenerationAttempt(c: AttemptContext): Promise<Atte
 
   if (!upstream.ok) {
     detach();
-    const errorText = await safeReadErrorBody(upstream, 4096, c.attemptDeadlineMs);
+    const errorText = await safeReadErrorBody(upstream, 4096, Math.min(c.attemptDeadlineMs, Date.now() + 100));
     const classification = classifyUpstreamStatus(upstream.status, upstream.headers, env, undefined, errorText);
     recordOutcome(state, node, classification, c, { latencyMs: c.headersMs, status: upstream.status });
     if (node.tier === 'tier-1') recordTier1QuotaReport(node.id, quotaFromCenter(upstream.headers), Date.now(), c.tier1ReleaseToken);
