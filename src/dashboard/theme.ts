@@ -7,6 +7,7 @@ export const THEME_CSS = `
   --card-border:rgba(19,25,38,.08);--ink:#131926;--ink-2:#45516A;--ink-3:#58647B;
   --brand:${BRAND_COLOR};--brand-hover:#1B44A3;--brand-soft:#EAF0FD;
   --data-1:var(--brand);--data-2:#7BA2F2;--data-3:#FBBF24;--data-4:#C7D6FA;
+  --composition-input:#9AB8FF;--composition-output:#D99A0D;
   --heat-0:#EBEEF5;--heat-1:var(--data-4);--heat-2:var(--data-2);--heat-3:var(--brand);--heat-4:#163680;
   --ok:#18785B;--ok-soft:#E4F4EB;--amber:#997014;--amber-soft:#FFF3D0;--red:#B23D49;--red-soft:#FCE7E9;
   --future:#A3AEC6;--shadow:0 1px 3px rgba(19,25,38,.04);--radius:16px;--content:72rem;
@@ -79,8 +80,8 @@ section{padding-top:22px}
 .composition-track{display:flex;height:12px;border-radius:20px;overflow:hidden;background:var(--surface-soft)}
 .composition-track i{height:100%;display:block}
 .composition-cache,.metric-dot.cache{background:var(--data-1)}
-.composition-input,.metric-dot.input{background:var(--data-2)}
-.composition-output,.metric-dot.output{background:var(--data-3)}
+.composition-input,.metric-dot.input{background:var(--composition-input)}
+.composition-output,.metric-dot.output{background:var(--composition-output)}
 .composition-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .composition-metric{min-width:0}
 .composition-label,.composition-metric small{font-size:11px;color:var(--ink-3)}
@@ -99,7 +100,7 @@ section{padding-top:22px}
 .months{grid-column:2/-1;grid-row:1;font-size:10px;color:var(--ink-3);line-height:1.2;min-height:13px}
 .months span{grid-row:1;white-space:nowrap}
 .heatmap,.weekdays{display:contents}
-.weekdays span{grid-column:1;grid-row:2;align-self:center;height:0;font-size:9px;color:var(--ink-3);line-height:0;text-align:center;padding-right:4px}
+.weekdays span{grid-column:1;grid-row:2;align-self:center;height:0;font-size:9px;color:var(--ink-3);line-height:0;text-align:center;padding-right:4px;transform:translateY(-.5px)}
 .weekdays span:nth-child(2){grid-row:4}
 .weekdays span:nth-child(3){grid-row:6}
 .weekdays span:nth-child(4){grid-row:8}
@@ -147,7 +148,7 @@ footer{padding:30px 0;color:var(--ink-3);font-size:12px}
   .mr-status-cell{grid-column:1/-1}.mr-p50-val::before,.mr-p95-val::before,.mr-samples::before{display:block;color:var(--ink-3);font-size:10px}
   .mr-p50-val::before{content:"P50 (TTFT)"}.mr-p95-val::before{content:"P95 (TTFT)"}.mr-samples::before{content:"样本数"}
   .stat-row,.composition-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.stat{padding:14px}
-  .heatmap-wrap{--cell-gap:1px;grid-template-columns:14px repeat(var(--week-count,52),minmax(0,1fr))}.months{font-size:8px}.weekdays span{font-size:7px;padding-right:2px}
+  .heatmap-wrap{--cell-gap:1px;grid-template-columns:14px repeat(var(--week-count,52),minmax(0,1fr))}.months{font-size:8px}.weekdays span{font-size:7px;padding-right:2px;transform:none}
   .calendar-footer{flex-wrap:wrap;min-height:0}.legend .heat-swatch{width:9px;height:9px}
   .code-card{flex-direction:column}.code-card pre{width:100%}.copy{align-self:flex-end}
 }
