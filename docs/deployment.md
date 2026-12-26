@@ -61,6 +61,24 @@ D1 迁移在发布新 Worker **之前**应用；迁移失败阻止部署。Worke
 
 Cache API 按数据中心隔离，需显式 opt-in 与有效域名，单次填充上限 256 KiB；SSE 观察器的行与帧各有 64 KiB 上限，按 16 KiB 输入片段解码。
 
+## 受控性能对照
+
+`scripts/performance-benchmark.ts` 可按同一请求模板，顺序比较上游直连、优化前 Gateway 与候选 Gateway。可从 `projects/convergence/performance-benchmark.example.json` 和 `projects/convergence/performance-request.example.json` 复制配置及请求样例，并在项目目录内创建自己的配置。先为每个目标建立 JSON 配置，并在进程环境中提供配置引用的 API Key；配置中的 `semantic_model` 表示操作者确认的同一能力，`targets[].model` 分别填写目标端点实际接受的模型 ID。使用配置内 `request_file` 指向项目目录中的 JSON 请求对象。请求会原样转发（仅覆盖 `model` 和 `stream`），不会执行协议转换；请求字段必须符合三个目标共同配置的 `protocol` 和 `surface`，例如 Chat 与 Messages 使用 `messages`，Responses 使用 `input`。
+
+配置至少包含 `schema_version`、`semantic_model`、`request_file`、`samples`、`warmups`、`max_request_bytes`、`timeout_ms`、`max_response_bytes`、`stream` 及三个 `targets`。每个目标包含 `role`（`direct`、`gateway_before`、`gateway_after`）、一致的 `protocol` 和 `surface`（OpenAI `chat_completions`/`responses` 或 Anthropic `messages`）、完整接口 `url`、目标侧 `model`、`api_key_env`；可选 `headers` 可携带非凭据协议头。Anthropic 目标需要在 `headers` 中提供 `anthropic-version`。目标 URL 必须使用 HTTPS；仅 loopback 开发地址可使用 HTTP。认证值只从环境变量读取，不写入结果。
+
+运行时必须显式确认总请求数 `3 × (samples + warmups)`，并可选择将报告写入仓库内尚不存在的文件：
+
+```text
+node scripts/performance-benchmark.ts --config projects/convergence/performance.local.json --confirm-requests 66 --out projects/convergence/performance-result.json
+```
+
+该示例请求数适用于 `samples=20`、`warmups=2`。运行前确认请求内容、目标、费用及调用授权；工具不会自行运行线上或付费基准。报告不包含请求正文、API Key 或目标 URL，记录所有 HTTP 与网络失败，不筛除失败样本。请求按目标轮转顺序串行发送，不产生并发负载。
+
+请求在任何目标调用前按 surface 检查必需字段：Chat 与 Messages 要求非空 `messages` 对象数组，Messages 还要求正整数 `max_tokens`；Responses 要求 `input` 为字符串或数组。报告同时列出计划请求数与实际 `fetch` 调用次数；请求体超限而在本地拦截的请求只计入计划数。`headers_ms`、`first_body_byte_ms` 和 `total_ms` 从调用 `fetch` 前开始计时，不包含本地请求构造时间；未调用 `fetch` 的样本其 `total_ms` 为空。
+
+结果仅代表客户端观测墙钟时间。流式模式检查协议终止事件（Chat `[DONE]`、Responses `response.completed`、Anthropic `message_stop`），支持 LF、CRLF 和单独 CR 换行；缺失终止事件或明确失败会计为失败。它不检查输出质量、工具执行语义或 Agent 长任务。上述时间不代表 Worker CPU 时间、隔离后的 Gateway 处理时间或 TTFT；直连与 Gateway 是否映射到同一物理模型也必须由操作者确认。不要以该工具结果代替 Cloudflare 账户 CPU/内存遥测、真实 Agent 验收或受控并发测试。
+
 ## 跨 isolate 观测
 
 设置 `AIG_ANALYTICS_DATASET` 后，每次真实上游调用写入一个数据点；未设置或写入失败不改变网关行为。字段：`index1` 为 node id；`blob1`–`blob9` 含 node、provider、tier、逻辑模型、结果、角色、Gateway route、实际 upstream protocol 与请求 surface；`double1`–`double4` 含 HTTP 状态、响应头耗时、首输出耗时与调用耗时。数据仅用于观测，不参与路由。
@@ -86,7 +104,7 @@ Cache API 按数据中心隔离，需显式 opt-in 与有效域名，单次填�
 | 配置检查与比较 | `npm run config:check`、`config:show`、`config:diff` |
 | Provider Discovery | `npm run discovery:check`、`discovery:summary`（只读建议，不修改运行时配置） |
 | 构建与验证 | `npm run build`、`npm run validate:merge`、`npm run check:deploy` |
-| 真实网关验收 | `node scripts/check-live-gateway-capabilities.ts`，需要已部署 URL 与对应分组密钥；图片生成必须显式 `--run-image`，可能产生费用 |
+| 真实网关验收 | `node scripts/check-live-gateway-capabilities.ts`，需要已部署 URL 与对应分组密钥；可用 `--run-delegated-vision` 验证文本模型到 Perception Center 的线上委派，图片生成必须显式 `--run-image`，可能产生费用 |
 
 所有 Cloudflare CLI 调用统一通过 `scripts/cloudflare-wrangler.ts`，Wrangler 版本只在该文件锁定。`wrangler.jsonc` 是根目录唯一受控基线；构建与私有中心变体集中在 `config/wrangler/`，其入口按该目录解析。运营者覆盖放在被 git 忽略的 `wrangler.user.jsonc`。受支持入口以 `package.json` 为准，不新增 `setup-and-deploy.*`、`install.*`、`reconfigure.*` 等别名。
 

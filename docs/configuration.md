@@ -10,7 +10,7 @@
 | `AIG_TIER{1,2}_CREDENTIALS_01..10` | 私有中心按 Tier + 节点 ID 绑定的静态 Token |
 | `AIG_ACCESS_KEY_{AIR,PRO,MAX,ULTRA,AGENT}` | 网关访问密钥 |
 | `AIG_ACCESS_MODELS_{AIR,PRO,MAX,ULTRA,AGENT}` | 分组逻辑模型允许列表 |
-| `AIG_MODELS_CONFIG` | 可选模型元数据/能力声明 |
+| `AIG_MODELS_CONFIG` | 可选模型元数据、能力声明、策略及视觉委派目标 |
 | `AIG_POLICIES_CONFIG` | 可选策略覆盖 |
 | `AIG_DASHBOARD_MODELS` | 仪表盘展示允许列表 |
 | `AIG_AFFINITY_KV_ID` | 亲和 KV 绑定；配置 Tier 1 节点时部署预检强制要求 |
@@ -67,9 +67,15 @@ AIG_RATE_LIMIT_QUOTA_STEPS_MS
 
 ## 策略
 
-内置策略 `default`、`fast`、`long-reasoning`、`chat`、`coding` 无需额外配置。`max_attempts` 是请求级逻辑尝试上限；内置 `chat`/`coding` 允许最多 8 次，跨层初始保留 1 次 Tier 2，其余分配给 Tier 1。Tier 上限必须在请求级上限内。`headers_timeout_ms`、`first_event_timeout_ms`、`failover_budget_ms` 可覆盖全局时序。
+内置策略 `default`、`fast`、`long-reasoning`、`chat`、`coding` 无需额外配置。`max_attempts` 是请求级逻辑尝试上限；内置策略最多允许 8 次，每次逻辑模型执行默认将 Tier 2 付费尝试限制为 1 次，同一执行中的模型回退共享此上限。Tier 1 仍优先使用其可用预算；Tier 1 不可用时不会把其余预算自动转成付费重试。视觉委派等多阶段功能的每个独立模型执行分别计数。可在 `tier_attempts.tier2` 显式设置 0–8 次来关闭或放宽付费兜底；省略整个 `tier_attempts`、设为 `null`，或在对象中省略 `tier2`，都保留单次默认值。显式填写的 Tier 上限合计不得超过 `max_attempts`，超出会产生配置诊断；显式 Tier 2 次数会占用请求尝试预算，若设为与请求上限相同，会挤掉 Tier 1 预算。自定义策略也继承单次 Tier 2 默认值。`headers_timeout_ms`、`first_event_timeout_ms`、`failover_budget_ms` 可覆盖全局时序。
 
 模型回退候选仅从已授权模型目录解析；未显式声明 `fallback` 时，可按至少三个跨命名空间重复末段标识的保守规则在同一命名空间内发现同族候选。显式 `fallback: []` 禁用推断。`budget_split` 与加权分配会被拒绝。
+
+## 视觉委派
+
+需要让文本逻辑模型接受图片时，在该模型条目设置 `perception_model`，并将目标模型单独声明为 `capabilities.vision=true`。例如 `Code-Max` 可委派到 `Omni-Max`，再从其模型回退配置中发现 `Omni-Pro`、`Omni-Air` 等候选。候选列表不是固定优先级：Gateway 优先比较各候选已观测的模型延迟，再用现有调度分数处理冷启动；配置顺序只用于同分兜底。物理 Provider 和节点仍由 Gateway 的节点配置与调度选择。图片先交给 Perception Center，识别文本再交回原请求文本模型组织最终答复；原始图片不会发送给不支持视觉的文本模型。纯文本请求不受此映射影响。目标必须存在于 `AIG_MODELS_CONFIG` 且声明视觉能力；调用者的访问密钥还必须同时获准源模型和委派候选，候选只会从该密钥获准的模型中选择。目标路由仍受 Provider Profile、请求协议、私有绑定和上游节点可用性检查。`perception_model` 是当前配置项；退役的 `vision_delegate` 不会启用委派。
+
+图片生成是另一条路线，不使用 `perception_model`：Chat 请求需带 `generate_image` 工具及 `metadata.aig_image_model`，并由 `AIG_ACCESS_KEY_AGENT` 授权；目标应是配置为文本输入、图片输出的内部模型（示例为 `Image-Creator`）。若同一 AGENT Key 还用于 Code-Max 的识图，它的允许列表需同时包含源文本模型、所有视觉候选和图片生成模型。Gateway 将生成请求交给 Generation Center，再由原请求文本模型组织最终答复并附上生成图片。生成可能产生上游费用；如果生成成功但最终文本回复失败，不会自动重放生成请求。
 
 ## 推理配置
 

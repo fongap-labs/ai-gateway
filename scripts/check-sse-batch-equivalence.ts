@@ -88,6 +88,7 @@ function observe(testCase: Case, chunkSizes: number[]) {
     unsafeToolUse: observer.unsafeToolUse,
     observationTruncated: observer.observationTruncated,
     incompleteResponse: observer.incompleteResponse,
+    missingFinishReason: observer.missingFinishReason,
     malformedEvent: observer.malformedEvent,
     bytesAfterTerminal: observer.bytesAfterTerminal,
   };

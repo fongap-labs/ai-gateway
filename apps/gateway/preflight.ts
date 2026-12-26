@@ -1,11 +1,12 @@
 import { canRouteImageGeneration } from '../../packages/contracts/image-capabilities.ts';
+import { hasImageInput } from '../../packages/contracts/image-input.ts';
 import { validateImageGenerationRequest } from '../../packages/contracts/image-request.ts';
 import { withNativeSpan } from '../../packages/contracts/native-tracing.ts';
 import { stripReasoningDefaultMarkers } from '../../packages/contracts/reasoning-preference.ts';
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
 import { loadAccessKeysConfig } from '../../src/config/access-keys.ts';
 import { getBool } from '../../src/config/env.ts';
-import { loadModelsConfig } from '../../src/config/models.ts';
+import { loadModelsConfig, resolvePerceptionModel } from '../../src/config/models.ts';
 import type { GatewayConfig } from '../../src/config/nodes.ts';
 import { loadGatewayConfig } from '../../src/config/nodes.ts';
 import { getPolicy, loadPoliciesConfig } from '../../src/config/policies.ts';
@@ -119,7 +120,7 @@ export async function preflight(
   observeBodyBytes?: (actualBytes: number) => boolean,
   routeContext?: RequestRouteContext,
 ): Promise<PreflightResult> {
-  const requestId = crypto.randomUUID();
+  const requestId = routeContext?.requestId ?? crypto.randomUUID();
   const requestUrl = routeContext?.url ?? new URL(request.url);
   const pathname = routeContext?.pathname ?? normalizePath(requestUrl.pathname);
   const route = routeContext?.route ?? detectRoute(request.method, pathname);
@@ -396,6 +397,7 @@ async function preflightWithRequestId(
   const requestedModel = resolveClientModel(String(bodyJson.model || ''), knownModels);
   const modelsConfig = loadModelsConfig(env);
   const modelConfig = modelsConfig[requestedModel];
+  const imageInputRequired = route !== 'openai_images' && hasImageInput(bodyJson);
   const modalities = modelConfig?.catalog.modalities;
   if (route === 'openai_images') {
     if (modelConfig?.policy.visibility !== 'internal' || !modalities?.input.includes('text') || !modalities.output.includes('image')) {
@@ -441,6 +443,63 @@ async function preflightWithRequestId(
     };
   }
 
+  const configuredPerceptionModel = resolvePerceptionModel(modelsConfig, requestedModel);
+  if (imageInputRequired && modelConfig?.catalog.capabilities?.vision !== true) {
+    if (modelConfig?.policy.perception_model && !configuredPerceptionModel) {
+      return {
+        ok: false,
+        response: gatewayError(
+          request,
+          env,
+          route,
+          503,
+          'The configured Perception model is invalid or unavailable.',
+          requestId,
+          undefined,
+          undefined,
+          'gateway_perception_model_invalid',
+        ),
+      };
+    }
+    if (!configuredPerceptionModel) {
+      return {
+        ok: false,
+        response: gatewayError(
+          request,
+          env,
+          route,
+          400,
+          'The requested model does not support image input.',
+          requestId,
+          undefined,
+          undefined,
+          'gateway_image_input_unsupported',
+        ),
+      };
+    }
+    const perceptionModelAuthz = authorizeModel(configuredPerceptionModel, knownModels, authResult);
+    if (perceptionModelAuthz.allowed === false) {
+      return {
+        ok: false,
+        response: gatewayError(
+          request,
+          env,
+          route,
+          perceptionModelAuthz.status,
+          perceptionModelAuthz.status === 403
+            ? 'Forbidden: the provided key is not permitted to use the configured Perception model.'
+            : 'The configured Perception model is not available.',
+          requestId,
+          undefined,
+          undefined,
+          perceptionModelAuthz.status === 403 ? 'gateway_perception_model_forbidden' : 'gateway_perception_model_unavailable',
+        ),
+      };
+    }
+  }
+  const routingModel =
+    imageInputRequired && modelConfig?.catalog.capabilities?.vision !== true ? (configuredPerceptionModel ?? requestedModel) : requestedModel;
+
   const tiers: TierMap<RuntimeNode[]> =
     route === 'openai_images'
       ? {
@@ -450,7 +509,7 @@ async function preflightWithRequestId(
       : config.tiers;
   const requestDescriptor: RequestDescriptor = {
     route: route as 'openai_chat' | 'openai_responses' | 'anthropic_messages' | 'openai_images',
-    model: requestedModel,
+    model: routingModel,
     ...ROUTE_PROTOCOL_SURFACE[route as keyof typeof ROUTE_PROTOCOL_SURFACE],
     bodyChars,
     maxOutputTokens:
@@ -465,15 +524,17 @@ async function preflightWithRequestId(
 
   const feasibility = evaluateRouteFeasibility({
     route,
-    requestedModel,
+    requestedModel: routingModel,
     requestDescriptor,
     tiers,
     env,
   });
   let familyReachable = feasibility.reachable;
+  const fallbackModels = modelFallbackCandidates(routingModel, callableModels, modelsConfig);
+  const executionModels = callableModels;
   if (!familyReachable && route !== 'openai_images') {
-    for (const effectiveModel of modelFallbackCandidates(requestedModel, callableModels, modelsConfig)) {
-      if (effectiveModel === requestedModel) continue;
+    for (const effectiveModel of fallbackModels) {
+      if (effectiveModel === routingModel) continue;
       const effectiveDescriptor = { ...requestDescriptor, model: effectiveModel };
       const candidateFeasibility = evaluateRouteFeasibility({
         route,
@@ -529,7 +590,7 @@ async function preflightWithRequestId(
     tiers,
     policy: requestPolicy,
     failoverBudgetMs,
-    knownModels: callableModels,
+    knownModels: executionModels,
     feasibility,
   };
 }

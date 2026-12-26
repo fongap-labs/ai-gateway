@@ -103,6 +103,7 @@ const wires = [
     protocol: 'openai_chat',
     wire:
       'data: {"model":"physical","choices":[{"delta":{"content":"你好"}}]}\n\n' +
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
       'data: {"usage":{"prompt_tokens":3,"completion_tokens":7}}\n\n' +
       'data: [DONE]\n\n',
     tokens: 'prompt_tokens',
@@ -138,6 +139,35 @@ for (const { protocol, wire, tokens } of wires) {
   assert.equal(callbacks.record.attempts[0].outcome, 'success');
   assert.equal(callbacks.record.deliveries.length, 1);
   assert.equal(callbacks.record.deliveries[0][tokens], 3);
+}
+
+{
+  const invalidFinalFrames = [
+    'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":null}]}\n\n',
+  ];
+  const streamRelays = [trackStreamResponse, relayStreamResponse];
+  for (const finalFrame of invalidFinalFrames) {
+    for (const relay of streamRelays) {
+      const callbacks = counters();
+      const streamEndReasons: Array<string | null> = [];
+      const wire = `${finalFrame}data: [DONE]\n\n`;
+      const tracked = relay(chunkedResponse(wire, 2), {
+        protocol: 'openai_chat',
+        idleTimeoutMs: 1000,
+        onStreamEnd: (_outcome, info) => streamEndReasons.push(info.reason),
+        ...callbacks,
+      });
+      const text = await tracked.text();
+      assert.match(text, /data: \[DONE\]/, 'the gateway must preserve upstream bytes after stream commitment');
+      assert.doesNotMatch(text, /event: error/, 'the gateway must not append an error after the terminal marker');
+      assert.equal(callbacks.record.success, 0);
+      assert.equal(callbacks.record.failure, 1, 'DONE without a non-null finish_reason is not a clean completion');
+      assert.equal(callbacks.record.attempts[0]?.outcome, 'failure');
+      assert.equal(callbacks.record.deliveries.length, 0, 'failed streams do not deliver usage as successful');
+      assert.deepEqual(streamEndReasons, ['missing_finish_reason']);
+    }
+  }
 }
 
 {

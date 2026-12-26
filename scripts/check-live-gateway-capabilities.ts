@@ -16,7 +16,7 @@ const valueOptions = new Set([
 ]);
 for (let index = 2; index < process.argv.length; index++) {
   const arg = process.argv[index];
-  if (arg === '--run-image' || arg === '--run-direct-image' || arg === '--run-auto-image') {
+  if (arg === '--run-image' || arg === '--run-direct-image' || arg === '--run-auto-image' || arg === '--run-delegated-vision') {
     options[arg.slice(2)] = true;
     continue;
   }
@@ -30,7 +30,7 @@ for (let index = 2; index < process.argv.length; index++) {
 }
 if (!options.url || !options['chat-model']) {
   throw new Error(
-    'Usage: node scripts/check-live-gateway-capabilities.ts --url https://gateway.example --chat-model Max [--vision-model Omni] [--run-image --image-model Image-Creator] [--run-direct-image] [--failover-model Code-Max --expect-dispatches 2]',
+    'Usage: node scripts/check-live-gateway-capabilities.ts --url https://gateway.example --chat-model Max [--vision-model Omni] [--run-delegated-vision] [--run-image --image-model Image-Creator] [--run-direct-image] [--failover-model Code-Max --expect-dispatches 2]',
   );
 }
 const base = new URL(options.url);
@@ -106,6 +106,19 @@ try {
       { model: options['vision-model'], messages: [{ role: 'user', content: [{ type: 'text', text: visionQuestion }, challenge.image] }] },
       (reply) => {
         if (!hasChatVisionColor(reply, challenge.color)) throw new Error('Direct vision did not identify the image color.');
+      },
+    );
+  }
+  if (options['run-delegated-vision']) {
+    const visionKey = keyFor(visionGroup);
+    const challenge = nextVisionChallenge();
+    await checkedRequest(
+      'text-to-perception',
+      visionKey,
+      '/v1/chat/completions',
+      { model: options['chat-model'], messages: [{ role: 'user', content: [{ type: 'text', text: visionQuestion }, challenge.image] }] },
+      (reply) => {
+        if (!hasChatVisionColor(reply, challenge.color)) throw new Error('Text-model Perception delegation did not identify the image color.');
       },
     );
   }

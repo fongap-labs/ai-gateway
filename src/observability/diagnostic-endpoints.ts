@@ -2,6 +2,7 @@ import { getProviderProfile } from '../../packages/contracts/provider-profiles.t
 import { snapshotUsageBuffer } from '../../packages/usage-store/buffer.ts';
 import { diagnosticsGroups } from '../config/access-keys.ts';
 import { filterVisibleModels } from '../config/model-visibility.ts';
+import { loadModelsConfig, resolvePerceptionModel } from '../config/models.ts';
 import { loadGatewayConfig } from '../config/nodes.ts';
 import type { RegistryEntry } from '../config/registry.ts';
 import { collectKnownModels, modelRegistryEntry, servesModel } from '../config/registry.ts';
@@ -92,6 +93,8 @@ function buildModelsList(
       ? { authorized: true, allowAll: authResult.allowAll, allowlist: authResult.allowlist }
       : { authorized: false };
   const allowedSet = new Set(filterVisibleModels(logicalNames, filterShape));
+  const allowedModelKeys = new Set([...allowedSet].map((model) => model.toLowerCase()));
+  const modelsConfig = loadModelsConfig(env);
   const data = [...models.values()]
     .sort((a, b) => a.id.localeCompare(b.id))
     .filter((e) => e.apiBackends.size > 0 && e.reg.policy.visibility !== 'internal' && allowedSet.has(e.id))
@@ -104,12 +107,15 @@ function buildModelsList(
       if (reasoningNodes.length > 0 && availableEfforts.size === 0) availableEfforts.add('high');
       const effortLevels = ['low', 'medium', 'high', 'max'].filter((level) => availableEfforts.has(level));
       const hasNativeReasoning = e.reg.catalog.capabilities.reasoning || reasoningNodes.length > 0;
+      const perceptionModel = e.reg.catalog.capabilities.vision ? e.id : resolvePerceptionModel(modelsConfig, e.id);
       const supportsVision =
-        e.reg.catalog.capabilities.vision === true &&
+        !!perceptionModel &&
+        allowedModelKeys.has(perceptionModel.toLowerCase()) &&
+        modelRegistryEntry(env, perceptionModel).catalog.capabilities.vision === true &&
         perceptionReady &&
         nodes.some(
           (node) =>
-            servesModel(node, e.id, logicalNames) &&
+            servesModel(node, perceptionModel, logicalNames) &&
             getProviderProfile(node.provider).imageInput &&
             ((node.protocol === 'openai' && (node.surfaces.includes('chat_completions') || node.surfaces.includes('responses'))) ||
               (node.protocol === 'anthropic' && node.surfaces.includes('messages'))),

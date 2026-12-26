@@ -5,12 +5,35 @@ import type { GatewayEnv } from '../../packages/contracts/runtime.ts';
 import { loadModelsConfig } from '../../src/config/models.ts';
 import { corsHeaders, readBodyTextBounded } from '../../src/protocol/http.ts';
 import { extractOpenAITextContent, synthesizeSseFromCompletion } from '../../src/protocol/openai.ts';
-import type { AuthResult } from '../../src/types/request.ts';
+import type { AuthResult, RequestMetricsContext } from '../../src/types/request.ts';
 import { authorizeModel, resolveClientModel } from './policy/model-authz.ts';
 import { gatewayError } from './response/errors.ts';
 
 const IMAGE_TOOL_NAME = 'generate_image';
 const MAX_IMAGE_TOOL_REPLY = 8 * 1024 * 1024;
+const REQUEST_DIAGNOSTIC_HEADERS = [
+  'x-request-id',
+  'x-gateway-attempts',
+  'x-gateway-dispatches',
+  'x-gateway-failover',
+  'x-gateway-node',
+  'x-gateway-tier',
+] as const;
+
+function preserveToolErrorDiagnostics(error: Response, source?: Response, requestMetrics?: RequestMetricsContext): Response {
+  if (!source && !requestMetrics?.failover) return error;
+  const headers = new Headers(error.headers);
+  for (const name of REQUEST_DIAGNOSTIC_HEADERS) {
+    const value = source?.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  if (requestMetrics?.failover) {
+    headers.set('x-gateway-dispatches', String(requestMetrics.dispatches));
+    headers.set('x-gateway-attempts', String(requestMetrics.logicalAttempts));
+    headers.set('x-gateway-failover', 'true');
+  }
+  return new Response(error.body, { status: error.status, statusText: error.statusText, headers });
+}
 
 export function isExplicitImageToolCall(body: Record<string, unknown>): boolean {
   const choice = body.tool_choice;
@@ -32,6 +55,7 @@ export async function runExplicitImageTool({
   knownModels,
   requestedModel,
   requestId,
+  requestMetrics,
   execute,
 }: {
   request: Request;
@@ -41,10 +65,13 @@ export async function runExplicitImageTool({
   knownModels: ReadonlySet<string>;
   requestedModel: string;
   requestId: string;
+  requestMetrics?: RequestMetricsContext;
   execute: (subrequest: Request) => Promise<Response>;
 }): Promise<Response> {
-  const fail = (status: number, message: string, code: string) =>
-    gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code);
+  const fail = (status: number, message: string, code: string, source?: Response) => {
+    const error = gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code);
+    return preserveToolErrorDiagnostics(error, source, requestMetrics);
+  };
 
   if (auth.mode !== 'grouped' || !auth.authorized || auth.group !== 'AGENT') {
     return fail(403, 'Image generation requires the authorized AGENT tool key.', 'gateway_image_tool_unauthorized');
@@ -109,11 +136,11 @@ export async function runExplicitImageTool({
     return fail(502, 'Image tool result is unknown and must not be retried automatically.', 'gateway_image_tool_outcome_unknown');
   }
   if (!response.ok) {
-    return fail(502, 'Image generation failed; automatic replay disabled.', 'gateway_image_tool_failed');
+    return fail(502, 'Image generation failed; automatic replay disabled.', 'gateway_image_tool_failed', response);
   }
   const result = await readBodyTextBounded(response, MAX_IMAGE_TOOL_REPLY);
   if (result.isTruncated || !result.text) {
-    return fail(502, 'Image tool reply is missing or too large.', 'gateway_image_tool_reply_invalid');
+    return fail(502, 'Image tool reply is missing or too large.', 'gateway_image_tool_reply_invalid', response);
   }
   let image: unknown;
   try {
@@ -121,30 +148,105 @@ export async function runExplicitImageTool({
     image = json.data?.[0]?.b64_json;
   } catch {}
   if (typeof image !== 'string' || !image || image.length > MAX_IMAGE_TOOL_REPLY) {
-    return fail(502, 'Image tool returned no valid image.', 'gateway_image_tool_reply_invalid');
+    return fail(502, 'Image tool returned no valid image.', 'gateway_image_tool_reply_invalid', response);
   }
   const mediaType = generatedImageMime(image);
   if (!mediaType) {
-    return fail(502, 'Image tool returned unsupported or invalid image data.', 'gateway_image_tool_reply_invalid');
+    return fail(502, 'Image tool returned unsupported or invalid image data.', 'gateway_image_tool_reply_invalid', response);
   }
   const content = `![Generated image](data:${mediaType};base64,${image})`;
-  const completion = {
-    id: `chatcmpl-image-${crypto.randomUUID()}`,
-    object: 'chat.completion',
-    created: Math.floor(Date.now() / 1000),
+  const finalBody: Record<string, unknown> = {
+    ...body,
     model: requestedModel,
-    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    messages: [
+      ...messages,
+      { role: 'user', content: 'The image generation completed successfully. Write the final response to the original request.' },
+    ],
+    stream: false,
   };
+  delete finalBody.tools;
+  delete finalBody.tool_choice;
+  delete finalBody.stream_options;
+  const finalMetadata =
+    finalBody.metadata && typeof finalBody.metadata === 'object' && !Array.isArray(finalBody.metadata)
+      ? { ...(finalBody.metadata as Record<string, unknown>) }
+      : undefined;
+  if (finalMetadata) {
+    delete finalMetadata.aig_image_model;
+    delete finalMetadata.aig_image_size;
+    if (Object.keys(finalMetadata).length) finalBody.metadata = finalMetadata;
+    else delete finalBody.metadata;
+  }
+  let textResponse: Response;
+  try {
+    textResponse = await execute(
+      new Request(new URL('/v1/chat/completions', request.url), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(finalBody),
+        signal: request.signal,
+      }),
+    );
+  } catch {
+    return fail(
+      502,
+      'Image generation completed, but the text model could not prepare a final reply; automatic image replay is disabled.',
+      'gateway_image_tool_final_reply_failed',
+    );
+  }
+  if (!textResponse.ok) {
+    return fail(
+      502,
+      'Image generation completed, but the text model could not prepare a final reply; automatic image replay is disabled.',
+      'gateway_image_tool_final_reply_failed',
+      textResponse,
+    );
+  }
+  const finalResult = await readBodyTextBounded(textResponse, MAX_IMAGE_TOOL_REPLY);
+  if (finalResult.isTruncated || !finalResult.text) {
+    return fail(502, 'The final text-model reply is missing or too large.', 'gateway_image_tool_final_reply_invalid', textResponse);
+  }
+  let completion: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(finalResult.text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+    completion = parsed as Record<string, unknown>;
+  } catch {
+    return fail(502, 'The final text-model reply is invalid.', 'gateway_image_tool_final_reply_invalid', textResponse);
+  }
+  const choice = Array.isArray(completion.choices) ? completion.choices[0] : null;
+  const message = choice && typeof choice === 'object' ? (choice as Record<string, unknown>).message : null;
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return fail(502, 'The final text-model reply has no assistant message.', 'gateway_image_tool_final_reply_invalid', textResponse);
+  }
+  const finalMessage = message as Record<string, unknown>;
+  const finalText = finalMessage.content;
+  finalMessage.content =
+    typeof finalText === 'string'
+      ? finalText
+        ? `${finalText}\n\n${content}`
+        : content
+      : Array.isArray(finalText)
+        ? [...finalText, { type: 'text', text: content }]
+        : content;
+  completion.model = requestedModel;
+  const extraHeaders: Record<string, string> = {
+    'x-gateway-image-tool': 'true',
+    'cache-control': 'no-store',
+    'x-request-id': requestId,
+  };
+  for (const name of ['x-gateway-attempts', 'x-gateway-dispatches', 'x-gateway-failover', 'x-gateway-node', 'x-gateway-tier']) {
+    const value = textResponse.headers.get(name);
+    if (value) extraHeaders[name] = value;
+  }
   if (body.stream === true) {
-    return synthesizeSseFromCompletion(completion, env, request, { 'x-gateway-image-tool': 'true', 'cache-control': 'no-store' });
+    return synthesizeSseFromCompletion(completion, env, request, extraHeaders);
   }
   return new Response(JSON.stringify(completion), {
     status: 200,
     headers: {
       'content-type': 'application/json;charset=UTF-8',
-      'cache-control': 'no-store',
-      'x-gateway-image-tool': 'true',
-      'x-request-id': requestId,
+      ...extraHeaders,
       ...corsHeaders(request, env),
     },
   });
@@ -175,6 +277,7 @@ export async function runAutomaticImageTool({
   knownModels,
   requestedModel,
   requestId,
+  requestMetrics,
   deadlineMs,
   executeChat,
   executeImage,
@@ -186,12 +289,17 @@ export async function runAutomaticImageTool({
   knownModels: ReadonlySet<string>;
   requestedModel: string;
   requestId: string;
+  requestMetrics?: RequestMetricsContext;
   deadlineMs: number;
   executeChat: (request: Request) => Promise<Response>;
   executeImage: (request: Request) => Promise<Response>;
 }): Promise<Response> {
   const fail = (status: number, message: string, code: string) =>
-    gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code);
+    preserveToolErrorDiagnostics(
+      gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code),
+      undefined,
+      requestMetrics,
+    );
   if (!auth.authorized || auth.mode !== 'grouped' || auth.group !== 'AGENT') {
     return fail(403, 'Automatic image tools require an AGENT key.', 'gateway_image_tool_unauthorized');
   }
@@ -252,13 +360,19 @@ export async function runAutomaticImageTool({
   const message = choice && typeof choice === 'object' ? (choice as Record<string, unknown>).message : null;
   const calls = message && typeof message === 'object' ? (message as Record<string, unknown>).tool_calls : null;
   if (!Array.isArray(calls) || calls.length === 0) {
-    if (body.stream === true) return synthesizeSseFromCompletion(completion, env, request);
+    const gatewayHeaders: Record<string, string> = {};
+    for (const name of ['x-gateway-attempts', 'x-gateway-dispatches', 'x-gateway-failover', 'x-gateway-node', 'x-gateway-tier']) {
+      const value = decision.headers.get(name);
+      if (value) gatewayHeaders[name] = value;
+    }
+    if (body.stream === true) return synthesizeSseFromCompletion(completion, env, request, gatewayHeaders);
     return new Response(result.text, {
       status: 200,
       headers: {
         'content-type': 'application/json;charset=UTF-8',
         'cache-control': 'no-store',
         'x-request-id': requestId,
+        ...gatewayHeaders,
         ...corsHeaders(request, env),
       },
     });
@@ -302,6 +416,7 @@ export async function runAutomaticImageTool({
     knownModels,
     requestedModel,
     requestId,
+    requestMetrics,
     execute: executeImage,
   });
 }

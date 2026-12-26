@@ -6,6 +6,7 @@ const ALLOWED_ENTRY_FIELDS = new Set([
   'fallback',
   'fallback_mode',
   'fallback_attempt_caps',
+  'perception_model',
   'capabilities',
   'reasoning_efforts',
   'modalities',
@@ -32,6 +33,7 @@ export type ModelRuntimePolicy = {
   fallback?: string[];
   fallback_mode?: 'one_way' | 'recheck';
   fallback_attempt_caps?: number[];
+  perception_model?: string;
   visibility: string;
   ui_visible: boolean;
   display_order: number;
@@ -52,6 +54,15 @@ export function loadModelsConfig(env: Record<string, unknown>): Record<string, M
 
 export function getModelsConfigDiagnostics(env: Record<string, unknown>): string[] {
   return analyzeModels(env).errors;
+}
+
+export function resolvePerceptionModel(models: Record<string, ModelEntry>, requestedModel: string): string | null | undefined {
+  const source = Object.entries(models).find(([name]) => name.toLowerCase() === requestedModel.toLowerCase())?.[1];
+  const configured = source?.policy.perception_model;
+  if (!configured) return undefined;
+  const target = Object.entries(models).find(([name]) => name.toLowerCase() === configured.toLowerCase());
+  if (target?.[1].catalog.capabilities?.vision !== true) return null;
+  return target[0];
 }
 
 function analyzeModels(env: Record<string, unknown>): { models: Record<string, ModelEntry>; errors: string[] } {
@@ -143,6 +154,14 @@ function analyzeModels(env: Record<string, unknown>): { models: Record<string, M
         }
         if ((fallbackMode !== undefined || fallbackCaps !== undefined) && !Array.isArray(declaredFallback)) {
           errors.push(`AIG_MODELS_CONFIG: model "${name}": fallback must be declared when configuring fallback behavior`);
+        }
+        const perceptionModel = cfg.perception_model;
+        if (perceptionModel !== undefined) {
+          if (typeof perceptionModel !== 'string' || !perceptionModel.trim() || perceptionModel.trim().toLowerCase() === name.trim().toLowerCase()) {
+            errors.push(`AIG_MODELS_CONFIG: model "${name}": perception_model must name a different non-empty logical model`);
+          } else {
+            policy.perception_model = perceptionModel.trim();
+          }
         }
         const vis = cfg.visibility;
         if (vis !== undefined) {
@@ -249,6 +268,15 @@ function analyzeModels(env: Record<string, unknown>): { models: Record<string, M
   }
   const known = new Set(Object.keys(models).map((name) => name.toLowerCase()));
   for (const [name, entry] of Object.entries(models)) {
+    const perceptionModel = entry.policy.perception_model;
+    if (perceptionModel) {
+      const target = Object.entries(models).find(([candidate]) => candidate.toLowerCase() === perceptionModel.toLowerCase());
+      if (!target) {
+        errors.push(`AIG_MODELS_CONFIG: model "${name}": perception_model "${perceptionModel}" is not declared`);
+      } else if (target[1].catalog.capabilities?.vision !== true) {
+        errors.push(`AIG_MODELS_CONFIG: model "${name}": perception_model "${perceptionModel}" must declare capabilities.vision=true`);
+      }
+    }
     for (const target of entry.policy.fallback ?? []) {
       if (!known.has(target.toLowerCase())) {
         errors.push(`AIG_MODELS_CONFIG: model "${name}": fallback target "${target}" is not declared`);

@@ -45,6 +45,7 @@
   },
   "Code-Max": {
     "policy": "normal",
+    "perception_model": "Omni-Max",
     "fallback": [
       "Code-Pro",
       "Code-Ultra"
@@ -57,8 +58,45 @@
       "Code-Pro"
     ]
   },
-  "Omni": {
+  "Omni-Max": {
     "policy": "normal",
+    "fallback": [
+      "Omni-Pro",
+      "Omni-Air"
+    ],
+    "capabilities": {
+      "vision": true
+    },
+    "modalities": {
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ]
+    }
+  },
+  "Omni-Pro": {
+    "policy": "normal",
+    "fallback": [
+      "Omni-Air"
+    ],
+    "capabilities": {
+      "vision": true
+    },
+    "modalities": {
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ]
+    }
+  },
+  "Omni-Air": {
+    "policy": "fast",
     "fallback": [],
     "capabilities": {
       "vision": true

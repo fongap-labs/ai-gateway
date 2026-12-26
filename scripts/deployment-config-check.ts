@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { detectRoute } from '../apps/gateway/policy/router.ts';
 import { preflight } from '../apps/gateway/preflight.ts';
 import { redistributeUnusedTierAttempts } from '../apps/gateway/scheduling/tier-policy.ts';
+import { RUNTIME_VAR_NAMES } from '../packages/config-core/runtime-vars.ts';
 import { KEY_GROUPS } from '../src/config/access-keys.ts';
 import {
   confirmPublishedIdentity,
@@ -54,9 +55,8 @@ const quotedPunctuation = JSON.stringify({ description: 'literal 、， punctuat
 assert.equal(normalizeNodeConfigJsonText(quotedPunctuation), quotedPunctuation, 'quoted strings must remain byte-for-byte unchanged');
 
 assert.equal(DEFAULT_OPTIMAL_VARS.AIG_REQUEST_ADMISSION, 'true');
-assert.equal(DEFAULT_OPTIMAL_VARS.AIG_ISOLATE_MAX_IN_FLIGHT, undefined, 'deploy must not inject a hidden concurrency cap');
-assert.equal(buildWranglerConfig({}).vars.AIG_ISOLATE_MAX_IN_FLIGHT, undefined, 'unconfigured concurrency cap must remain absent');
-assert.equal(buildWranglerConfig({ AIG_ISOLATE_MAX_IN_FLIGHT: '6' }).vars.AIG_ISOLATE_MAX_IN_FLIGHT, '6', 'explicit concurrency cap must win');
+assert.equal(RUNTIME_VAR_NAMES.includes('AIG_ISOLATE_MAX_IN_FLIGHT'), false, 'unsupported concurrency cap must not be a runtime variable');
+assert.equal(buildWranglerConfig({}).vars.AIG_ISOLATE_MAX_IN_FLIGHT, undefined, 'deploy must not inject an unused concurrency cap');
 assert.equal(config.keep_vars, true);
 assert.equal(config.main, 'src/index.ts');
 assert.equal(config.secrets, undefined);
@@ -670,7 +670,15 @@ for (const n of tier1) {
   assert.equal(Object.hasOwn(n, 'surfaces'), false, 'surfaces belong to Provider profile, not node JSON');
   assert.equal(Array.isArray(n.models), false, 'models must use current object mapping');
 }
-JSON.parse(read('config/models.example.json'));
+const modelsExample = JSON.parse(read('config/models.example.json'));
+assert.equal(modelsExample['Code-Max']?.perception_model, 'Omni-Max');
+assert.deepEqual(modelsExample['Omni-Max']?.fallback, ['Omni-Pro', 'Omni-Air']);
+for (const model of ['Omni-Max', 'Omni-Pro', 'Omni-Air']) {
+  assert.equal(modelsExample[model]?.capabilities?.vision, true, `${model} must be declared as vision-capable`);
+}
+assert.equal(modelsExample['Image-Creator']?.visibility, 'internal');
+assert.ok(modelsExample['Image-Creator']?.modalities?.input?.includes('text'));
+assert.ok(modelsExample['Image-Creator']?.modalities?.output?.includes('image'));
 const policiesExample = JSON.parse(read('config/policies.example.json'));
 assert.equal(JSON.stringify(policiesExample).includes('budget_split'), false, 'policy example must not reintroduce alternate tier allocation');
 const accessExample = JSON.parse(read('config/access-keys.example.json'));
@@ -678,6 +686,7 @@ const groupKeyName = new RegExp(`^AIG_ACCESS_KEY_(${accessGroupPattern})$`);
 const groupModelsName = new RegExp(`^AIG_ACCESS_MODELS_(${accessGroupPattern})$`);
 assert.ok(Object.keys(accessExample).some((name) => groupKeyName.test(name)));
 assert.ok(Object.keys(accessExample).some((name) => groupModelsName.test(name)));
+assert.deepEqual(accessExample.AIG_ACCESS_MODELS_AGENT.split(','), ['code-max', 'omni-max', 'omni-pro', 'omni-air', 'image-creator']);
 
 const srcFiles = [];
 function walk(dir) {
@@ -700,10 +709,13 @@ assert.equal(buildWranglerConfig({ AIG_STREAM_MAX_ATTEMPTS: '4' }).vars.AIG_STRE
 assert.equal(buildWranglerConfig({}).vars.AIG_STREAM_MAX_ATTEMPTS, '8');
 assert.equal(buildWranglerConfig({}).vars.AIG_NONSTREAM_MAX_ATTEMPTS, '8');
 
-const policy = { maxAttempts: 5, tierAttempts: null };
+const policy = { maxAttempts: 5, tierAttempts: null, tier2DefaultAttempts: 5 };
 assert.deepEqual(redistributeUnusedTierAttempts({ 1: 3, 2: 1 }, 1, 2, policy), { 1: 3, 2: 3 });
 assert.deepEqual(redistributeUnusedTierAttempts({ 1: 3, 2: 1 }, 2, 2, policy), { 1: 3, 2: 1 });
-assert.deepEqual(redistributeUnusedTierAttempts({ 1: 3, 2: 1 }, 1, 2, { maxAttempts: 5, tierAttempts: { tier2: 1 } }), { 1: 3, 2: 1 });
+assert.deepEqual(redistributeUnusedTierAttempts({ 1: 3, 2: 1 }, 1, 2, { maxAttempts: 5, tierAttempts: { tier2: 1 }, tier2DefaultAttempts: 5 }), {
+  1: 3,
+  2: 1,
+});
 assert.deepEqual(redistributeUnusedTierAttempts({ 1: 3, 2: 1 }, 1, 0, policy), { 1: 3, 2: 1 });
 assert.throws(() => assertNodesArray([{ id: 'sub', provider: 'anthropic', auth: 'oauth', models: {} }], 'tier-2', 2), /obsolete subscription auth/);
 

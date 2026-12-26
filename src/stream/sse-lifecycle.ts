@@ -17,6 +17,8 @@ export class SseLifecycleObserver {
   private overflowedFrame = false;
   private _observationTruncated = false;
   private _incompleteResponse = false;
+  private _missingFinishReason = false;
+  private openAIChatFinishReasonSeen = false;
   private _malformedEvent = false;
   private _bytesAfterTerminal = false;
   private pending = new Uint8Array(0);
@@ -55,6 +57,10 @@ export class SseLifecycleObserver {
 
   get incompleteResponse(): boolean {
     return this._incompleteResponse;
+  }
+
+  get missingFinishReason(): boolean {
+    return this._missingFinishReason;
   }
 
   get malformedEvent(): boolean {
@@ -318,6 +324,7 @@ export class SseLifecycleObserver {
     const eventSuccess =
       (this.protocol === 'openai_responses' && eventName === 'response.completed') || (this.protocol === 'anthropic' && eventName === 'message_stop');
     if (this.protocol === 'openai_chat' && data.trim() === '[DONE]') {
+      if (this._terminal !== 'failure' && !this.openAIChatFinishReasonSeen) this._missingFinishReason = true;
       this._terminal = 'success';
       return;
     }
@@ -327,6 +334,7 @@ export class SseLifecycleObserver {
       try {
         const payload = JSON.parse(data) as Record<string, unknown>;
         if (payload && typeof payload === 'object') {
+          if (this.protocol === 'openai_chat' && hasOpenAIChatFinishReason(payload)) this.openAIChatFinishReasonSeen = true;
           this._unsafeToolUse ||= containsToolInvocation(payload);
           this._incompleteResponse ||= containsIncompleteResponse(payload);
           const reported =
@@ -403,4 +411,13 @@ function containsIncompleteResponse(value: unknown): boolean {
     if (containsIncompleteResponse(child)) return true;
   }
   return false;
+}
+
+function hasOpenAIChatFinishReason(payload: Record<string, unknown>): boolean {
+  if (!Array.isArray(payload.choices)) return false;
+  return payload.choices.some((choice) => {
+    if (choice === null || typeof choice !== 'object' || Array.isArray(choice)) return false;
+    const finishReason = (choice as Record<string, unknown>).finish_reason;
+    return typeof finishReason === 'string' && finishReason.length > 0;
+  });
 }

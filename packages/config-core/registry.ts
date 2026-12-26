@@ -19,6 +19,7 @@ export type ResolvedModelCatalog = {
 
 export type ResolvedModelPolicy = {
   policy: string;
+  perception_model?: string;
   visibility: string;
   display_order: number;
   group: string;
@@ -45,6 +46,7 @@ function resolveCatalog(facts: ModelCatalogFacts): ResolvedModelCatalog {
 function resolvePolicy(entryPolicy: ModelRuntimePolicy): ResolvedModelPolicy {
   return {
     policy: entryPolicy.policy || DEFAULT_POLICY,
+    ...(entryPolicy.perception_model ? { perception_model: entryPolicy.perception_model } : {}),
     visibility: entryPolicy.visibility || DEFAULT_VISIBILITY,
     display_order: entryPolicy.display_order !== undefined ? entryPolicy.display_order : DEFAULT_DISPLAY_ORDER,
     group: entryPolicy.group !== undefined ? entryPolicy.group : DEFAULT_GROUP,

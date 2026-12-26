@@ -348,7 +348,7 @@ export async function dispatchInferenceAttempt(
   }
   if (!upstream.ok) {
     detach();
-    const errorText = await safeReadErrorBody(upstream, 4096, c.attemptDeadlineMs);
+    const errorText = await safeReadErrorBody(upstream, 4096, Math.min(c.attemptDeadlineMs, Date.now() + 100));
     const classified = classifyUpstreamStatus(upstream.status, upstream.headers, env, undefined, errorText);
     recordUndeliveredUpstreamAttempt(c, node, reportedUsageFromJsonText(errorText));
     recordOutcome(state, node, classified, c, { latencyMs: c.headersMs, status: upstream.status, diagnostic: errorText });

@@ -1,3 +1,5 @@
+import type { RequestMetricsContext } from '../../../src/types/request.ts';
+
 export const TIER_ORDER: readonly [1, 2] = [1, 2];
 
 export type DetectedRoute =
@@ -17,6 +19,8 @@ export type RequestRouteContext = {
   pathname: string;
   route: DetectedRoute;
   logicalRequestStartMs?: number;
+  requestId?: string;
+  requestMetrics?: RequestMetricsContext;
 };
 
 export function normalizePath(pathname: string | undefined): string {

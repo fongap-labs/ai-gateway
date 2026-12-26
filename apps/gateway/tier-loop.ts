@@ -234,7 +234,7 @@ export async function runTierLoop(
       if (outcome.stop) break;
     }
     if (!overrideTierCaps && usedInTier < cap) {
-      redistributeUnusedTierAttempts(tierCaps, tierNumber, cap - usedInTier, policy);
+      redistributeUnusedTierAttempts(tierCaps, tierNumber, cap - usedInTier, policy, state.tierAttemptsUsed);
     }
   }
   if (retryBudgetDenial) {

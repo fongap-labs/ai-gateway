@@ -202,6 +202,7 @@ async function readCachedResponseBytes(
     (observer.terminal !== 'success' ||
       observer.unsafeToolUse ||
       observer.incompleteResponse ||
+      observer.missingFinishReason ||
       observer.observationTruncated ||
       observer.malformedEvent ||
       observer.bytesAfterTerminal)
