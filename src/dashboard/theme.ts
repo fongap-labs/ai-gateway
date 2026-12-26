@@ -43,7 +43,8 @@ header{padding:18px 0}
 .brand-slogan{font-size:11px;color:var(--ink-3)}
 .github,.theme-toggle,.filter-tabs button,.idle-toggle,.copy,.model-select select{border:1px solid var(--card-border);background:var(--surface);border-radius:8px;padding:7px 10px;white-space:nowrap;font-size:12px}
 .github{display:flex;align-items:center;gap:6px;color:var(--ink-2)}
-.theme-toggle:hover,.idle-toggle:hover,.copy:hover,.filter-tabs button:hover{background:var(--brand-soft);color:var(--brand)}
+.github:hover,.theme-toggle:hover,.idle-toggle:hover,.copy:hover,.filter-tabs button:hover{background:var(--brand-soft);color:var(--brand)}
+.github:hover{text-decoration:none}
 .status-panel,.stat,.composition-card,.usage-panel,.quick-card,.fallback-card{border:1px solid var(--card-border);background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
 .badge{display:inline-flex;align-items:center;background:var(--brand-soft);color:var(--brand);border-radius:6px;padding:3px 7px;font-size:11px;white-space:nowrap;font-weight:550}
 .badge.warning{color:var(--amber);background:var(--amber-soft)}
@@ -93,8 +94,8 @@ section{padding-top:22px}
 .inline-heading{align-items:center}.inline-heading .panel-title{flex:none}.inline-heading .panel-note{text-align:right;min-width:0}
 .activity-summary{white-space:normal;text-align:right}
 .calendar-main{display:flex;align-items:center;flex:1;min-width:0;padding:8px 0}
-.heatmap-wrap{display:grid;grid-template-columns:22px repeat(var(--week-count,52),minmax(0,10px));grid-template-rows:auto repeat(7,auto);gap:var(--cell-gap);width:100%;min-width:0;--cell-gap:2px}
-.months{display:grid;grid-template-columns:repeat(var(--week-count,52),minmax(0,10px));gap:var(--cell-gap);width:100%;min-width:0}
+.heatmap-wrap{display:grid;grid-template-columns:22px repeat(var(--week-count,52),minmax(0,1fr));grid-template-rows:auto repeat(7,auto);gap:var(--cell-gap);width:100%;min-width:0;--cell-gap:2px}
+.months{display:grid;grid-template-columns:repeat(var(--week-count,52),minmax(0,1fr));gap:var(--cell-gap);width:100%;min-width:0}
 .months{grid-column:2/-1;grid-row:1;font-size:10px;color:var(--ink-3);line-height:1.2;min-height:13px}
 .months span{grid-row:1;white-space:nowrap}
 .heatmap,.weekdays{display:contents}
@@ -146,7 +147,7 @@ footer{padding:30px 0;color:var(--ink-3);font-size:12px}
   .mr-status-cell{grid-column:1/-1}.mr-p50-val::before,.mr-p95-val::before,.mr-samples::before{display:block;color:var(--ink-3);font-size:10px}
   .mr-p50-val::before{content:"P50 (TTFT)"}.mr-p95-val::before{content:"P95 (TTFT)"}.mr-samples::before{content:"样本数"}
   .stat-row,.composition-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.stat{padding:14px}
-  .heatmap-wrap{--cell-gap:1px;grid-template-columns:14px repeat(var(--week-count,52),minmax(0,10px))}.months{font-size:8px}.weekdays span{font-size:7px;padding-right:2px}
+  .heatmap-wrap{--cell-gap:1px;grid-template-columns:14px repeat(var(--week-count,52),minmax(0,1fr))}.months{font-size:8px}.weekdays span{font-size:7px;padding-right:2px}
   .calendar-footer{flex-wrap:wrap;min-height:0}.legend .heat-swatch{width:9px;height:9px}
   .code-card{flex-direction:column}.code-card pre{width:100%}.copy{align-self:flex-end}
 }
