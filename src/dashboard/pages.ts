@@ -124,17 +124,18 @@ document.body.appendChild(tipEl);
 var tipSel='[data-tooltip]';
 function showTip(target){
   var text=target.getAttribute('data-tooltip');if(!text)return;
-  if(target.classList.contains('cell')){var reading=document.getElementById('calendar-reading');if(reading)reading.textContent=text.replace(/\\n/g,' · ');return;}
+  var cell=target.classList.contains('cell');
+  if(cell){var reading=document.getElementById('calendar-reading');if(reading)reading.textContent=text;}
   tipEl.textContent=text;tipEl.classList.add('show');
   var r=target.getBoundingClientRect();
   var tw=tipEl.offsetWidth,th=tipEl.offsetHeight;
-  var left=r.left+r.width/2-tw/2;var top=r.bottom+8;
+  var left=r.left+r.width/2-tw/2;var top=cell?r.top-th-8:r.bottom+8;
   if(top+th>window.innerHeight-4)top=r.top-th-8;
   if(top<4)top=4;
   if(left<4)left=4;
   if(left+tw>window.innerWidth-4)left=window.innerWidth-tw-4;
   var section=target.closest('section')||target.closest('.heatmap-wrap');
-  if(section){
+  if(section&&!cell){
     var sr=section.getBoundingClientRect();
     if(top<sr.top)top=sr.top+4;
     if(top+th>sr.bottom)top=sr.bottom-th-4;
@@ -153,7 +154,7 @@ root.addEventListener('mouseout',function(e){
 root.addEventListener('focusin',function(e){
   var t=e.target.closest&&e.target.closest(tipSel);if(t)showTip(t);
 });
-window.addEventListener('scroll',hideTip,{passive:true});
+window.addEventListener('scroll',hideTip,{passive:true,capture:true});
 root.addEventListener('focusout',function(e){
   var t=e.target.closest&&e.target.closest(tipSel);if(t)hideTip();
 });
@@ -207,11 +208,7 @@ export async function dashboardResponse(request: Request, env: Record<string, un
     const modelsResult = renderModels(models, ttft, responseLatency);
     const usageHtml = await usageSection(gatewayEnv, now, stats, officialNames);
     const quickHtml = quickStartSection({ apiBase, models: models.models.map((m) => m.id) });
-    const stateText = modelsResult.available > 0 ? '核心服务可用' : models.models.length > 0 ? '暂无可用服务证据' : '暂无模型状态';
-    const summary = `<div class="wrap"><div class="summary-bar"><div><strong><i class="mr-dot${modelsResult.available > 0 ? '' : ' muted'}"></i>${stateText}</strong><p class="panel-note">构建 <a href="${docUrl}">${escapeHtml(docLabel)}</a> · Tier 1 免费额度 → Tier 2 付费 Token</p></div><div class="summary-badges"><span class="badge">活跃/可用模型 ${modelsResult.active}/${modelsResult.available}</span><span class="badge">24h 窗口（UTC）</span></div></div></div>`;
-
     const body = [
-      summary,
       '<section id="status">',
       '  <div class="wrap">',
       '    <div class="section-head">',

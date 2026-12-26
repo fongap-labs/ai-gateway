@@ -42,6 +42,8 @@ Provider 默认 surface：`anthropic` → `messages`；`openai` → `chat_comple
 
 ## 运行时变量
 
+Token 模型明细按实际记录全量聚合，不再抽样。历史配置 `AIG_TOKEN_D1_SAMPLE_PCT` 仅为兼容既有部署，取值不再影响统计；先前未记录的模型明细无法补算。仪表盘近 7 天模型排名在明细与同期全局统计对账一致后展示。
+
 当前数值型可调参数：
 
 ```text

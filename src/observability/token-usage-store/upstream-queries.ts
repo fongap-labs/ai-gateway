@@ -212,12 +212,11 @@ async function loadUpstreamSummaryInternal(
   env: GatewayEnv,
   now: number,
   readDashboardRows?: () => Promise<UpstreamDashboardHourlyRow[] | null>,
-  dashboardUtcToday = false,
 ): Promise<UpstreamSummaryResult> {
   await flushBeforeRead();
   const d1 = tokenStatsD1(env);
   if (!d1) return null;
-  const todayStart = normalizeHour(dashboardUtcToday ? Math.floor(now / DAY_MS) * DAY_MS : utc8DayStartUtcMs(now));
+  const todayStart = normalizeHour(utc8DayStartUtcMs(now));
   const h24Start = normalizeHour(now - 24 * HOUR_MS);
   const d7Start = normalizeHour(now - 7 * DAY_MS);
 
@@ -460,16 +459,11 @@ export async function loadUpstreamDashboardStats(
   now: number = Date.now(),
 ): Promise<{ summary: UpstreamSummaryResult; daily: UpstreamDailyResult }> {
   let daily: UpstreamDailyResult = null;
-  const summary = await loadUpstreamSummaryInternal(
-    env,
-    now,
-    async () => {
-      const result = await readUpstreamDaily(env, startDayIso, now, true);
-      daily = result.daily;
-      return result.summaryRows;
-    },
-    true,
-  );
+  const summary = await loadUpstreamSummaryInternal(env, now, async () => {
+    const result = await readUpstreamDaily(env, startDayIso, now, true);
+    daily = result.daily;
+    return result.summaryRows;
+  });
   return { summary, daily };
 }
 

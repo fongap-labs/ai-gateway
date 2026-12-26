@@ -27,6 +27,6 @@ export function quickStartSection({ apiBase, models = [] }: { apiBase: string; m
     <div class="section-head"><h2 class="section-title">快速接入</h2><label class="model-select">示例模型 <select id="example-model"${models.length ? '' : ' disabled'}>${models.length ? models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') : '<option>暂无可用示例</option>'}</select></label></div>
     <div class="quick-card"><div class="tabs" role="tablist" aria-label="接入协议">${tabs}</div>
     ${snippetPane('openai', true, openai)}${snippetPane('anthropic', false, anthropic)}${snippetPane('health', false, health)}
-    <a class="ready-link" href="/health/ready">/health/ready ↗</a></div>
+    </div>
   </div></section>`;
 }
