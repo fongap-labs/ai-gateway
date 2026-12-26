@@ -69,7 +69,7 @@ jobs:
             --arg head_ref "$MERGE_GROUP_HEAD_REF" \
             --arg head_sha "$MERGE_GROUP_HEAD_SHA" \
             --arg base_sha "$MERGE_GROUP_BASE_SHA" \
-            '{event_type:"run-central-ci-merge-group",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,target_branch:$target_branch,head_ref:$head_ref,head_sha:$head_sha,merge_group_base_sha:$base_sha}}')"
+            '{event_type:"run-central-ci-merge-group",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,target_branch:$target_branch,head_ref:$head_ref,head_sha:$head_sha,merge_group_base_sha:$base_sha,source:"event"}}')"
           curl -fsS --retry 2 --retry-delay 1 \
             --request POST \
             --header "Authorization: Bearer $AW_DISPATCH_TOKEN" \
@@ -95,6 +95,7 @@ jobs:
           AW_DISPATCH_TOKEN: ${{ secrets.AW_DISPATCH_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REQUEST_ID: pr-${{ github.repository_id }}-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           TARGET_TOKEN: ${{ github.token }}
@@ -190,6 +191,8 @@ jobs:
             jq -cn \
               --arg request_id "$REQUEST_ID" \
               --arg repository "$REPOSITORY" \
+              --arg head_sha "$HEAD_SHA" \
+              --arg target_branch "$TARGET_BRANCH" \
               --argjson pr_number "$PR_NUMBER" \
               '{
                 event_type: "run-pr-governance",
@@ -197,7 +200,9 @@ jobs:
                   schema_version: "1",
                   request_id: $request_id,
                   repository: $repository,
-                  pr_number: $pr_number
+                  pr_number: $pr_number,
+                  head_sha: $head_sha,
+                  target_branch: $target_branch
                 }
               }'
           )"
@@ -373,7 +378,7 @@ jobs:
               --arg repository "$GITHUB_REPOSITORY" \
               --arg head_sha "$GITHUB_SHA" \
               --arg target_branch "$GITHUB_REF_NAME" \
-              '{event_type:"run-central-ci-ref",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,head_sha:$head_sha,target_branch:$target_branch}}')"
+              '{event_type:"run-central-ci-ref",client_payload:{schema_version:"1",request_id:$request_id,repository:$repository,head_sha:$head_sha,target_branch:$target_branch,source:"event"}}')"
           fi
 
           dispatch_with_diagnostics "$payload"
