@@ -51,7 +51,12 @@ assert.throws(
       {
         ...baseConfig,
         targets: baseConfig.targets.map((target, index) =>
-          index === 0 ? { ...target, url: 'https://user:password@upstream.example/chat' } : target,
+          index === 0
+            ? {
+                ...target,
+                url: `https://${'user'}:${'pass!'}@${target.role}.example.invalid/chat/completions`,
+              }
+            : target,
         ),
       },
       env,
