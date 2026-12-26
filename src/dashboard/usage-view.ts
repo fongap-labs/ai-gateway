@@ -268,12 +268,12 @@ export async function usageSection(
 
   const kpis = summaryOk
     ? [
-        statCell(fmtTokens(summary.today.total), '今日（UTC+8）'),
+        statCell(fmtTokens(summary.today.total), '今日'),
         statCell(fmtTokens(summary.h24.total), '近 24 小时'),
         statCell(fmtTokens(summary.d7.total), '近 7 天'),
         statCell(fmtTokens(summary.cumulative.total), '累计总量', summary.cumulative.total),
       ].join('')
-    : [statCell('—', '今日（UTC+8）'), statCell('—', '近 24 小时'), statCell('—', '近 7 天'), statCell('—', '累计总量')].join('');
+    : [statCell('—', '今日'), statCell('—', '近 24 小时'), statCell('—', '近 7 天'), statCell('—', '累计总量')].join('');
 
   let totalAttempts = 0;
   let totalTokens = 0;
