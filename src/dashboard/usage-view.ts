@@ -1,7 +1,7 @@
-import { getLimits } from '../config/timeouts.ts';
 import {
   isoDayUtc8,
   loadDashboardModelStats,
+  loadReconciledDashboardModelUsage,
   loadUpstreamDashboardStats,
   normalizeModelKey,
   utc8DayStartUtcMs,
@@ -15,7 +15,7 @@ import type { TtftEntry } from './model-status-view.ts';
 
 const DAY_MS = 86_400_000;
 const HEATMAP_WEEKS = 52;
-const BRAND_SHADES = ['var(--data-1)', 'var(--data-2)', 'var(--data-3)', 'var(--data-4)'];
+const BRAND_SHADES = ['var(--data-1)', 'var(--data-2)', 'var(--data-4)'];
 
 function modelShade(i: number): string {
   const index = Math.min(i, BRAND_SHADES.length - 1);
@@ -42,8 +42,13 @@ export function buildHeatmap(
   return { cells, labels, ariaLabel, weekCount: heatmap.weeks.length };
 }
 
-function statCell(value: string, label: string): string {
-  const exact = typeof value === 'string' && /^[\d,]+$/.test(value) ? Number(value.replace(/,/g, '')) : null;
+function statCell(value: string, label: string, exactValue?: number): string {
+  const exact =
+    typeof exactValue === 'number' && Number.isFinite(exactValue) && exactValue >= 0
+      ? exactValue
+      : typeof value === 'string' && /^[\d,]+$/.test(value)
+        ? Number(value.replace(/,/g, ''))
+        : null;
   const titleAttr = exact !== null ? ` title="${escapeHtml(fmtInt(exact))}"` : '';
   return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value"${titleAttr}>${value}</div></div>`;
 }
@@ -53,28 +58,29 @@ function pct(part: number, total: number): number {
   return Math.max(0, Math.min(100, (part / total) * 100));
 }
 
-function renderTokenComposition(cumulative: SummaryCumulative): string {
+function renderTokenComposition(cumulative: SummaryCumulative, h24: SummaryH24): string {
   const totalActivity = cumulative.input + cumulative.cacheRead + cumulative.output;
   const inputPct = pct(cumulative.input, totalActivity);
   const cachePct = pct(cumulative.cacheRead, totalActivity);
   const outputPct = pct(cumulative.output, totalActivity);
   const hasCacheRead = cumulative.cacheReadReports > 0;
-  const cachePercent = cumulative.cacheHitRatio == null ? null : Math.max(0, Math.min(100, cumulative.cacheHitRatio * 100));
+  const cachePercent = h24.cacheHitRatio == null ? null : Math.max(0, Math.min(100, h24.cacheHitRatio * 100));
   const cacheRatio = cachePercent == null ? '—' : `${cachePercent.toFixed(1)}%`;
   const cacheReadValue = hasCacheRead || cumulative.cacheRead > 0 ? fmtTokens(cumulative.cacheRead) : '—';
   const cacheTitle = '累计缓存读取 Token';
   return `<div class="composition-card" aria-label="累计 Token 统计">
+    <div class="panel-head inline-heading"><h3 class="panel-title">Token 构成分布</h3><p class="panel-note">累计总 Token = 输入 + 输出 + 缓存读取（100%）</p></div>
     <div class="composition-data">
       <div class="composition-track" aria-hidden="true">
-        <i class="composition-input" style="width:${inputPct}%"></i>
         <i class="composition-cache" style="width:${cachePct}%"></i>
+        <i class="composition-input" style="width:${inputPct}%"></i>
         <i class="composition-output" style="width:${outputPct}%"></i>
       </div>
       <div class="composition-metrics four-up">
         <div class="composition-metric metric-left" title="${escapeHtml(cacheTitle)}">
-          <div class="composition-label">缓存读取占比</div>
+          <div class="composition-label">近 24 小时缓存命中率</div>
           <strong>${cacheRatio}</strong>
-          <small>缓存命中率</small>
+          <small>缓存读取 / 有缓存报告的输入</small>
         </div>
         <div class="composition-metric metric-center" title="累计输入 Token">
           <div class="composition-label"><i class="metric-dot input"></i>输入 Token</div>
@@ -89,7 +95,7 @@ function renderTokenComposition(cumulative: SummaryCumulative): string {
         <div class="composition-metric metric-right" title="${escapeHtml(cacheTitle)}">
           <div class="composition-label"><i class="metric-dot cache"></i>缓存读取 Token</div>
           <strong>${cacheReadValue}</strong>
-          <small>${cachePct.toFixed(1)}%</small>
+          <small>累计缓存读取占比 ${hasCacheRead || cumulative.cacheRead > 0 ? `${cachePct.toFixed(1)}%` : '—'}</small>
         </div>
       </div>
     </div>
@@ -101,23 +107,25 @@ type ModelUsageRow = { model: string; total: number; requests: number };
 function renderBars(rows: ModelUsageRow[]): string {
   const total = rows.reduce((s, r) => s + r.total, 0);
   const items = rows
+    .slice(0, 3)
+    .filter((r) => r.model !== '其他')
     .map((r, i) => {
       const share = total > 0 ? (r.total / total) * 100 : 0;
-      const width = total > 0 ? Math.max(2, share) : 0;
+      const width = share;
       const exactTitle = `${r.model}\n${fmtTokens(r.total)} Token · ${fmtInt(r.requests)} 次请求 · ${share.toFixed(1)}%`;
-      return `<div class="model-rank-row" style="--c:${modelShade(i)};--w:${width.toFixed(1)}%" data-tooltip="${escapeHtml(exactTitle)}" tabindex="0" aria-label="${escapeHtml(exactTitle)}">
+      return `<li class="model-rank-row" style="--c:${modelShade(i)};--w:${width.toFixed(1)}%" data-tooltip="${escapeHtml(exactTitle)}" tabindex="0" aria-label="${escapeHtml(exactTitle)}">
       <div class="model-rank-index">${i + 1}</div>
       <div class="model-rank-name">${escapeHtml(r.model)}</div>
       <div class="model-rank-bar"><i></i></div>
       <div class="model-rank-value">${fmtTokens(r.total)}</div>
       <div class="model-rank-share">${share.toFixed(1)}%</div>
-    </div>`;
+    </li>`;
     })
     .join('');
-  return `<div class="model-ranking">${items}</div>`;
+  return `<ul class="model-ranking">${items}</ul>`;
 }
 
-type ModelUsageResult = { available?: boolean; rows?: ModelUsageRow[]; error?: string };
+type ModelUsageResult = { available?: boolean; rows?: ModelUsageRow[]; error?: string; windowStart?: number };
 
 function dashboardModelAllowlist(raw: unknown): Map<string, string> | null {
   const configured = typeof raw === 'string' ? raw.trim() : '';
@@ -174,32 +182,54 @@ export function selectDashboardModelUsageRows(
   return result;
 }
 
+function modelUsageMatches(summary: SummaryResult | null, usage: ModelUsageResult | null | undefined): boolean {
+  return (
+    isSummaryAvailable(summary) &&
+    usage?.available === true &&
+    (usage.rows ?? []).reduce((sum, row) => sum + row.total, 0) === summary.d7.total &&
+    (usage.rows ?? []).reduce((sum, row) => sum + row.requests, 0) === summary.d7.requests
+  );
+}
+
+function modelUsageWindowLabel(windowStart: number, observedAt: number): string {
+  const minutes = Math.max(0, Math.floor((observedAt - windowStart) / 60_000));
+  if (minutes >= 7 * 24 * 60) return '近 7 天';
+  if (minutes < 1) return '不足 1 分钟';
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `近 ${days} 天${hours % 24 ? ` ${hours % 24} 小时` : ''}`;
+  return hours > 0 ? `近 ${hours} 小时` : `近 ${minutes} 分钟`;
+}
+
 function renderModelUsage(
   modelUsage: ModelUsageResult | null | undefined,
   officialNames: Map<string, string> | null | undefined,
   rawDashboardModels: unknown,
-  modelSamplePct: number,
+  complete: boolean,
+  observedAt: number,
 ): string {
+  const verifiedStart = modelUsage?.available === true ? modelUsage.windowStart : undefined;
+  const verifiedSuffix = typeof verifiedStart === 'number' && Number.isFinite(verifiedStart) && verifiedStart <= observedAt;
+  const windowLabel = complete ? '近 7 天' : verifiedSuffix ? modelUsageWindowLabel(verifiedStart, observedAt) : '近 7 天';
   const rows =
-    modelUsage?.available === false || modelSamplePct <= 0 ? [] : selectDashboardModelUsageRows(modelUsage?.rows, rawDashboardModels, officialNames);
+    modelUsage?.available === false || (!complete && !verifiedSuffix)
+      ? []
+      : selectDashboardModelUsageRows(modelUsage?.rows, rawDashboardModels, officialNames);
   const unavailable = modelUsage?.available === false;
   const emptyText = unavailable
     ? modelUsage?.error?.includes('binding missing')
       ? 'D1 未绑定'
       : 'D1 查询失败'
-    : modelSamplePct <= 0
-      ? '模型维度抽样率为 0%，未持久化'
-      : '近 7 天暂无数据';
+    : !complete && !verifiedSuffix
+      ? '近 7 天历史模型明细尚不完整'
+      : `${windowLabel}暂无数据`;
   const body = rows.length ? renderBars(rows) : `<div class="model-usage-empty">${emptyText}</div>`;
-  let samplingNote = '模型维度数据未抽样。';
-  if (modelSamplePct < 100) samplingNote = `模型维度数据按 ${modelSamplePct}% 抽样，未外推。`;
 
   return `<div class="usage-panel model-panel">
     <div class="panel-head">
       <div>
-        <div class="panel-title">模型使用 · 近 7 天</div>
-        <div class="panel-meta">${samplingNote}</div>
-      </div>
+        <h3 class="panel-title">模型使用 · ${windowLabel}</h3>
+      </div><span class="badge">Top 3</span>
     </div>
     ${body}
   </div>`;
@@ -239,14 +269,25 @@ export async function usageSection(
   const kpis = summaryOk
     ? [
         statCell(fmtTokens(summary.today.total), '今日'),
-        statCell(fmtTokens(summary.h24.total), '24 小时'),
-        statCell(fmtTokens(summary.d7.total), '7 天'),
-        statCell(fmtTokens(summary.cumulative.total), '累计'),
+        statCell(fmtTokens(summary.h24.total), '近 24 小时'),
+        statCell(fmtTokens(summary.d7.total), '近 7 天'),
+        statCell(fmtTokens(summary.cumulative.total), '累计总量', summary.cumulative.total),
       ].join('')
-    : [statCell('—', '今日'), statCell('—', '24 小时'), statCell('—', '7 天'), statCell('—', '累计')].join('');
+    : [statCell('—', '今日'), statCell('—', '近 24 小时'), statCell('—', '近 7 天'), statCell('—', '累计总量')].join('');
 
   let totalAttempts = 0;
-  if (dailyMap) for (const v of dailyMap.values()) totalAttempts += v.requests;
+  let totalTokens = 0;
+  const day = isoDayUtc8(utc8DayStartUtcMs(now));
+  const start = heatmapStartDay(now);
+  if (dailyMap)
+    for (const [date, v] of dailyMap) {
+      if (date >= start && date <= day) {
+        totalAttempts += v.requests;
+        totalTokens += v.total;
+      }
+    }
+  // The full window must reconcile; a verified shorter suffix has its own explicit label.
+  const modelComplete = typeof modelUsage?.windowStart !== 'number' && modelUsageMatches(summary, modelUsage);
 
   const errors: string[] = [];
   if (summaryErrorMessage(summary)) errors.push(summaryErrorMessage(summary) as string);
@@ -271,9 +312,9 @@ export async function usageSection(
         );
         const weekTracks = `--week-count:${weekCount}`;
         return (
-          `<div class="heatmap-wrap" tabindex="0" role="img" aria-label="${escapeHtml(ariaLabel)}">` +
-          `<div class="heatmap" style="${weekTracks}" aria-hidden="true">${cells.join('')}</div>` +
-          `<div class="months" style="${weekTracks}" aria-hidden="true">${labels.join('')}</div></div>`
+          `<div class="heatmap-wrap" style="${weekTracks}" role="group" aria-label="${escapeHtml(ariaLabel)}">` +
+          `<div class="months" style="${weekTracks}" aria-hidden="true">${labels.join('')}</div>` +
+          `<div class="weekdays" aria-hidden="true"><span>一</span><span>三</span><span>五</span><span>日</span></div><div class="heatmap" style="${weekTracks}">${cells.join('')}</div></div>`
         );
       })()
     : `<div class="model-usage-empty">${dailyUnavailable}</div>`;
@@ -281,11 +322,12 @@ export async function usageSection(
   const activityPanel = `<div class="usage-panel activity-panel">
     <div class="panel-head">
       <div>
-        <div class="panel-title">Token 活动 · 近 52 周</div>
+        <h3 class="panel-title">Token 活动 · 近 52 周</h3>
       </div>
-      <div class="panel-meta">${fmtInt(totalAttempts)} 次请求</div>
+      <span class="badge activity-summary"${dailyMap ? ` title="${escapeHtml(`${fmtInt(totalAttempts)} 次请求 · ${fmtInt(totalTokens)} Token`)}"` : ''}>${dailyMap ? `${fmtInt(totalAttempts)} 次请求 · ${fmtTokens(totalTokens)} Token` : '统计暂不可用'}</span>
     </div>
-    ${activity}
+    <div class="calendar-main">${activity}</div>
+    <div class="calendar-footer"><span id="calendar-reading" aria-live="polite">悬停或聚焦查看日期与请求量</span><span class="legend" aria-label="少到多五档">少 ${[0, 1, 2, 3, 4].map((level) => `<i class="heat-swatch" data-level="${level}"></i>`).join('')} 多</span></div>
   </div>`;
 
   const persistenceState = summaryOk
@@ -300,13 +342,13 @@ export async function usageSection(
 
   return `<section id="usage">
   <div class="wrap">
-    <div class="section-head"><span class="section-title">使用情况</span></div>
+    <div class="section-head"><h2 class="section-title">Token 用量概览</h2></div>
     ${persistenceState ? `<div class="panel-meta" role="status">${persistenceState}</div>` : ''}
     <div class="stat-row">${kpis}</div>
-    ${summaryOk ? renderTokenComposition(summary.cumulative) : ''}
+    ${summaryOk ? renderTokenComposition(summary.cumulative, summary.h24) : ''}
     <div class="usage-detail-grid">
       ${activityPanel}
-      ${renderModelUsage(modelUsage, officialNames, env?.AIG_DASHBOARD_MODELS, cache.modelSamplePct)}
+      ${renderModelUsage(modelUsage, officialNames, env?.AIG_DASHBOARD_MODELS, modelComplete, Date.parse(cache.observedAt) || now)}
     </div>
   </div>
 </section>`;
@@ -353,7 +395,6 @@ export type DashboardStats = {
   historicalEvidence: Set<string> | null;
   ttft: Map<string, TtftEntry> | null;
   responseLatency: Map<string, TtftEntry> | null;
-  modelSamplePct: number;
   observedAt: string;
 };
 
@@ -405,13 +446,22 @@ export function __resetDashboardCacheForTests(): void {
   missingBindingCache = newDashboardCacheEntry();
 }
 
-async function loadDashboardStats(env: Record<string, unknown>, now: number): Promise<DashboardStats> {
+function heatmapStartDay(now: number): string {
   const gridStartUtc8 = utc8DayStartUtcMs(now);
   const dow = (new Date(isoDayUtc8(gridStartUtc8)).getUTCDay() + 6) % 7;
   const currentWeekStartUtc8 = gridStartUtc8 - dow * DAY_MS;
-  const startIso = isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
+  return isoDayUtc8(currentWeekStartUtc8 - (HEATMAP_WEEKS - 1) * 7 * DAY_MS);
+}
+
+async function loadDashboardStats(env: Record<string, unknown>, now: number): Promise<DashboardStats> {
+  const startIso = heatmapStartDay(now);
   const [dashboardStats, modelStats] = await Promise.all([loadUpstreamDashboardStats(env, startIso, now), loadDashboardModelStats(env, now)]);
   const { summary, daily } = dashboardStats;
+  let modelUsage: ModelUsageResult = modelStats.modelUsage;
+  if (isSummaryAvailable(summary) && modelUsage.available === true && modelUsage.rows?.length && !modelUsageMatches(summary, modelUsage)) {
+    const reconciled = await loadReconciledDashboardModelUsage(env, now);
+    if (reconciled) modelUsage = { available: true, ...reconciled };
+  }
   let recentEvidence = modelStats.recentEvidence;
   let historicalEvidence = modelStats.historicalEvidence;
   let ttft: Map<string, TtftEntry> | null = modelStats.hasEvidence ? modelStats.ttft : null;
@@ -428,12 +478,11 @@ async function loadDashboardStats(env: Record<string, unknown>, now: number): Pr
   return {
     summary,
     daily,
-    modelUsage: modelStats.modelUsage,
+    modelUsage,
     recentEvidence,
     historicalEvidence,
     ttft,
     responseLatency: modelStats.hasEvidence ? modelStats.responseLatency : null,
-    modelSamplePct: getLimits(env).tokenD1SamplePct,
     observedAt: new Date(now).toISOString(),
   };
 }

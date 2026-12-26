@@ -37,7 +37,7 @@ function shell({
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="AI Gateway — One endpoint. Built for upstream change.">
-<title>${escapeHtml(title)}</title><link rel="icon" href="${FAVICON}"><style>${THEME_CSS}</style></head>
+<title>${escapeHtml(title)}</title><script nonce="${nonce}">try{if(localStorage.getItem("aig-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}</script><link rel="icon" href="${FAVICON}"><style>${THEME_CSS}</style></head>
 <body>
 
 <header>
@@ -47,12 +47,12 @@ function shell({
         <path d="M7 37L24 5L41 37Q33 40 24 31Q15 40 7 37Z"
           fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span class="brand-copy">
-        <span class="brand-name">AI Gateway</span>
+      <div class="brand-copy">
+        <h1 class="brand-name">AI Gateway</h1>
         <span class="brand-slogan">One endpoint. Built for upstream change.</span>
-      </span>
+      </div>
     </a>
-    ${GH_ICON}
+    <div class="header-actions"><button class="theme-toggle" type="button" aria-label="切换深浅色" aria-pressed="false">◐ 深色</button>${GH_ICON}</div>
   </div>
 </header>
 
@@ -72,6 +72,17 @@ function shell({
 
 <script nonce="${nonce}">(function(){
 var root=document.body;
+var themeButton=document.querySelector('.theme-toggle');
+function syncTheme(){var dark=document.documentElement.dataset.theme==='dark';themeButton.setAttribute('aria-pressed',String(dark));themeButton.textContent=dark?'☀ 浅色':'◐ 深色';}
+syncTheme();
+themeButton.addEventListener('click',function(){var theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.setItem('aig-theme',theme)}catch{}syncTheme()});
+var category='all',expanded=false,filterButtons=Array.from(document.querySelectorAll('[data-filter]')),idleButton=document.querySelector('.idle-toggle');
+function filterModels(){var count=0,idleCount=0;document.querySelectorAll('#model-rows tr').forEach(function(row){var matches=category==='all'||row.dataset.category===category;var idle=row.dataset.idle==='1';if(matches&&idle)idleCount++;row.hidden=!matches||(!expanded&&idle);if(!row.hidden)count++});filterButtons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.filter===category))});if(idleButton){idleButton.hidden=idleCount===0;idleButton.setAttribute('aria-expanded',String(expanded));idleButton.textContent=(expanded?'隐藏':'展开')+'暂无记录（'+idleCount+'）'}var empty=document.getElementById('model-empty');if(empty)empty.hidden=count>0;}
+filterButtons.forEach(function(b){b.addEventListener('click',function(){category=b.dataset.filter;filterModels()})});if(idleButton)idleButton.addEventListener('click',function(){expanded=!expanded;filterModels()});filterModels();
+var modelSelect=document.getElementById('example-model');
+if(modelSelect){function shellModel(value){return JSON.stringify(value).replaceAll("'", "'"+String.fromCharCode(92)+"''")}var initial=shellModel(modelSelect.value);var templates=['code-openai','code-anthropic'].map(function(id){var el=document.getElementById(id);return {el:el,text:el.textContent}});modelSelect.addEventListener('change',function(){var val=shellModel(modelSelect.value);templates.forEach(function(t){t.el.textContent=t.text.replace('"model":'+initial,function(){return '"model":'+val})})})}
+var toast=document.createElement('div');toast.className='toast';toast.setAttribute('role','status');root.appendChild(toast);var toastTimer;
+
 function activateTab(tab,moveFocus){
   var group=tab.closest('.tabs');var scope=group.parentElement;
   var id=tab.getAttribute('data-tab');
@@ -89,9 +100,9 @@ root.addEventListener('click',function(e){
   var tab=e.target.closest&&e.target.closest('.tab');
   if(tab){activateTab(tab,false);return;}
   var b=e.target.closest&&e.target.closest('[data-copy]');if(!b)return;
-  var label=b.textContent;var t=document.querySelector(b.getAttribute('data-copy'));
+  var t=document.querySelector(b.getAttribute('data-copy'));
   var text=t?t.textContent:'';
-  function done(ok){var msgs='已复制|复制失败'.split('|');b.textContent=msgs[ok?0:1];setTimeout(function(){b.textContent=label;},1400);}
+  function done(ok){toast.textContent=ok?'已复制代码':'复制失败，请手动复制';toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){toast.classList.remove('show')},1600);}
   function fallback(text){var ta=document.createElement('textarea');ta.value=text;
     ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
     var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);return ok;}
@@ -113,16 +124,18 @@ document.body.appendChild(tipEl);
 var tipSel='[data-tooltip]';
 function showTip(target){
   var text=target.getAttribute('data-tooltip');if(!text)return;
+  var cell=target.classList.contains('cell');
+  if(cell){var reading=document.getElementById('calendar-reading');if(reading)reading.textContent=text;}
   tipEl.textContent=text;tipEl.classList.add('show');
   var r=target.getBoundingClientRect();
   var tw=tipEl.offsetWidth,th=tipEl.offsetHeight;
-  var left=r.left+r.width/2-tw/2;var top=r.bottom+8;
+  var left=r.left+r.width/2-tw/2;var top=cell?r.top-th-8:r.bottom+8;
   if(top+th>window.innerHeight-4)top=r.top-th-8;
   if(top<4)top=4;
   if(left<4)left=4;
   if(left+tw>window.innerWidth-4)left=window.innerWidth-tw-4;
   var section=target.closest('section')||target.closest('.heatmap-wrap');
-  if(section){
+  if(section&&!cell){
     var sr=section.getBoundingClientRect();
     if(top<sr.top)top=sr.top+4;
     if(top+th>sr.bottom)top=sr.bottom-th-4;
@@ -141,7 +154,7 @@ root.addEventListener('mouseout',function(e){
 root.addEventListener('focusin',function(e){
   var t=e.target.closest&&e.target.closest(tipSel);if(t)showTip(t);
 });
-window.addEventListener('scroll',hideTip,{passive:true});
+window.addEventListener('scroll',hideTip,{passive:true,capture:true});
 root.addEventListener('focusout',function(e){
   var t=e.target.closest&&e.target.closest(tipSel);if(t)hideTip();
 });
@@ -194,13 +207,12 @@ export async function dashboardResponse(request: Request, env: Record<string, un
     const responseLatency = stats.responseLatency ? ensureModelTtftContainers(stats.responseLatency, models) : null;
     const modelsResult = renderModels(models, ttft, responseLatency);
     const usageHtml = await usageSection(gatewayEnv, now, stats, officialNames);
-    const quickHtml = quickStartSection({ apiBase });
-
+    const quickHtml = quickStartSection({ apiBase, models: models.models.map((m) => m.id) });
     const body = [
       '<section id="status">',
       '  <div class="wrap">',
       '    <div class="section-head">',
-      '      <span class="section-title">模型状态</span>',
+      '      <h2 class="section-title">模型服务状态</h2>',
       '    </div>',
       `    ${modelsResult.html}`,
       '  </div>',
@@ -218,7 +230,7 @@ export async function dashboardResponse(request: Request, env: Record<string, un
   <section class="fallback-section">
     <div class="wrap">
       <div class="fallback-card">
-        <h1>AI Gateway</h1>
+        <h2>AI Gateway</h2>
         <p>服务暂时不可用，请稍后重试。</p>
       </div>
     </div>
