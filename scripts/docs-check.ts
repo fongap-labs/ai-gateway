@@ -22,7 +22,18 @@ check(
   docsFiles.sort().join(',') === [...expectedDocs].sort().join(','),
   docsFiles.join(', '),
 );
-check('docs/ has no subdirectories', subdirs.length === 0, subdirs.join(', '));
+// Only the central README display-assets directory may live under docs/; authoritative documents stay flat.
+const allowedAssetDirs = ['assets'];
+const badSubdirs = subdirs.filter((name) => !allowedAssetDirs.includes(name));
+check('docs/ has no subdirectories except display assets', badSubdirs.length === 0, badSubdirs.join(', '));
+const assetsDir = path.join(root, 'docs', 'assets');
+if (fs.existsSync(assetsDir)) {
+  const badAssets = fs
+    .readdirSync(assetsDir, { withFileTypes: true })
+    .filter((entry) => !entry.isFile() || !entry.name.endsWith('.svg'))
+    .map((entry) => entry.name);
+  check('docs/assets/ holds only standalone SVG assets', badAssets.length === 0, badAssets.join(', '));
+}
 
 // GitHub 与行业惯例的标准文件名；不得用自造名或本地化镜像替代。
 const standardRootDocs = ['README.md', 'AGENTS.md', 'CHANGELOG.md', 'SECURITY.md'];
