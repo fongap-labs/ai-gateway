@@ -5,7 +5,7 @@
     <style>
       svg {
         font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-        --brand: #2458CC; --navy: #244B7A; --blue: #3478C9;
+        --brand: #19283E; --navy: #244B7A; --blue: #3478C9;
         --soft: #76A9E8; --pale: #C4DCF7;
         --paper: #f8fbff; --surface: #ffffff; --ink: #19283E;
         --sub: #244B7A; --line: #3478C9; --zone: #edf5fe;
