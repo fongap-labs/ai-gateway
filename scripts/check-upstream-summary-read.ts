@@ -78,7 +78,7 @@ assert.match(missingCompletionStatus, /data-idle="1" hidden/);
 assert.doesNotMatch(missingCompletionStatus, /P99/);
 const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('*{'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
-assert.equal(BRAND_COLOR, '#2458CC');
+assert.equal(BRAND_COLOR, '#005A9C');
 for (const [url, size] of [
   [BRAND_LOGO_DATA_URL, 256],
   [BRAND_FAVICON_DATA_URL, 48],
@@ -90,8 +90,8 @@ for (const [url, size] of [
   assert.equal(embedded.readUInt32BE(16), size);
   assert.equal(embedded.readUInt32BE(20), size);
 }
-assert.match(THEME_CSS, /--brand:#2458CC;--brand-hover:#1B44A3;--brand-soft:#EAF0FD;/);
-assert.match(THEME_CSS, /--brand:#6C9BFF;--brand-hover:#9AB8FF;--brand-soft:#1E2E5C;/);
+assert.match(THEME_CSS, /--brand:#005A9C;--brand-hover:#004779;--brand-soft:#E6F1FA;/);
+assert.match(THEME_CSS, /--brand:#70B4F2;--brand-hover:#A3D0FA;--brand-soft:#183A53;/);
 assert.match(THEME_CSS, /\.brand-logo\{[^}]*width:36px;height:36px/);
 assert.match(THEME_CSS, /--paper:#F4F6FB;/);
 assert.match(THEME_CSS, /--heat-0:#EBEEF5;/);
