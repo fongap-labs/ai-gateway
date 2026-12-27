@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
-import { BRAND_COLOR, BRAND_LOGO_SVG, THEME_CSS } from '../src/dashboard/theme.ts';
+import { BRAND_COLOR, BRAND_FAVICON_DATA_URL, BRAND_LOGO_DATA_URL, THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats, usageSection } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
 import { normalizeHour } from '../src/observability/token-usage-store/keys.ts';
@@ -77,10 +78,20 @@ assert.match(missingCompletionStatus, /data-idle="1" hidden/);
 assert.doesNotMatch(missingCompletionStatus, /P99/);
 const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('*{'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
-assert.equal(BRAND_COLOR, '#19283E');
-assert.match(BRAND_LOGO_SVG, /<rect width="48" height="48" rx="12" fill="#19283E"\/>/);
-assert.match(BRAND_LOGO_SVG, /stroke="#fff"/);
-assert.match(THEME_CSS, /--brand:#19283E;--brand-hover:#19283E;/);
+assert.equal(BRAND_COLOR, '#2458CC');
+for (const [url, size] of [
+  [BRAND_LOGO_DATA_URL, 256],
+  [BRAND_FAVICON_DATA_URL, 48],
+] as const) {
+  assert.match(url, /^data:image\/png;base64,/);
+  const embedded = Buffer.from(url.split(',')[1], 'base64');
+  const asset = readFileSync(new URL(`../resources/brand/ai-gateway-logo-${size}x${size}.png`, import.meta.url));
+  assert.deepEqual(embedded, asset, 'embedded brand asset must match the official repository PNG');
+  assert.equal(embedded.readUInt32BE(16), size);
+  assert.equal(embedded.readUInt32BE(20), size);
+}
+assert.match(THEME_CSS, /--brand:#2458CC;--brand-hover:#1B44A3;--brand-soft:#EAF0FD;/);
+assert.match(THEME_CSS, /--brand:#6C9BFF;--brand-hover:#9AB8FF;--brand-soft:#1E2E5C;/);
 assert.match(THEME_CSS, /\.brand-logo\{[^}]*width:36px;height:36px/);
 assert.match(THEME_CSS, /--paper:#F4F6FB;/);
 assert.match(THEME_CSS, /--heat-0:#EBEEF5;/);
