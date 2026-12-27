@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="resources/brand/ai-gateway-logo-256x256.png" width="112" alt="AI Gateway 标志">
+
 # AI Gateway
 
 **面向个人、家庭及可信小团队的自托管 AI API 网关。**

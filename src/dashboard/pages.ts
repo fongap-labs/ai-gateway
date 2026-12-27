@@ -6,15 +6,13 @@ import type { GatewayEnv } from '../types/runtime.ts';
 import { escapeHtml } from './format.ts';
 import { ensureModelTtftContainers, publicModelStatus, renderModels } from './model-status-view.ts';
 import { quickStartSection } from './quick-start-view.ts';
-import { BRAND_LOGO_SVG, THEME_CSS } from './theme.ts';
+import { BRAND_FAVICON_DATA_URL, BRAND_LOGO_DATA_URL, THEME_CSS } from './theme.ts';
 import { getCachedDashboardStats, usageSection } from './usage-view.ts';
 
 const GITHUB_URL = 'https://github.com/fongap-labs/ai-gateway';
 const DOCUMENTATION_URL = `${GITHUB_URL}/tree/main/docs`;
 
 export { __resetDashboardCacheForTests } from './usage-view.ts';
-
-const FAVICON = `data:image/svg+xml,${encodeURIComponent(BRAND_LOGO_SVG)}`;
 
 const GH_ICON = `<a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="GitHub · ai-gateway 仓库" title="GitHub · ai-gateway">
 <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -37,13 +35,13 @@ function shell({
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="AI Gateway — One endpoint. Built for upstream change.">
-<title>${escapeHtml(title)}</title><script nonce="${nonce}">try{if(localStorage.getItem("aig-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}</script><link rel="icon" href="${FAVICON}"><style>${THEME_CSS}</style></head>
+<title>${escapeHtml(title)}</title><script nonce="${nonce}">try{if(localStorage.getItem("aig-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}</script><link rel="icon" type="image/png" sizes="48x48" href="${BRAND_FAVICON_DATA_URL}"><style>${THEME_CSS}</style></head>
 <body>
 
 <header>
   <div class="wrap header-row">
     <a class="brand" href="#" aria-label="AI Gateway 首页">
-      ${BRAND_LOGO_SVG}
+      <img class="brand-logo" src="${BRAND_LOGO_DATA_URL}" width="36" height="36" alt="" aria-hidden="true">
       <div class="brand-copy">
         <h1 class="brand-name">AI Gateway</h1>
         <span class="brand-slogan">One endpoint. Built for upstream change.</span>
