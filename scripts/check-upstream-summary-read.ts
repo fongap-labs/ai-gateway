@@ -79,13 +79,13 @@ assert.doesNotMatch(missingCompletionStatus, /P99/);
 const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('*{'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
 assert.equal(BRAND_COLOR, '#005A9C');
-for (const [url, size] of [
-  [BRAND_LOGO_DATA_URL, 256],
-  [BRAND_FAVICON_DATA_URL, 48],
+for (const [url, size, filename] of [
+  [BRAND_LOGO_DATA_URL, 256, 'ai-gateway-transparent-256.png'],
+  [BRAND_FAVICON_DATA_URL, 48, 'ai-gateway-logo-48x48.png'],
 ] as const) {
   assert.match(url, /^data:image\/png;base64,/);
   const embedded = Buffer.from(url.split(',')[1], 'base64');
-  const asset = readFileSync(new URL(`../resources/brand/ai-gateway-logo-${size}x${size}.png`, import.meta.url));
+  const asset = readFileSync(new URL(`../resources/brand/${filename}`, import.meta.url));
   assert.deepEqual(embedded, asset, 'embedded brand asset must match the official repository PNG');
   assert.equal(embedded.readUInt32BE(16), size);
   assert.equal(embedded.readUInt32BE(20), size);
