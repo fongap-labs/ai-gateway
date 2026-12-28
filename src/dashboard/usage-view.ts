@@ -327,7 +327,7 @@ export async function usageSection(
       <span class="badge activity-summary"${dailyMap ? ` title="${escapeHtml(`${fmtInt(totalAttempts)} 次请求 · ${fmtInt(totalTokens)} Token`)}"` : ''}>${dailyMap ? `${fmtInt(totalAttempts)} 次请求 · ${fmtTokens(totalTokens)} Token` : '统计暂不可用'}</span>
     </div>
     <div class="calendar-main">${activity}</div>
-    <div class="calendar-footer"><span id="calendar-reading" aria-live="polite">悬停或聚焦查看日期与请求量</span><span class="legend" aria-label="少到多五档">少 ${[0, 1, 2, 3, 4].map((level) => `<i class="heat-swatch" data-level="${level}"></i>`).join('')} 多</span></div>
+    <div class="calendar-footer"><span id="calendar-reading" aria-live="polite">悬停或聚焦查看日期与请求量</span><span class="legend" aria-label="零用量到多用量，未来日期">零 ${[0, 1, 2, 3, 4].map((level) => `<i class="heat-swatch" data-level="${level}"></i>`).join('')} 多 <i class="heat-swatch" data-future="1"></i> 未来</span></div>
   </div>`;
 
   const persistenceState = summaryOk
