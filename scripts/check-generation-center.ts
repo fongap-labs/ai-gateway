@@ -7,6 +7,7 @@ import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildGenerationRequest, GenerationCenterUnavailable } from '../apps/gateway/transport/generation-client-request.ts';
 import { handleInferenceCenterRequest } from '../apps/inference/index.ts';
 import { createInternalTraceparent, parseTraceparent, traceIdForRequest } from '../packages/contracts/trace-context.ts';
+import { getModelsConfigDiagnostics, loadModelsConfig, resolveGenerationModel } from '../src/config/models.ts';
 import { loadExecutionConfig, loadGatewayConfig } from '../src/config/nodes.ts';
 import { handleGenerationCenterRequest } from '../src/generation/generation-center-entry.ts';
 
@@ -344,6 +345,14 @@ try {
   let decisionCalls = 0;
   let shouldReturnOnlyText = false;
   let failFinalText = false;
+  let ordinarySelection: 'ordinary' | 'mixed' | 'duplicate' | 'undeclared' | undefined;
+  let expectNative = false;
+  const ordinaryCall = { id: 'call-read', type: 'function', function: { name: 'read_file', arguments: '{"path":"test.txt"}' } };
+  const imageCall = { id: 'call-image', type: 'function', function: { name: 'generate_image', arguments: '{"prompt":"Draw a square"}' } };
+  const ordinaryTool = {
+    type: 'function',
+    function: { name: 'read_file', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
+  };
   const textRequestIds: string[] = [];
   toolEnv.AIG_INFERENCE_SERVICE = {
     async fetch(decisionRequest) {
@@ -358,8 +367,21 @@ try {
     const payload = JSON.parse(options.body);
     if (payload.model !== 'upstream-max') return imageFetch(url, options);
     assert.equal(String(url), 'https://mock.example/v1/chat/completions');
-    assert.equal(payload.stream, false);
+    if (!expectNative) assert.equal(payload.stream, false);
     assert.equal(payload.metadata?.aig_image_model, undefined, 'internal image model metadata must not reach the text Provider');
+    if (expectNative) {
+      assert.equal(payload.tools?.some((tool) => tool.function?.name === 'generate_image') ?? false, false);
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-native',
+          object: 'chat.completion',
+          created: 1,
+          model: 'upstream-max',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Native text.' }, finish_reason: 'stop' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
     if (!Array.isArray(payload.tools)) {
       assert.equal(payload.tool_choice, undefined);
       assert.match(JSON.stringify(payload.messages), /image generation completed successfully/);
@@ -375,19 +397,20 @@ try {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
+    assert.equal(payload.stream_options, undefined, 'non-streaming selection must not send stream_options');
+    const chosen =
+      ordinarySelection === 'ordinary'
+        ? [ordinaryCall]
+        : ordinarySelection === 'mixed'
+          ? [ordinaryCall, imageCall]
+          : ordinarySelection === 'duplicate'
+            ? [imageCall, { ...imageCall, id: 'call-image-2' }]
+            : ordinarySelection === 'undeclared'
+              ? [{ ...ordinaryCall, function: { name: 'not_declared', arguments: '{}' } }]
+              : [imageCall];
     const reply = shouldReturnOnlyText
       ? { role: 'assistant', content: 'No image requested.' }
-      : {
-          role: 'assistant',
-          content: null,
-          tool_calls: [
-            {
-              id: 'call-image',
-              type: 'function',
-              function: { name: 'generate_image', arguments: JSON.stringify({ prompt: 'Draw a square' }) },
-            },
-          ],
-        };
+      : { role: 'assistant', content: null, tool_calls: chosen };
     return new Response(
       JSON.stringify({
         id: 'chatcmpl-auto-tool',
@@ -631,6 +654,163 @@ try {
   assert.equal(physicalCalls, beforeInvalidImage + 1, 'an invalid generated image must never be re-generated automatically');
   imageToolData = imageToolPng;
 
+  // Standard Agent requests: multiple tools, omitted tool_choice, no custom metadata only with operator opt-in.
+  shouldReturnOnlyText = false;
+  const mappedEnv = {
+    ...toolEnv,
+    AIG_MODELS_CONFIG: JSON.stringify({
+      ...JSON.parse(toolEnv.AIG_MODELS_CONFIG),
+      Max: { capabilities: { tools: true }, generation_model: 'image-creator' },
+    }),
+  };
+  assert.deepEqual(getModelsConfigDiagnostics(mappedEnv), []);
+  assert.equal(resolveGenerationModel(loadModelsConfig(mappedEnv), 'Max'), imageModel);
+  for (const invalidTarget of ['Missing', 'Max']) {
+    const invalid = {
+      ...mappedEnv,
+      AIG_MODELS_CONFIG: JSON.stringify({
+        ...JSON.parse(mappedEnv.AIG_MODELS_CONFIG),
+        Max: { capabilities: { tools: true }, generation_model: invalidTarget },
+      }),
+    };
+    assert.ok(getModelsConfigDiagnostics(invalid).some((message) => message.includes('generation_model')));
+  }
+  const noToolsCapability = {
+    ...mappedEnv,
+    AIG_MODELS_CONFIG: JSON.stringify({
+      ...JSON.parse(mappedEnv.AIG_MODELS_CONFIG),
+      Max: { capabilities: { tools: false }, generation_model: imageModel },
+    }),
+  };
+  assert.ok(getModelsConfigDiagnostics(noToolsCapability).some((message) => message.includes('generation_model')));
+  const publicTarget = {
+    ...mappedEnv,
+    AIG_MODELS_CONFIG: JSON.stringify({
+      ...JSON.parse(mappedEnv.AIG_MODELS_CONFIG),
+      [imageModel]: { visibility: 'public', modalities: { input: ['text'], output: ['image'] } },
+    }),
+  };
+  assert.ok(getModelsConfigDiagnostics(publicTarget).some((message) => message.includes('generation_model')));
+
+  const bare = { model: 'Max', messages: [{ role: 'user', content: 'Draw a square' }] };
+  const mixedBody = { ...bare, tools: [ordinaryTool] };
+  const modelList = async (key, envOverride) => {
+    const response = await handleRequest(
+      new Request('https://gateway.example.invalid/v1/models', {
+        headers: { authorization: `Bearer ${key}` },
+      }),
+      envOverride,
+      gatewayCtx,
+    );
+    assert.equal(response.status, 200);
+    const catalog = await response.json();
+    assert.equal(
+      catalog.data.some((model) => model.id === imageModel),
+      false,
+      'internal generation target must stay hidden',
+    );
+    return catalog.data.find((model) => model.id === 'Max');
+  };
+  const modelWithGeneration = await modelList('backend-agent-test-key', mappedEnv);
+  assert.equal(modelWithGeneration.supports_image_generation, true);
+  assert.equal(modelWithGeneration.image_generation_auto_authorized, true);
+  assert.equal((await modelList('frontend-air-test-key', mappedEnv)).supports_image_generation, false);
+  assert.equal((await modelList('backend-agent-test-key', toolEnv)).supports_image_generation, false);
+  const targetDeniedEnv = { ...mappedEnv, AIG_ACCESS_MODELS_AGENT: 'Max' };
+  const modelWithDeniedTarget = await modelList('backend-agent-test-key', targetDeniedEnv);
+  assert.equal(modelWithDeniedTarget.supports_image_generation, false);
+  assert.equal(modelWithDeniedTarget.image_generation_auto_authorized, false);
+  const modelWithDisconnectedCenter = await modelList('backend-agent-test-key', { ...mappedEnv, AIG_GENERATION_SERVICE: undefined });
+  assert.equal(modelWithDisconnectedCenter.supports_image_generation, false);
+  assert.equal(modelWithDisconnectedCenter.image_generation_auto_authorized, true, 'authorization is independent of route readiness');
+
+  let before = physicalCalls;
+  const generatedFromBare = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', bare), mappedEnv, gatewayCtx);
+  assert.equal(generatedFromBare.status, 200, await generatedFromBare.clone().text());
+  assert.equal(generatedFromBare.headers.get('x-gateway-image-tool'), 'true');
+  await generatedFromBare.text();
+  assert.equal(physicalCalls, before + 1);
+
+  before = physicalCalls;
+  const generatedWithClientTools = await handleRequest(
+    gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', mixedBody),
+    mappedEnv,
+    gatewayCtx,
+  );
+  assert.equal(generatedWithClientTools.status, 200);
+  assert.equal(generatedWithClientTools.headers.get('x-gateway-image-tool'), 'true');
+  await generatedWithClientTools.text();
+  assert.equal(physicalCalls, before + 1);
+
+  ordinarySelection = 'ordinary';
+  before = physicalCalls;
+  const ordinary = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', mixedBody), mappedEnv, gatewayCtx);
+  assert.equal(ordinary.status, 200);
+  assert.deepEqual((await ordinary.json()).choices[0].message.tool_calls, [ordinaryCall]);
+  assert.equal(ordinary.headers.get('x-gateway-image-tool'), null);
+  const streamedOrdinary = await handleRequest(
+    gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', {
+      ...mixedBody,
+      stream: true,
+      stream_options: { include_usage: true },
+    }),
+    mappedEnv,
+    gatewayCtx,
+  );
+  assert.equal(streamedOrdinary.status, 200);
+  const frames = await streamedOrdinary.text();
+  assert.match(frames, /data: \[DONE\]/);
+  const delta = JSON.parse(
+    frames
+      .split('\n')
+      .find((line) => line.startsWith('data: {'))
+      .slice(6),
+  );
+  assert.deepEqual(delta.choices[0].delta.tool_calls, [{ ...ordinaryCall, index: 0 }]);
+  assert.equal(physicalCalls, before, 'ordinary client tool calls are returned untouched without billable generation');
+
+  const legacyMixed = await handleRequest(
+    gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', {
+      ...autoBody,
+      tools: [...autoBody.tools, ordinaryTool],
+    }),
+    toolEnv,
+    gatewayCtx,
+  );
+  assert.equal(legacyMixed.status, 200);
+  assert.deepEqual((await legacyMixed.json()).choices[0].message.tool_calls, [ordinaryCall]);
+  assert.equal(physicalCalls, before, 'legacy explicit metadata clients also retain ordinary tools');
+
+  for (const bad of ['mixed', 'duplicate', 'undeclared'] as const) {
+    ordinarySelection = bad;
+    const rejected = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', mixedBody), mappedEnv, gatewayCtx);
+    assert.equal(rejected.status, 502, await rejected.clone().text());
+    assert.equal(rejected.headers.get('x-gateway-error-code'), 'gateway_image_tool_selection_invalid');
+    assert.equal(physicalCalls, before, 'ambiguous selections fail before any paid image call');
+  }
+  ordinarySelection = undefined;
+  shouldReturnOnlyText = true;
+  const plainSelection = await handleRequest(gatewayImageRequest('backend-agent-test-key', '/v1/chat/completions', bare), mappedEnv, gatewayCtx);
+  assert.equal(plainSelection.status, 200);
+  assert.equal((await plainSelection.json()).choices[0].message.content, 'No image requested.');
+  assert.equal(physicalCalls, before);
+
+  expectNative = true;
+  for (const [key, requestBody, testEnv] of [
+    ['backend-agent-test-key', bare, toolEnv], // no operator opt-in
+    ['frontend-air-test-key', bare, mappedEnv], // not AGENT
+    ['backend-agent-test-key', bare, targetDeniedEnv], // target not on allowlist
+    ['backend-agent-test-key', { ...mixedBody, tool_choice: 'none' }, mappedEnv],
+    ['backend-agent-test-key', { ...mixedBody, tool_choice: { type: 'function', function: { name: 'read_file' } } }, mappedEnv],
+  ] as const) {
+    const native = await handleRequest(gatewayImageRequest(key, '/v1/chat/completions', requestBody), testEnv, gatewayCtx);
+    assert.equal(native.status, 200, await native.clone().text());
+    assert.equal((await native.json()).choices[0].message.content, 'Native text.');
+  }
+  expectNative = false;
+  assert.equal(physicalCalls, before, 'non-opted-in and non-authorized turns stay on native routing');
+
+  console.log('Standard agent auto tool compatibility, model opt-in, mixed tool streaming, and zero-replay guard passed.');
   console.log('Full Gateway -> Generation Center -> mocked Provider, authorization, and zero-retry contracts passed.');
   console.log('Private generation center contracts passed.');
 } finally {

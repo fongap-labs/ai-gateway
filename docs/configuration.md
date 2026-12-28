@@ -75,7 +75,11 @@ AIG_RATE_LIMIT_QUOTA_STEPS_MS
 
 需要让文本逻辑模型接受图片时，在该模型条目设置 `perception_model`，并将目标模型单独声明为 `capabilities.vision=true`。例如 `Code-Max` 可委派到 `Omni-Max`，再从其模型回退配置中发现 `Omni-Pro`、`Omni-Air` 等候选。候选列表不是固定优先级：Gateway 优先比较各候选已观测的模型延迟，再用现有调度分数处理冷启动；配置顺序只用于同分兜底。物理 Provider 和节点仍由 Gateway 的节点配置与调度选择。图片先交给 Perception Center，识别文本再交回原请求文本模型组织最终答复；原始图片不会发送给不支持视觉的文本模型。纯文本请求不受此映射影响。目标必须存在于 `AIG_MODELS_CONFIG` 且声明视觉能力；调用者的访问密钥还必须同时获准源模型和委派候选，候选只会从该密钥获准的模型中选择。目标路由仍受 Provider Profile、请求协议、私有绑定和上游节点可用性检查。`perception_model` 是当前配置项；退役的 `vision_delegate` 不会启用委派。
 
-图片生成是另一条路线，不使用 `perception_model`：Chat 请求需带 `generate_image` 工具及 `metadata.aig_image_model`，并由 `AIG_ACCESS_KEY_AGENT` 授权；目标应是配置为文本输入、图片输出的内部模型（示例为 `Image-Creator`）。若同一 AGENT Key 还用于 Code-Max 的识图，它的允许列表需同时包含源文本模型、所有视觉候选和图片生成模型。Gateway 将生成请求交给 Generation Center，再由原请求文本模型组织最终答复并附上生成图片。生成可能产生上游费用；如果生成成功但最终文本回复失败，不会自动重放生成请求。
+图片生成是另一条路线，不使用 `perception_model`：Chat 请求既可以显式带 `generate_image` 工具及 `metadata.aig_image_model`，也可以由运维在文本模型上显式配置 `generation_model`（目标如 `Image-Creator`）并声明 `capabilities.tools=true`。两种方式均仅接受 `AIG_ACCESS_KEY_AGENT`，且源模型和生成目标必须在密钥允许列表内；生成目标必须是配置为文本输入、图片输出的内部模型。若同一 AGENT Key 还用于 Code-Max 的识图，它的允许列表需同时包含源文本模型、所有视觉候选和图片生成模型。Gateway 将生成请求交给 Generation Center，再由原请求文本模型组织最终答复并附上生成图片。生成可能产生上游费用；如果生成成功但最终文本回复失败，不会自动重放生成请求。
+
+配置 `generation_model` 是服务端对该逻辑模型的明确付费工具启用决定。例如在实际文本模型条目中合并 `"capabilities": {"tools": true}, "generation_model": "Image-Creator"`，不改动其他现有字段。没有该配置时，普通 Chat 路径不自动加入付费工具。默认或显式 `tool_choice:auto` 的标准 Chat 请求可与其他客户端工具并存；模型仅选择普通工具时按原协议返回工具调用；混合或重复选择图片工具则在付费前失败。显式 `tool_choice:none`、指定其他工具、非 AGENT 密钥或没有目标授权的普通请求保持原先路径。服务端自动工具支持 OpenAI Chat Completions；为安全判断选择，自动工具请求先完整取得文本模型决策，再按客户端请求返回普通 JSON 或 SSE。Responses、Anthropic Messages 的普通工具调用和图片输入能力不受影响，但暂不提供此自动生图桥接。图片编辑不受支持。
+
+Delta/DSH 自定义提供商须使用已获授权的模型与对应协议；图片输入需在模型设置中启用「图片」（或 pi-ai 模型配置 `input: [text, image]`）。模型目录 `supports_vision` 表示网关当前鉴权和路由允许图片输入，客户端仍须实际传入图片；`supports_image_generation` 仅在该模型开启上述 Chat 自动生成、当前 AGENT 密钥允许目标且 Generation Center 路由就绪时返回 true。`image_generation_auto_authorized` 区分已配置的自动生成目标是否获当前密钥授权，不要求生成中心就绪；前两项自动生图字段均不涵盖客户端显式指定目标的旧版调用方式。这些都是能力提示，不是线上成功凭据，DSH 自定义模型发现并不会自动读取这些扩展字段。 此桥接的图片仍随 Chat 文本以 Markdown data URI 返回，不能保证所有客户端渲染；DSH 的 Markdown 安全策略会拒绝消息内未经宿主验证的 data URI。如果客户端需要图片文件或原生附件，优先使用获授权的客户端工具调用 `POST /v1/images/generations`，由客户端将 `b64_json` 解码保存为其受控工作区文件/附件，不应取消安全过滤或公开图片 URL。
 
 ## 推理配置
 
