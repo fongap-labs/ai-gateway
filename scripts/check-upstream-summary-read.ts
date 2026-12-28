@@ -80,7 +80,7 @@ const dashboardRules = THEME_CSS.slice(THEME_CSS.indexOf('*{'));
 assert.doesNotMatch(dashboardRules, /#[\da-f]{3,8}\b|(?:rgb|hsl)a?\(/i);
 assert.equal(BRAND_COLOR, '#005A9C');
 for (const [url, size, filename] of [
-  [BRAND_LOGO_DATA_URL, 256, 'ai-gateway-transparent-256.png'],
+  [BRAND_LOGO_DATA_URL, 256, 'ai-gateway-logo-256x256.png'],
   [BRAND_FAVICON_DATA_URL, 48, 'ai-gateway-logo-48x48.png'],
 ] as const) {
   assert.match(url, /^data:image\/png;base64,/);
