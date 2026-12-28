@@ -32,10 +32,10 @@ function shell({
   docLabel?: string;
   docUrl?: string;
 }): string {
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+  return `<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="AI Gateway — One endpoint. Built for upstream change.">
-<title>${escapeHtml(title)}</title><script nonce="${nonce}">try{if(localStorage.getItem("aig-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}</script><link rel="icon" type="image/png" sizes="48x48" href="${BRAND_FAVICON_DATA_URL}"><style>${THEME_CSS}</style></head>
+<title>${escapeHtml(title)}</title><script nonce="${nonce}">try{var storedTheme=localStorage.getItem("aig-theme");if(storedTheme==="light"||storedTheme==="dark")document.documentElement.dataset.theme=storedTheme}catch{}</script><link rel="icon" type="image/png" sizes="48x48" href="${BRAND_FAVICON_DATA_URL}"><style>${THEME_CSS}</style></head>
 <body>
 
 <header>
@@ -47,7 +47,7 @@ function shell({
         <span class="brand-slogan">One endpoint. Built for upstream change.</span>
       </div>
     </a>
-    <div class="header-actions"><button class="theme-toggle" type="button" aria-label="切换深浅色" aria-pressed="false">◐ 深色</button>${GH_ICON}</div>
+    <div class="header-actions"><button class="theme-toggle" type="button" aria-label="切换深浅色" aria-pressed="true">☀ 浅色</button>${GH_ICON}</div>
   </div>
 </header>
 
