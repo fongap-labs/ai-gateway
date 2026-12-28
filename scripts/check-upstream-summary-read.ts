@@ -95,9 +95,9 @@ assert.match(THEME_CSS, /--brand:#70B4F2;--brand-hover:#A3D0FA;--brand-soft:#183
 assert.match(THEME_CSS, /\.brand-logo\{[^}]*width:36px;height:36px/);
 assert.match(THEME_CSS, /--paper:#F4F6FB;/);
 assert.match(THEME_CSS, /--heat-0:#EBEEF5;/);
-assert.match(THEME_CSS, /--heat-4:#163680;/);
+assert.match(THEME_CSS, /--heat-4:#003D6B;/);
 assert.match(THEME_CSS, /--paper:#0F1420;/);
-assert.match(THEME_CSS, /--heat-4:#9AB8FF;/);
+assert.match(THEME_CSS, /--heat-4:var\(--composition-input\);/);
 const currentTotals = {
   upstream_effective_input_tokens: 100,
   upstream_output_tokens: 20,

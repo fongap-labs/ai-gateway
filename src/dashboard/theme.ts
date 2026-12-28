@@ -8,12 +8,12 @@ export const BRAND_FAVICON_DATA_URL =
 export const THEME_CSS = `
 :root{
   color-scheme:light;
-  --paper:#F4F6FB;--surface:#FFFFFF;--surface-soft:#F4F6FB;--code:#EAF0FD;
+  --paper:#F4F6FB;--surface:#FFFFFF;--surface-soft:#F4F6FB;--code:var(--brand-soft);
   --card-border:rgba(19,25,38,.08);--ink:#131926;--ink-2:#45516A;--ink-3:#58647B;
   --brand:${BRAND_COLOR};--brand-hover:#004779;--brand-soft:#E6F1FA;
-  --data-1:var(--brand);--data-2:#7BA2F2;--data-3:#FBBF24;--data-4:#C7D6FA;
-  --composition-input:#9AB8FF;--composition-output:#D99A0D;
-  --heat-0:#EBEEF5;--heat-1:var(--data-4);--heat-2:var(--data-2);--heat-3:var(--brand);--heat-4:#163680;
+  --data-1:var(--brand);--data-2:#66A0C4;--data-3:#FBBF24;--data-4:#BFD6E6;
+  --composition-input:#99BDD7;--composition-output:#D99A0D;
+  --heat-0:#EBEEF5;--heat-1:var(--data-4);--heat-2:var(--data-2);--heat-3:var(--brand);--heat-4:#003D6B;
   --ok:#18785B;--ok-soft:#E4F4EB;--amber:#997014;--amber-soft:#FFF3D0;--red:#B23D49;--red-soft:#FCE7E9;
   --future:#A3AEC6;--shadow:0 1px 3px rgba(19,25,38,.04);--radius:16px;--content:72rem;
 }
@@ -23,7 +23,7 @@ export const THEME_CSS = `
   --card-border:rgba(223,230,245,.12);--ink:#E7ECF8;--ink-2:#C3CDE0;--ink-3:#A8B4CD;
   --brand:#70B4F2;--brand-hover:#A3D0FA;--brand-soft:#183A53;
   --data-1:${BRAND_COLOR};
-  --heat-0:#202738;--heat-1:#1D3263;--heat-2:var(--data-1);--heat-3:#5785F0;--heat-4:#9AB8FF;
+  --heat-0:#202738;--heat-1:var(--brand-soft);--heat-2:var(--data-1);--heat-3:var(--data-2);--heat-4:var(--composition-input);
   --ok:#70DBAC;--ok-soft:#193A32;--amber:#FBBF24;--amber-soft:#443B24;--red:#FF9DAB;--red-soft:#472834;
   --future:#61708C;--shadow:none;
 }
