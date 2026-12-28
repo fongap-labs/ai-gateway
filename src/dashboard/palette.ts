@@ -86,8 +86,8 @@ export const DASHBOARD_NEUTRALS = {
     ink: '#131926',
     ink2: '#45516A',
     ink3: '#58647B',
-    heat0: '#EBEEF5',
-    future: '#F8FAFC',
+    heat0: '#7B8695',
+    future: '#949494',
   },
   dark: {
     paper: '#0F1420',
@@ -96,8 +96,8 @@ export const DASHBOARD_NEUTRALS = {
     ink: '#E7ECF8',
     ink2: '#C3CDE0',
     ink3: '#A8B4CD',
-    heat0: '#202738',
-    future: '#121826',
+    heat0: '#69798D',
+    future: '#686868',
   },
 } as const;
 export function createDashboardPalette(brandColor: string) {
@@ -118,7 +118,26 @@ export function createDashboardPalette(brandColor: string) {
   const data3 = tone(0.6980217, 1.27504319, 0, 84.428628);
   const lightSoft = tone(0.91213548, 0.13093546, -7.22178666);
   const darkSoft = tone(-0.26948494, 0.45992067, -6.5026558);
-  const darkHeat1 = toHex({ ...fromHex(darkSoft), l: Math.max(fromHex(darkSoft).l, 0.32) });
+  // 10px calendar cells need their own perceptual luminance range. Both
+  // neutral states are visibly distinct from the card; active levels retain
+  // the brand hue/chroma and are strictly ordered beyond the zero level.
+  function heatTone(target: number, chroma: number): string {
+    let low = 0;
+    let high = 1;
+    let best = toHex({ ...base, c: base.c * chroma });
+    for (let i = 0; i < 16; i++) {
+      const l = (low + high) / 2;
+      const candidate = toHex({ ...base, l, c: base.c * chroma });
+      const value = relativeLuminance(candidate);
+      if (Math.abs(value - target) < Math.abs(relativeLuminance(best) - target)) best = candidate;
+      if (value < target) low = l;
+      else high = l;
+    }
+    return best;
+  }
+  const lightZero = relativeLuminance(DASHBOARD_NEUTRALS.light.heat0);
+  const darkZero = relativeLuminance(DASHBOARD_NEUTRALS.dark.heat0);
+  const darkHeat = (factor: number, chroma: number) => heatTone(darkZero + (0.7 - darkZero) * factor, chroma);
   const lightSurface = [DASHBOARD_NEUTRALS.light.paper, DASHBOARD_NEUTRALS.light.surface, lightSoft];
   const darkSurface = [DASHBOARD_NEUTRALS.dark.paper, DASHBOARD_NEUTRALS.dark.surface, darkSoft];
   function state(dark: boolean, textTone: [number, number, number], softTone: [number, number, number]) {
@@ -134,8 +153,10 @@ export function createDashboardPalette(brandColor: string) {
   const darkRed = state(true, [0.62862948, 0.91242935, 10.82238904], [-0.30240204, 0.38424755, 355.51036563]);
   const lightBrand = accessible(brandColor.toUpperCase(), lightSurface, 4.55, false);
   const darkBrand = accessible(tone(0.53631594, 0.88093159, -2.24424068), darkSurface, 4.55, true);
-  const lightData = accessible(brandColor.toUpperCase(), [DASHBOARD_NEUTRALS.light.surface], 3.05, false);
-  const darkData = accessible(tone(0.1, 0.95), [DASHBOARD_NEUTRALS.dark.surface, DASHBOARD_NEUTRALS.dark.surfaceSoft], 3.05, true);
+  const lightChartSurfaces = [DASHBOARD_NEUTRALS.light.surface, DASHBOARD_NEUTRALS.light.surfaceSoft];
+  const darkChartSurfaces = [DASHBOARD_NEUTRALS.dark.surface, DASHBOARD_NEUTRALS.dark.surfaceSoft];
+  const lightData = accessible(brandColor.toUpperCase(), lightChartSurfaces, 3.05, false);
+  const darkData = accessible(tone(0.1, 0.95), darkChartSurfaces, 3.05, true);
   return {
     light: {
       brand: lightBrand,
@@ -145,12 +166,12 @@ export function createDashboardPalette(brandColor: string) {
       data2,
       data3,
       data4,
-      compositionInput,
-      compositionOutput,
-      heat1: data4,
-      heat2: data2,
-      heat3: tone(0, 1),
-      heat4: tone(-0.23259619, 0.75282589, -0.75399025),
+      compositionInput: accessible(compositionInput, lightChartSurfaces, 3.05, false),
+      compositionOutput: accessible(compositionOutput, lightChartSurfaces, 4.05, false),
+      heat1: heatTone(lightZero * 0.77, 0.85),
+      heat2: heatTone(lightZero * 0.54, 1.05),
+      heat3: heatTone(lightZero * 0.32, 1.15),
+      heat4: heatTone(lightZero * 0.15, 0.9),
       ok: lightOk.fg,
       okSoft: lightOk.soft,
       amber: lightAmber.fg,
@@ -167,12 +188,12 @@ export function createDashboardPalette(brandColor: string) {
       data2,
       data3,
       data4,
-      compositionInput,
-      compositionOutput,
-      heat1: darkHeat1,
-      heat2: tone(0, 1),
-      heat3: data2,
-      heat4: compositionInput,
+      compositionInput: accessible(compositionInput, darkChartSurfaces, 3.05, true),
+      compositionOutput: accessible(compositionOutput, darkChartSurfaces, 3.05, true),
+      heat1: darkHeat(0.12, 0.85),
+      heat2: darkHeat(0.33, 0.9),
+      heat3: darkHeat(0.58, 0.95),
+      heat4: darkHeat(0.88, 0.75),
       ok: darkOk.fg,
       okSoft: darkOk.soft,
       amber: darkAmber.fg,

@@ -96,7 +96,6 @@ for (const [url, size, filename] of [
 }
 assert.match(THEME_CSS, /\.brand-logo\{[^}]*width:36px;height:36px/);
 assert.match(THEME_CSS, /--paper:#F4F6FB;/);
-assert.match(THEME_CSS, /--heat-0:#EBEEF5;/);
 assert.match(THEME_CSS, /--paper:#0F1420;/);
 assert.match(THEME_CSS, /\.cell\[data-future="1"\]\{background:var\(--future\);border:0\}/);
 assert.doesNotMatch(THEME_CSS, /dashed/);
@@ -133,6 +132,11 @@ for (const mode of ['light', 'dark'] as const) {
     assert.notEqual(alternatePalette[mode][field], referencePalette[mode][field], `${mode} ${token} follows brand changes`);
   }
   assert.notEqual(neutrals.future, neutrals.heat0, 'future is distinct from zero usage');
+  assert.ok(contrastRatio(neutrals.heat0, neutrals.surface) >= 3, 'zero cells visibly contrast with the calendar card');
+  assert.ok(contrastRatio(neutrals.future, neutrals.surface) >= 3, 'future cells visibly contrast with the calendar card');
+  assert.ok(contrastRatio(neutrals.heat0, neutrals.future) >= 1.2, 'zero and future have different luminance');
+  assert.ok(THEME_CSS.includes(`--heat-0:${neutrals.heat0};`));
+  assert.match(THEME_CSS, /\.heat-swatch\[data-future="1"\]\{background:var\(--future\)\}/);
   assert.match(
     THEME_CSS,
     /\.github,\.theme-toggle,\.filter-tabs button,\.idle-toggle,\.copy,\.model-select select\{border:1px solid var\(--control-border\)/,
@@ -153,6 +157,17 @@ for (const mode of ['light', 'dark'] as const) {
   ]) {
     const palette = createDashboardPalette(color)[mode];
     const surfaces = [neutrals.paper, neutrals.surface, palette.brandSoft];
+    for (const chartColor of [palette.data1, palette.compositionInput, palette.compositionOutput]) {
+      for (const surface of [neutrals.surface, neutrals.surfaceSoft]) {
+        assert.ok(contrastRatio(chartColor, surface) >= 3, 'composition color contrasts with both card and track');
+      }
+    }
+    if (mode === 'light') {
+      assert.ok(
+        contrastRatio(palette.compositionInput, palette.compositionOutput) >= 1.25,
+        'light composition neighbors differ in luminance as well as hue',
+      );
+    }
     for (const foreground of [palette.brand, palette.brandHover, palette.ok, palette.amber, palette.red]) {
       for (const surface of surfaces)
         assert.ok(contrastRatio(foreground, surface) >= 4.5, `${color} ${mode} ${foreground} on ${surface}: normal text contrast`);
@@ -173,7 +188,9 @@ for (const mode of ['light', 'dark'] as const) {
       assert.ok(contrastRatio(palette.controlBorder, surface) >= 3, 'control boundary contrast');
       assert.ok(contrastRatio(palette.brand, surface) >= 3, 'focus indicator contrast');
     }
-    const heat = [neutrals.heat0, palette.heat1, palette.heat2, palette.heat3, palette.heat4].map(relativeLuminance);
+    const heatColors = [neutrals.heat0, palette.heat1, palette.heat2, palette.heat3, palette.heat4];
+    for (const cell of heatColors) assert.ok(contrastRatio(cell, neutrals.surface) >= 3, 'calendar cells contrast against the card');
+    const heat = heatColors.map(relativeLuminance);
     assert.ok(
       heat.slice(1).every((level, i) => (mode === 'light' ? level < heat[i] : level > heat[i])),
       'ordered heatmap luminance',
@@ -364,6 +381,23 @@ const activityHtml = await usageSection({}, now, {
   responseLatency: null,
   observedAt: new Date(now).toISOString(),
 });
+const tinyComposition = await usageSection({}, now, {
+  summary: {
+    ...historySummary,
+    cumulative: { ...historySummary.cumulative, total: 1_000_000, input: 697_000, cacheRead: 300_000, output: 3_000 },
+  },
+  daily: new Map(),
+  modelUsage: { available: false },
+  recentEvidence: null,
+  historicalEvidence: null,
+  ttft: null,
+  responseLatency: null,
+  observedAt: new Date(now).toISOString(),
+});
+assert.match(tinyComposition, /class="composition-output" style="width:0\.3%"/, 'narrow output segment retains the true 0.3% width');
+assert.match(tinyComposition, /<small>0\.3%<\/small>/, 'exact 0.3% remains visible in the legend');
+assert.match(activityHtml, /class="legend" aria-label="零用量到多用量，未来日期"/);
+assert.match(activityHtml, /data-level="0"[^>]*><\/i>.*data-future="1"[^>]*><\/i> 未来/);
 assert.match(
   activityHtml,
   /class="badge activity-summary" title="2 次请求 · 26 Token">2 次请求 · 26 Token<\/span>/,

@@ -119,6 +119,7 @@ section{padding-top:22px}
 .cell[data-level="3"],.heat-swatch[data-level="3"]{background:var(--heat-3)}
 .cell[data-level="4"],.heat-swatch[data-level="4"]{background:var(--heat-4)}
 .cell[data-future="1"]{background:var(--future);border:0}
+.heat-swatch[data-future="1"]{background:var(--future)}
 .cell[data-inrange="0"]{opacity:.28}
 .calendar-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--card-border);padding-top:9px;color:var(--ink-3);font-size:11px;min-height:35px}
 .legend{display:flex;gap:3px;align-items:center;white-space:nowrap;flex:none}
