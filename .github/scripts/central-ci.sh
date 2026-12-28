@@ -36,14 +36,9 @@ run_phase npm-ci npm ci
 # checks below are still part of the change under review.
 run_phase biome npx --no-install biome check --max-diagnostics=200 .
 run_phase typecheck npx --no-install tsc --noEmit
-# One full gate per execution: PRs use validate:merge, default-branch runs use
-# validate:deploy. Both gates cover the same checks, so running both would
-# repeat the entire validation chain in a default-branch CI execution.
-if [ "${CENTRAL_CI_PR_NUMBER:-0}" != "0" ]; then
-  run_phase validate-merge npm run validate:merge
-else
-  run_phase validate-deploy npm run validate:deploy
-fi
+# Both PR and queue use the same source validation recipe. Deployment preparation
+# remains a separate phase, and authorization still belongs to Action Worker.
+run_phase validate-source npm run validate:source
 # Test suites are owned by action-worker (tests/packs/ai-gateway) and run against this checkout.
 run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
 run_phase check-deploy npm run check:deploy

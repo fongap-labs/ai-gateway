@@ -58,6 +58,15 @@ function checkIdempotent(files) {
 }
 
 function getBaseCommit() {
+  const centralBase = process.env.CENTRAL_CI_BASE_SHA;
+  if (centralBase !== undefined) {
+    assert.match(centralBase, /^[a-f0-9]{40}$/, 'invalid central CI base SHA');
+    const commit = spawnSync('git', ['rev-parse', '--verify', `${centralBase}^{commit}`], { cwd: root, encoding: 'utf8' });
+    assert.ok(commit.status === 0 && commit.stdout.trim() === centralBase, 'central CI base commit unavailable');
+    const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', centralBase, 'HEAD'], { cwd: root });
+    assert.equal(ancestor.status, 0, 'central CI base must be an ancestor of HEAD');
+    return centralBase;
+  }
   const envBase = process.env.GITHUB_BASE_REF;
   if (envBase) {
     const r = spawnSync('git', ['merge-base', `origin/${envBase}`, 'HEAD'], { cwd: root, encoding: 'utf8' });
