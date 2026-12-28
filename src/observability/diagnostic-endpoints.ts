@@ -1,8 +1,9 @@
+import { canRouteImageGeneration } from '../../packages/contracts/image-capabilities.ts';
 import { getProviderProfile } from '../../packages/contracts/provider-profiles.ts';
 import { snapshotUsageBuffer } from '../../packages/usage-store/buffer.ts';
 import { diagnosticsGroups } from '../config/access-keys.ts';
 import { filterVisibleModels } from '../config/model-visibility.ts';
-import { loadModelsConfig, resolvePerceptionModel } from '../config/models.ts';
+import { loadModelsConfig, resolveGenerationModel, resolvePerceptionModel } from '../config/models.ts';
 import { loadGatewayConfig } from '../config/nodes.ts';
 import type { RegistryEntry } from '../config/registry.ts';
 import { collectKnownModels, modelRegistryEntry, servesModel } from '../config/registry.ts';
@@ -49,6 +50,9 @@ function buildModelsList(
   const perceptionService = env.AIG_PERCEPTION_SERVICE as { fetch?: unknown } | undefined;
   const perceptionReady =
     typeof perceptionService?.fetch === 'function' && typeof env.AIG_PERCEPTION_AUTH_KEY === 'string' && env.AIG_PERCEPTION_AUTH_KEY.length >= 32;
+  const generationService = env.AIG_GENERATION_SERVICE as { fetch?: unknown } | undefined;
+  const generationReady =
+    typeof generationService?.fetch === 'function' && typeof env.AIG_GENERATION_AUTH_KEY === 'string' && env.AIG_GENERATION_AUTH_KEY.length >= 32;
   type ModelListEntry = {
     id: string;
     object: string;
@@ -120,6 +124,19 @@ function buildModelsList(
             ((node.protocol === 'openai' && (node.surfaces.includes('chat_completions') || node.surfaces.includes('responses'))) ||
               (node.protocol === 'anthropic' && node.surfaces.includes('messages'))),
         );
+      const generationModel = resolveGenerationModel(modelsConfig, e.id);
+      const imageGenerationAutoAuthorized =
+        authResult.mode === 'grouped' &&
+        authResult.authorized &&
+        authResult.group === 'AGENT' &&
+        !!generationModel &&
+        allowedModelKeys.has(generationModel.toLowerCase());
+      const supportsImageGeneration =
+        imageGenerationAutoAuthorized &&
+        !!generationModel &&
+        generationReady &&
+        e.surfaces.has('chat_completions') &&
+        nodes.some((node) => canRouteImageGeneration(node, generationModel, '1024x1024'));
       return {
         id: e.id,
         object: 'model',
@@ -140,6 +157,8 @@ function buildModelsList(
           fallback: 'native_without_unknown_parameter',
         },
         supports_vision: supportsVision,
+        supports_image_generation: supportsImageGeneration,
+        image_generation_auto_authorized: imageGenerationAutoAuthorized,
         supports_ocr: e.reg.catalog.capabilities.ocr,
         supports_stream: e.reg.catalog.capabilities.stream,
         ui_visible: e.reg.policy.ui_visible !== false,

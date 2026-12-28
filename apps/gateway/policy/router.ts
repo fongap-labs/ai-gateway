@@ -21,6 +21,8 @@ export type RequestRouteContext = {
   logicalRequestStartMs?: number;
   requestId?: string;
   requestMetrics?: RequestMetricsContext;
+  /** Internal subrequests cannot recursively select a Gateway image tool. */
+  skipImageToolSelection?: boolean;
 };
 
 export function normalizePath(pathname: string | undefined): string {

@@ -12,7 +12,7 @@ import type { RuntimeNode } from '../../src/types/node.ts';
 import type { LoopContext, RequestMetricsContext, RouteFeasibilityResult } from '../../src/types/request.ts';
 import type { TierMap } from '../../src/types/scheduler.ts';
 import { injectMissHeader, matchEdgeCache, resolveEdgeCachePlan, storeEdgeCacheResponse } from './cache/edge-cache.ts';
-import { isAutomaticImageToolCall, isExplicitImageToolCall, runAutomaticImageTool, runExplicitImageTool } from './chat-image-tool.ts';
+import { isExplicitImageToolCall, prepareAutomaticImageToolBody, runAutomaticImageTool, runExplicitImageTool } from './chat-image-tool.ts';
 import { runFallbackChain } from './fallback.ts';
 import { buildPerceptionFollowupBody, readPerceptionText } from './perception-reply.ts';
 import { authorizeModel } from './policy/model-authz.ts';
@@ -63,6 +63,7 @@ function internalRouteContext(
     logicalRequestStartMs,
     requestId,
     requestMetrics,
+    skipImageToolSelection: true,
   };
 }
 
@@ -190,7 +191,7 @@ async function runAdmittedRequest(
     );
   }
 
-  if (route === 'openai_chat' && isExplicitImageToolCall(bodyJson)) {
+  if (route === 'openai_chat' && !routeContext?.skipImageToolSelection && isExplicitImageToolCall(bodyJson)) {
     const requestMetrics = routeContext?.requestMetrics ?? createRequestMetricsContext();
     return runExplicitImageTool({
       request,
@@ -212,12 +213,16 @@ async function runAdmittedRequest(
     });
   }
 
-  if (route === 'openai_chat' && isAutomaticImageToolCall(bodyJson)) {
+  const automaticImageBody =
+    route === 'openai_chat' && !routeContext?.skipImageToolSelection
+      ? prepareAutomaticImageToolBody(bodyJson, env, pre.authResult, knownModels, requestedModel)
+      : null;
+  if (automaticImageBody) {
     const requestMetrics = routeContext?.requestMetrics ?? createRequestMetricsContext();
     return runAutomaticImageTool({
       request,
       env,
-      body: bodyJson,
+      body: automaticImageBody,
       auth: pre.authResult,
       knownModels,
       requestedModel,

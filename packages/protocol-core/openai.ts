@@ -53,7 +53,10 @@ export function synthesizeSseFromCompletion(
       const delta: Record<string, unknown> = { role: msg.role || 'assistant' };
       if (msg.content) delta.content = msg.content;
       if (msg.reasoning_content) delta.reasoning_content = msg.reasoning_content;
-      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) delta.tool_calls = msg.tool_calls;
+      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+        // Non-streaming Chat tool calls do not carry the mandatory SSE delta index.
+        delta.tool_calls = (msg.tool_calls as Record<string, unknown>[]).map((call, index) => ({ ...call, index }));
+      }
       yield `data: ${JSON.stringify({ ...base, choices: [{ index: choice.index ?? 0, delta, finish_reason: null }] })}\n\n`;
     }
     for (const choice of choices) {
