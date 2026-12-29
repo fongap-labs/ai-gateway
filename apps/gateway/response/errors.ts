@@ -6,8 +6,8 @@ import { corsHeaders, shouldNotRetryHeaders, trimDiagnostic } from '../../../src
 import { responsesErrorResponse } from '../../../src/protocol/responses/index.ts';
 import type { FailureKind } from '../../../src/reliability/classify.ts';
 import { KIND as FAILURE_KIND } from '../../../src/reliability/classify.ts';
-import { getCooldownRemainingMs, getModelCooldownRemainingMs } from '../../../src/reliability/node-state.ts';
-import { tier1BlockingWaitMs } from '../../../src/reliability/tier1-state.ts';
+import { getCooldownRemainingMs, getModelCooldownRemainingMs, getNodeState } from '../../../src/reliability/node-state.ts';
+import { tier1BlockingWaitInfo } from '../../../src/reliability/tier1-state.ts';
 import type { RuntimeNode } from '../../../src/types/node.ts';
 import type { LoopState, RequestDescriptor } from '../../../src/types/request.ts';
 import type { TierMap } from '../../../src/types/scheduler.ts';
@@ -95,6 +95,7 @@ export function gatewayError(
   extraHeaders?: Record<string, string>,
   gatewayCode: string | null = null,
   isRetryable: boolean = false,
+  preserveRetryAfter: boolean = false,
 ): Response {
   const diagnosticHeaders = responsesDiagnosticHeaders(details, extraHeaders) ?? {};
   const retryable = isRetryable || status === 429;
@@ -104,7 +105,8 @@ export function gatewayError(
   const hadHeadersTimeout =
     kinds !== null && typeof kinds === 'object' && !Array.isArray(kinds) && Number((kinds as Record<string, unknown>).headers_timeout) > 0;
   const hasFamilyTimeoutEvidence = gatewayCode === GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED && hadHeadersTimeout;
-  const deferredFamilyRetry = hasFamilyTimeoutEvidence && parseRetryAfterMs(new Headers(extraHeaders), Date.now(), Number.MAX_SAFE_INTEGER) >= 5_000;
+  const advertisedRetryAfterMs = parseRetryAfterMs(new Headers(extraHeaders), Date.now(), Number.MAX_SAFE_INTEGER);
+  const deferredFamilyRetry = hasFamilyTimeoutEvidence && advertisedRetryAfterMs >= 5_000;
   if (deferredFamilyRetry) diagnosticHeaders['x-should-retry'] = 'false';
   const compactRetryEvidence = deferredFamilyRetry
     ? { failure_kinds: { headers_timeout: Math.trunc(Number((kinds as Record<string, unknown>).headers_timeout)) } }
@@ -113,8 +115,9 @@ export function gatewayError(
   if (gatewayCode === GATEWAY_ERROR_CODE.FAILOVER_BUDGET_EXHAUSTED || gatewayCode === GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED) {
     diagnosticHeaders['x-gateway-budget-exhausted'] = 'true';
   }
-  const advertisedRetryAfterMs = parseRetryAfterMs(new Headers(extraHeaders), Date.now(), Number.MAX_SAFE_INTEGER);
-  const retryAfterSec = advertisedRetryAfterMs > 0 ? Math.ceil(Math.min(advertisedRetryAfterMs, clientRetryAfterMaxSec(env) * 1000) / 1000) : 0;
+  // Auth cooldowns represent a key/account that needs operator action; advertise the real wait.
+  const effectiveRetryAfterMs = preserveRetryAfter ? advertisedRetryAfterMs : Math.min(advertisedRetryAfterMs, clientRetryAfterMaxSec(env) * 1000);
+  const retryAfterSec = effectiveRetryAfterMs > 0 ? Math.ceil(effectiveRetryAfterMs / 1000) : 0;
   if (retryAfterSec > 0) {
     for (const name of Object.keys(diagnosticHeaders)) {
       if (name.toLowerCase() === 'retry-after') delete diagnosticHeaders[name];
@@ -257,12 +260,15 @@ export function buildExhaustedResponse(
   let status: number;
   let message: string;
   let retryAfterSec: number | undefined;
+  let preserveRetryAfter = false;
   let gatewayCode: string = GATEWAY_ERROR_CODE.UPSTREAM_EXHAUSTED;
   if (nothingAttempted) {
     status = 429;
     gatewayCode = GATEWAY_ERROR_CODE.NO_DISPATCHABLE_NODE;
     message = 'No eligible node can dispatch this request right now (cooldown, recovery gate, circuit state, or configured admission limit).';
-    retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+    const hint = earliestBlockingRetryAfterForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+    retryAfterSec = hint?.sec;
+    preserveRetryAfter = hint?.auth === true;
   } else {
     status = terminalStatus(state.failureKinds) ?? (last?.status === 429 ? 429 : 502);
     message = `All attempted nodes failed for model "${requestedModel}".`;
@@ -283,10 +289,11 @@ export function buildExhaustedResponse(
       status = 503;
       gatewayCode = GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED;
       message = `Transient failures exhausted the compatible-model failover plan for "${requestedModel}". Retry shortly.`;
-      const familyWaitSec = earliestFamilyBlockingRetryAfterSec(tiers, reqDescriptor, requestedModel, now, env, knownModels_, additionalModels);
+      const familyHint = earliestFamilyBlockingRetryAfter(tiers, reqDescriptor, requestedModel, now, env, knownModels_, additionalModels);
       const hadTimeout =
         (state.failureKinds[FAILURE_KIND.HEADERS_TIMEOUT] ?? 0) > 0 || (state.failureKinds[FAILURE_KIND.FIRST_EVENT_TIMEOUT] ?? 0) > 0;
-      retryAfterSec = Math.max(hadTimeout ? 5 : 1, familyWaitSec ?? 1);
+      retryAfterSec = Math.max(hadTimeout ? 5 : 1, familyHint?.sec ?? 1);
+      preserveRetryAfter = familyHint?.auth === true && retryAfterSec === familyHint?.sec;
       if (retryAfterSec >= 5) {
         message = `Transient failures exhausted the compatible-model failover plan for "${requestedModel}". Retry after the advertised delay.`;
       }
@@ -301,11 +308,15 @@ export function buildExhaustedResponse(
     }
 
     if (status === 429 && gatewayCode !== GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED) {
-      retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+      const hint = earliestBlockingRetryAfterForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+      retryAfterSec = hint?.sec;
+      preserveRetryAfter = hint?.auth === true;
     } else if (retryAfterSec === undefined && familyFailureSetIsRetryable(state.failureKinds, state.attempts)) {
       // Plain 502/504 exhaustion with transient failures: fixed-retry clients
       // need a deterministic hint instead of their own backoff guess.
-      retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+      const hint = earliestBlockingRetryAfterForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+      retryAfterSec = hint?.sec;
+      preserveRetryAfter = hint?.auth === true;
     }
   }
 
@@ -330,6 +341,7 @@ export function buildExhaustedResponse(
     retryAfterSec ? { 'retry-after': String(retryAfterSec) } : undefined,
     gatewayCode,
     !nothingAttempted && familyFailureSetIsRetryable(state.failureKinds, state.attempts),
+    preserveRetryAfter,
   );
 }
 
@@ -338,44 +350,50 @@ function clientDeadlineExceeded(request: Request): boolean {
   return raw !== null && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) <= Date.now();
 }
 
-function earliestBlockingRetryAfterSec(
+type RetryAfterHint = { sec: number; auth: boolean };
+
+function earliestBlockingRetryAfterHint(
   tiers: TierMap<RuntimeNode[]>,
   reqDescriptor: RequestDescriptor,
   now: number = Date.now(),
   knownModels?: ReadonlySet<string>,
-): number | undefined {
+): RetryAfterHint | undefined {
   let minMs = Infinity;
+  let auth = false;
   for (const t of TIER_ORDER) {
     for (const node of tiers[t] ?? []) {
       if (!supportsRequest(node, reqDescriptor)) continue;
-      const wait = blockingWaitMs(node, reqDescriptor.model, now);
-      if (wait < minMs) minMs = wait;
+      const wait = blockingWait(node, reqDescriptor.model, now);
+      if (wait.waitMs < minMs) {
+        minMs = wait.waitMs;
+        auth = wait.auth;
+      }
     }
   }
   if (!Number.isFinite(minMs)) return undefined;
-  return Math.max(1, Math.ceil(minMs / 1000));
+  return { sec: Math.max(1, Math.ceil(minMs / 1000)), auth };
 }
 
-function earliestBlockingRetryAfterSecForModels(
+function earliestBlockingRetryAfterForModels(
   tiers: TierMap<RuntimeNode[]>,
   reqDescriptor: RequestDescriptor,
   models: ReadonlyArray<string>,
   now: number = Date.now(),
   knownModels?: ReadonlySet<string>,
-): number | undefined {
+): RetryAfterHint | undefined {
   const seen = new Set<string>();
-  let minSec = Infinity;
+  let best: RetryAfterHint | undefined;
   for (const model of models) {
     const key = model.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const wait = earliestBlockingRetryAfterSec(tiers, { ...reqDescriptor, model }, now, knownModels);
-    if (wait !== undefined && wait < minSec) minSec = wait;
+    const hint = earliestBlockingRetryAfterHint(tiers, { ...reqDescriptor, model }, now, knownModels);
+    if (hint && (!best || hint.sec < best.sec)) best = hint;
   }
-  return Number.isFinite(minSec) ? minSec : undefined;
+  return best;
 }
 
-function earliestFamilyBlockingRetryAfterSec(
+function earliestFamilyBlockingRetryAfter(
   tiers: TierMap<RuntimeNode[]>,
   reqDescriptor: RequestDescriptor,
   requestedModel: string,
@@ -383,21 +401,21 @@ function earliestFamilyBlockingRetryAfterSec(
   env: GatewayEnv,
   knownModels?: ReadonlySet<string>,
   additionalModels: ReadonlyArray<string> = [],
-): number | undefined {
+): RetryAfterHint | undefined {
   const models = [
     ...(knownModels ? modelFallbackCandidates(requestedModel, knownModels, loadModelsConfig(env)) : [requestedModel]),
     ...additionalModels,
   ];
-  return earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, models, now, knownModels);
+  return earliestBlockingRetryAfterForModels(tiers, reqDescriptor, models, now, knownModels);
 }
 
-function blockingWaitMs(node: RuntimeNode, requestedModel: string, now: number): number {
-  if (node.tier === 'tier-1') return tier1BlockingWaitMs(node, requestedModel, now);
+function blockingWait(node: RuntimeNode, requestedModel: string, now: number): { waitMs: number; auth: boolean } {
+  if (node.tier === 'tier-1') return tier1BlockingWaitInfo(node, requestedModel, now);
   const nodeCd = getCooldownRemainingMs(node.id, now);
-  if (nodeCd > 0) return nodeCd;
+  if (nodeCd > 0) return { waitMs: nodeCd, auth: getNodeState(node.id).cooldownReason === 'auth' };
   const modelCd = getModelCooldownRemainingMs(node.id, requestedModel, now);
-  if (modelCd > 0) return modelCd;
-  return Infinity;
+  if (modelCd > 0) return { waitMs: modelCd, auth: false };
+  return { waitMs: Infinity, auth: false };
 }
 
 export function buildClientErrorResponse(

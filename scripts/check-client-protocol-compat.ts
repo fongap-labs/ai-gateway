@@ -393,7 +393,7 @@ assert.ok(
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { __resetKeyRpmForTests } from '../src/ratelimit/key-rpm.ts';
 import { __resetAllStateForTests } from '../src/reliability/node-state.ts';
-import { __resetTier1StateForTests } from '../src/reliability/tier1-state.ts';
+import { __resetTier1StateForTests, adoptTier1Cooldown } from '../src/reliability/tier1-state.ts';
 
 const e2eKey = 'client-retry-e2e-key';
 const e2eCtx = { waitUntil() {}, passThroughOnException() {} };
@@ -511,6 +511,70 @@ __resetTier1StateForTests();
   assert.equal(deadline.status, 408);
   assert.equal(deadline.headers.get('x-gateway-error-code'), 'gateway_client_deadline_exceeded');
   assert.equal(deadline.headers.get('retry-after'), null, 'client deadline carries no retry hint');
+}
+
+// 3. Auth cooldowns advertise the real lockout while transient cooldowns keep the cap.
+__resetAllStateForTests();
+__resetTier1StateForTests();
+{
+  const cooldownNode = {
+    id: 'e2e-auth-cooldown',
+    tier: 'tier-1',
+    provider: 'openai',
+    protocol: 'openai',
+    surfaces: ['chat_completions'],
+    baseUrl: 'https://provider.invalid/v1',
+    credential: '',
+    priority: 0,
+    models: { 'Code-Max': 'physical-code-max' },
+  };
+  const idleState = {
+    ...hintState,
+    attempted: new Set<string>(),
+    attempts: [],
+    logicalAttempts: 0,
+    dispatches: 0,
+    failureKinds: {},
+    knownModels: new Set(['Code-Max']),
+  } as unknown as Parameters<typeof buildExhaustedResponse>[5];
+  const now = Date.now();
+  adoptTier1Cooldown({ node: 'e2e-auth-cooldown', until: now + 3_600_000, reason: 'auth' }, now);
+  const authBlocked = buildExhaustedResponse(
+    hintRequest,
+    {},
+    'openai_chat',
+    'auth-hint',
+    'Code-Max',
+    idleState,
+    { 1: [cooldownNode], 2: [] },
+    false,
+    { route: 'openai_chat', model: 'Code-Max', protocol: 'openai', surface: 'chat_completions' },
+    new Set(['Code-Max']),
+  );
+  assert.equal(authBlocked.status, 429);
+  assert.ok(Number(authBlocked.headers.get('retry-after')) > 3_000, 'auth cooldown advertises the real lockout instead of the transient cap');
+  assert.equal(
+    (await authBlocked.json()).error.details?.retry_after_ms,
+    Number(authBlocked.headers.get('retry-after')) * 1000,
+    'auth cooldown keeps header and body in sync',
+  );
+
+  __resetTier1StateForTests();
+  adoptTier1Cooldown({ node: 'e2e-auth-cooldown', until: now + 1_800_000, reason: 'rate_limit' }, now);
+  const transientBlocked = buildExhaustedResponse(
+    hintRequest,
+    {},
+    'openai_chat',
+    'transient-hint',
+    'Code-Max',
+    idleState,
+    { 1: [cooldownNode], 2: [] },
+    false,
+    { route: 'openai_chat', model: 'Code-Max', protocol: 'openai', surface: 'chat_completions' },
+    new Set(['Code-Max']),
+  );
+  assert.equal(transientBlocked.headers.get('retry-after'), '60', 'transient cooldowns still honor the client cap');
+  __resetTier1StateForTests();
 }
 
 // 4. Preflight rate-limit responses honor the client Retry-After cap.
