@@ -1,7 +1,8 @@
 import { hasImageInput } from '../../packages/contracts/image-input.ts';
 import { getProviderProfile } from '../../packages/contracts/provider-profiles.ts';
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
-import { loadModelsConfig, resolvePerceptionModel } from '../../src/config/models.ts';
+import { getVisibleModelSet } from '../../src/config/model-visibility.ts';
+import { loadModelsConfig, resolvePerceptionModel, resolveVisionCandidates } from '../../src/config/models.ts';
 import { modelRegistryEntry, servesModel } from '../../src/config/registry.ts';
 import { getLimits, requestSizeAllowanceMs } from '../../src/config/timeouts.ts';
 import { getLogger, logLazy } from '../../src/observability/logger.ts';
@@ -175,8 +176,11 @@ async function runAdmittedRequest(
   const imageInputRequired = route !== 'openai_images' && hasImageInput(bodyJson);
   const modelsConfig = loadModelsConfig(env);
   const requestedModelHasNativeVision = modelRegistryEntry(env, requestedModel).catalog.capabilities.vision === true;
-  const configuredPerceptionModel = resolvePerceptionModel(modelsConfig, requestedModel);
-  const delegatedVision = imageInputRequired && !requestedModelHasNativeVision && configuredPerceptionModel != null;
+  const needsVisionDelegation = imageInputRequired && !requestedModelHasNativeVision;
+  const visibleModels = needsVisionDelegation ? getVisibleModelSet(knownModels, pre.authResult) : undefined;
+  const configuredPerceptionModel = visibleModels ? resolvePerceptionModel(modelsConfig, requestedModel, visibleModels) : undefined;
+  const delegatedVision = needsVisionDelegation && configuredPerceptionModel != null;
+  const visionCandidateModels = delegatedVision && visibleModels ? resolveVisionCandidates(modelsConfig, requestedModel, visibleModels) : [];
   if (imageInputRequired && !requestedModelHasNativeVision && !configuredPerceptionModel) {
     return gatewayError(
       request,
@@ -278,10 +282,24 @@ async function runAdmittedRequest(
     : initialFeasibility;
   const requiresTools = Array.isArray(bodyJson.tools) && bodyJson.tools.length > 0;
   const routingModel = imageInputRequired ? reqDescriptor.model : requestedModel;
-  const configuredPlan =
+  let configuredPlan: Array<{ model: string; attemptCap: number | null }[]> | readonly ReadonlyArray<ModelFallbackPass>[] =
     route === 'openai_images'
       ? [[{ model: requestedModel, attemptCap: null }]]
       : getCachedModelFallbackPlan(routingModel, knownModels, requestPolicy.maxAttempts, modelsConfig);
+  if (delegatedVision) {
+    if (visionCandidateModels.length > 0) {
+      const head = configuredPlan[0] ? [...configuredPlan[0]] : [];
+      const existingKeys = new Set(head.map((pass) => pass.model.trim().toLowerCase()));
+      existingKeys.add(routingModel.trim().toLowerCase());
+      for (const model of visionCandidateModels) {
+        const key = model.trim().toLowerCase();
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        head.push({ model, attemptCap: 1 });
+      }
+      configuredPlan = [head, ...configuredPlan.slice(1)];
+    }
+  }
   const modelPlan: ModelFallbackPass[][] = [];
   for (const round of configuredPlan) {
     const supportedRound: ModelFallbackPass[] = [];
@@ -636,6 +654,7 @@ async function runAdmittedRequest(
     reqDescriptor,
     knownModels,
     hasFamilyFallback,
+    visionCandidateModels,
   );
 }
 

@@ -3,7 +3,7 @@ import { getProviderProfile } from '../../packages/contracts/provider-profiles.t
 import { snapshotUsageBuffer } from '../../packages/usage-store/buffer.ts';
 import { diagnosticsGroups } from '../config/access-keys.ts';
 import { filterVisibleModels } from '../config/model-visibility.ts';
-import { loadModelsConfig, resolveGenerationModel, resolvePerceptionModel } from '../config/models.ts';
+import { loadModelsConfig, resolveGenerationModel, resolveVisionCandidates } from '../config/models.ts';
 import { loadGatewayConfig } from '../config/nodes.ts';
 import type { RegistryEntry } from '../config/registry.ts';
 import { collectKnownModels, modelRegistryEntry, servesModel } from '../config/registry.ts';
@@ -111,18 +111,20 @@ function buildModelsList(
       if (reasoningNodes.length > 0 && availableEfforts.size === 0) availableEfforts.add('high');
       const effortLevels = ['low', 'medium', 'high', 'max'].filter((level) => availableEfforts.has(level));
       const hasNativeReasoning = e.reg.catalog.capabilities.reasoning || reasoningNodes.length > 0;
-      const perceptionModel = e.reg.catalog.capabilities.vision ? e.id : resolvePerceptionModel(modelsConfig, e.id);
+      const visionCandidates = e.reg.catalog.capabilities.vision ? [e.id] : resolveVisionCandidates(modelsConfig, e.id, allowedModelKeys);
       const supportsVision =
-        !!perceptionModel &&
-        allowedModelKeys.has(perceptionModel.toLowerCase()) &&
-        modelRegistryEntry(env, perceptionModel).catalog.capabilities.vision === true &&
+        visionCandidates.length > 0 &&
         perceptionReady &&
-        nodes.some(
-          (node) =>
-            servesModel(node, perceptionModel, logicalNames) &&
-            getProviderProfile(node.provider).imageInput &&
-            ((node.protocol === 'openai' && (node.surfaces.includes('chat_completions') || node.surfaces.includes('responses'))) ||
-              (node.protocol === 'anthropic' && node.surfaces.includes('messages'))),
+        visionCandidates.some(
+          (candidate) =>
+            modelRegistryEntry(env, candidate).catalog.capabilities.vision === true &&
+            nodes.some(
+              (node) =>
+                servesModel(node, candidate, logicalNames) &&
+                getProviderProfile(node.provider).imageInput &&
+                ((node.protocol === 'openai' && (node.surfaces.includes('chat_completions') || node.surfaces.includes('responses'))) ||
+                  (node.protocol === 'anthropic' && node.surfaces.includes('messages'))),
+            ),
         );
       const generationModel = resolveGenerationModel(modelsConfig, e.id);
       const imageGenerationAutoAuthorized =

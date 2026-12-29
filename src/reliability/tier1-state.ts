@@ -681,22 +681,32 @@ export function recordTier1Success(accountId: string, modelId: string, now: numb
   }
 }
 
-export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: number = Date.now()): number {
+export type Tier1BlockingWait = { waitMs: number; auth: boolean };
+
+export function tier1BlockingWaitInfo(node: RuntimeNode, modelId: string, now: number = Date.now()): Tier1BlockingWait {
   const account = accounts.get(node.id);
-  if (!account || account.accountDisabled) return Infinity;
-  if (account.accountCooldownUntil > now) return account.accountCooldownUntil - now;
-  if (account.rateLimitRecoveryUntil > now) return account.rateLimitRecoveryUntil - now;
+  if (!account || account.accountDisabled) return { waitMs: Infinity, auth: false };
+  if (account.accountCooldownUntil > now) {
+    return { waitMs: account.accountCooldownUntil - now, auth: account.accountCooldownReason === 'auth' };
+  }
+  if (account.rateLimitRecoveryUntil > now) return { waitMs: account.rateLimitRecoveryUntil - now, auth: false };
   if (account.quotaState === 'exhausted_until' && account.quotaResetAt > now) {
-    return account.quotaResetAt - now;
+    return { waitMs: account.quotaResetAt - now, auth: false };
   }
   const upstreamModelWait = upstreamModelCooldownRemainingMs(account, tier1UpstreamModelOf(node, modelId), now);
-  if (upstreamModelWait > 0) return upstreamModelWait;
+  if (upstreamModelWait > 0) return { waitMs: upstreamModelWait, auth: false };
   const model = account.models.get(modelId);
-  if (model?.disabled) return Infinity;
-  if (model && model.cooldownUntil > now) return model.cooldownUntil - now;
-  if (model && model.rateLimitRecoveryUntil > now) return model.rateLimitRecoveryUntil - now;
-  if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return 1_000;
-  return Infinity;
+  if (model?.disabled) return { waitMs: Infinity, auth: false };
+  if (model && model.cooldownUntil > now) {
+    return { waitMs: model.cooldownUntil - now, auth: model.cooldownReason === 'auth' };
+  }
+  if (model && model.rateLimitRecoveryUntil > now) return { waitMs: model.rateLimitRecoveryUntil - now, auth: false };
+  if (model?.failureState === FAILURE_STATE.HALF_OPEN && model.inFlight > 0) return { waitMs: 1_000, auth: false };
+  return { waitMs: Infinity, auth: false };
+}
+
+export function tier1BlockingWaitMs(node: RuntimeNode, modelId: string, now: number = Date.now()): number {
+  return tier1BlockingWaitInfo(node, modelId, now).waitMs;
 }
 
 export function adoptTier1Cooldown(entry: Tier1SharedCooldown, now: number = Date.now()): void {

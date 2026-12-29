@@ -146,7 +146,7 @@ async function exercise({
   const listedModels = (await listed.json()).data;
   assert.equal(
     listedModels.find((item) => item.id === textModel)?.supports_vision,
-    perceptionDelegate && bindPerception && provider === 'openai' && (!restrictAccess || allowPerceptionModel),
+    (!restrictAccess || allowPerceptionModel) && bindPerception && provider === 'openai',
   );
   assert.equal(
     listedModels.find((item) => item.id === visionModel)?.supports_vision,
@@ -154,6 +154,7 @@ async function exercise({
   );
 
   assert.equal(loadModelsConfig(env)[textModel].policy.vision_delegate, undefined);
+  const delegates = expectedStatus === 200 && model !== visionModel;
   const originalFetch = globalThis.fetch;
   let providerMockFailure;
   globalThis.fetch = async (input, init) => {
@@ -214,22 +215,19 @@ async function exercise({
         assert.match(result.headers.get('content-type') || '', /text\/event-stream/);
         const streamedText = await result.text();
         assert.match(streamedText, /data: \[DONE\]/);
-        assert.match(streamedText, new RegExp(perceptionDelegate && model !== visionModel ? 'text model final response' : 'image understood'));
+        assert.match(streamedText, new RegExp(delegates ? 'text model final response' : 'image understood'));
       } else {
         const payload = await result.json();
         assert.equal(payload.model, model, `${route} response must retain the client model identifier`);
         if (route === 'chat') {
-          assert.equal(
-            payload.choices?.[0]?.message?.content,
-            perceptionDelegate && model !== visionModel ? 'text model final response' : 'image understood',
-          );
-        } else if (perceptionDelegate && route === 'responses') {
+          assert.equal(payload.choices?.[0]?.message?.content, delegates ? 'text model final response' : 'image understood');
+        } else if (delegates && route === 'responses') {
           assert.equal(payload.output?.[0]?.content?.[0]?.text, 'text model final response');
-        } else if (perceptionDelegate && route === 'anthropic') {
+        } else if (delegates && route === 'anthropic') {
           assert.equal(payload.content?.[0]?.text, 'text model final response');
         }
       }
-      const textFollowupCount = perceptionDelegate && model !== visionModel ? 1 : 0;
+      const textFollowupCount = delegates ? 1 : 0;
       assert.deepEqual(calls, { inference: textFollowupCount, perception: 1, provider: 1 + textFollowupCount });
       if (textFollowupCount) {
         assert.equal(centerRequestIds.length, 2);
@@ -549,8 +547,8 @@ async function assertDelegatedRequestMetrics() {
 }
 
 for (const route of ['chat', 'responses', 'anthropic']) {
-  await exercise({ route, expectedStatus: 400, expectedCode: 'gateway_image_input_unsupported' });
-  await exercise({ route, fallback: true, legacyDelegate: true, expectedStatus: 400, expectedCode: 'gateway_image_input_unsupported' });
+  await exercise({ route, expectedStatus: 200 });
+  await exercise({ route, fallback: true, legacyDelegate: true, expectedStatus: 200 });
   await exercise({
     route,
     fallback: true,
@@ -596,12 +594,118 @@ await exercise({
   restrictAccess: true,
   expectedStatus: 200,
 });
+async function assertAutoDiscoveredFallbackSkipsUnusableCandidate() {
+  const unusableVisionModel = 'Vision-Unusable';
+  const usableVisionModel = 'Vision-Usable';
+  const calls = { perception: 0, inference: 0, selected: [] as string[] };
+  const env = {
+    AIG_ACCESS_KEY_AIR: key,
+    AIG_ACCESS_MODELS_AIR: '*',
+    AIG_TIER1_NODES_01: JSON.stringify([
+      { id: 'auto-text-node', provider: 'openai', base_url: 'https://provider.example.invalid/v1', models: { [textModel]: 'provider-text' } },
+      {
+        id: 'auto-unusable-node',
+        provider: 'unverified-provider',
+        base_url: 'https://provider.example.invalid/v1',
+        models: { [unusableVisionModel]: 'provider-unusable' },
+      },
+      {
+        id: 'auto-usable-node',
+        provider: 'openai',
+        base_url: 'https://provider.example.invalid/v1',
+        models: { [usableVisionModel]: 'provider-usable' },
+      },
+    ]),
+    AIG_TIER1_CREDENTIALS_01: JSON.stringify({
+      'auto-text-node': 'text-secret',
+      'auto-unusable-node': 'unusable-secret',
+      'auto-usable-node': 'usable-secret',
+    }),
+    AIG_INFERENCE_AUTH_KEY: 'i'.repeat(32),
+    AIG_PERCEPTION_AUTH_KEY: 'v'.repeat(32),
+    AIG_MODELS_CONFIG: JSON.stringify({
+      [textModel]: { capabilities: { vision: false } },
+      [unusableVisionModel]: {
+        display_order: 1,
+        capabilities: { vision: true },
+        modalities: { input: ['text', 'image'], output: ['text'] },
+      },
+      [usableVisionModel]: {
+        display_order: 2,
+        capabilities: { vision: true },
+        modalities: { input: ['text', 'image'], output: ['text'] },
+      },
+    }),
+    AIG_POLICIES_CONFIG: JSON.stringify({ default: { max_attempts: 2, tier_attempts: { tier1: 2 }, hedge: { enabled: false } } }),
+  };
+  const centerEnv = { ...env };
+  env.AIG_PERCEPTION_SERVICE = {
+    async fetch(internal) {
+      calls.perception++;
+      const body = await internal.clone().json();
+      calls.selected.push(body.model);
+      assert.equal(internal.headers.get('x-aig-node-id'), 'auto-usable-node');
+      return handlePerceptionCenterRequest(internal, centerEnv);
+    },
+  };
+  env.AIG_INFERENCE_SERVICE = {
+    async fetch(internal) {
+      calls.inference++;
+      const body = await internal.clone().json();
+      assert.equal(body.model, textModel);
+      assert.equal(JSON.stringify(body).includes(imageUrl), false);
+      assert.equal(JSON.stringify(body).includes(imageUrl.split(',')[1]), false);
+      return handleInferenceCenterRequest(internal, centerEnv);
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const upstreamRequest = new Request(input, init);
+    const body = await upstreamRequest.clone().json();
+    if (body.model === 'provider-usable') {
+      assert.ok(JSON.stringify(body).includes(imageUrl));
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-auto-perception',
+          object: 'chat.completion',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: 'red square' }, finish_reason: 'stop' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    assert.equal(body.model, 'provider-text');
+    assert.equal(JSON.stringify(body).includes(imageUrl), false);
+    assert.equal(JSON.stringify(body).includes(imageUrl.split(',')[1]), false);
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl-auto-final',
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: 'It is a red square.' }, finish_reason: 'stop' }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  try {
+    const response = await handleRequest(requestFor('chat', textModel), env, ctx);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).choices[0].message.content, 'It is a red square.');
+    assert.deepEqual(calls.selected, [usableVisionModel], 'an unusable first candidate must not block the usable candidate');
+    assert.equal(calls.perception, 1);
+    assert.equal(calls.inference, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 await exercise({ route: 'chat', perceptionDelegate: true, stream: true, expectedStatus: 200 });
 await assertNativeVisionMetadataIndependentOfProtocolFallbacks();
 await assertTextRoutingUnaffected(false);
 await assertTextRoutingUnaffected(true);
 await assertFastestAuthorizedVisionCandidate();
 await assertDelegatedRequestMetrics();
+await assertAutoDiscoveredFallbackSkipsUnusableCandidate();
 assert.deepEqual(
   getModelsConfigDiagnostics({
     AIG_MODELS_CONFIG: JSON.stringify({
@@ -627,4 +731,4 @@ assert.ok(
   }).some((message) => message.includes('perception_model "Missing" is not declared')),
   'a Perception delegate must exist in the model catalog',
 );
-console.log('Explicit text-model Perception delegation, native vision, unsupported routes, and center-unavailable contracts passed.');
+console.log('Zero-config and explicit text-model Perception delegation, native vision, unsupported routes, and center-unavailable contracts passed.');

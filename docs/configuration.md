@@ -54,10 +54,11 @@ AIG_FAILOVER_BUDGET_MS              AIG_HEDGE_DELAY_MS
 AIG_REQUEST_HEDGE_MAX               AIG_ACCESS_KEY_RPM
 AIG_AUTH_ATTEMPT_RPM                AIG_EDGE_CACHE_TTL_SEC
 AIG_RATE_LIMIT_STEPS_MS             AIG_RATE_LIMIT_WINDOW_STEPS_MS
-AIG_RATE_LIMIT_QUOTA_STEPS_MS
+AIG_RATE_LIMIT_QUOTA_STEPS_MS       AIG_CLIENT_RETRY_AFTER_MAX_SEC
 ```
 
 - `AIG_AUTH_FAILURE_COOLDOWN_MS` 默认 1 小时；401 直接使用，Tier 1 的 403 先走 0→60s→10m 阶梯。
+- `AIG_CLIENT_RETRY_AFTER_MAX_SEC` 默认 60 秒，约束返回给客户端的瞬态 `Retry-After` 提示（错误体中的 `retry_after_ms` 同步取该值）。节点与模型的内部冷却、调度与恢复探测不受影响；固定重试策略的客户端（重试上限与等待上限不可配置）因此不会被数分钟的冷却提示卡住。设为更大值可恢复完整冷却提示。认证失败冷却（401/403 的 `auth` 冷却）表示密钥需要人工处理，保留真实等待时间而不受该上限约束；预算耗尽的终端 504 提示 5 秒但同样受该上限约束；客户端截止（408）不提示。
 - Tier 1 的 429 阶梯：长期配额类 5m→10m→20m→30m，整 Key 冷却且上限 30 分钟；短期窗口类封顶 5 分钟。可用三个 `*_STEPS_MS` 变量覆盖，格式错误时保持内置值。Tier 2 的 429 回退使用 `AIG_RATE_LIMIT_COOLDOWN_MS`。
 - `AIG_REQUEST_BODY_MAX_BYTES` 默认 20 MiB、上限 32 MiB。同一 isolate 另有 32 MiB 在途请求体预算；超限时返回可重试的 503。无效 `Content-Length` 按最坏情况计入。
 - 请求体超过 50,000 字符后，请求与阶段超时每 25,000 字符增加 1 秒（上限 45 秒）；显式设置优先。
@@ -73,7 +74,10 @@ AIG_RATE_LIMIT_QUOTA_STEPS_MS
 
 ## 视觉委派
 
-需要让文本逻辑模型接受图片时，在该模型条目设置 `perception_model`，并将目标模型单独声明为 `capabilities.vision=true`。例如 `Code-Max` 可委派到 `Omni-Max`，再从其模型回退配置中发现 `Omni-Pro`、`Omni-Air` 等候选。候选列表不是固定优先级：Gateway 优先比较各候选已观测的模型延迟，再用现有调度分数处理冷启动；配置顺序只用于同分兜底。物理 Provider 和节点仍由 Gateway 的节点配置与调度选择。图片先交给 Perception Center，识别文本再交回原请求文本模型组织最终答复；原始图片不会发送给不支持视觉的文本模型。纯文本请求不受此映射影响。目标必须存在于 `AIG_MODELS_CONFIG` 且声明视觉能力；调用者的访问密钥还必须同时获准源模型和委派候选，候选只会从该密钥获准的模型中选择。目标路由仍受 Provider Profile、请求协议、私有绑定和上游节点可用性检查。`perception_model` 是当前配置项；退役的 `vision_delegate` 不会启用委派。
+需让文本逻辑模型接受图片时，按以下两种方式之一（任选其一）：
+
+1. 零配置（推荐）：不设置 `perception_model`，Gateway 会自动在客户端可见、声明 `capabilities.vision=true` 的模型中发现候选并委派；不可达或 Provider 不支持图片的候选会被自动跳过并尝试下一候选，与模型回退共享尝试预算。省略人工配置即可开箱识图；`display_order` 只影响同分时的候选顺序，实际选择由可达性与现有调度决定。
+2. 显式映射：在该模型条目设置 `perception_model`，并将目标模型单独声明为 `capabilities.vision=true`。例如 `Code-Max` 可委派到 `Omni-Max`，再从其模型回退配置中发现 `Omni-Pro`、`Omni-Air` 等候选。候选列表不是固定优先级：Gateway 优先比较各候选已观测的模型延迟，再用现有调度分数处理冷启动；配置顺序只用于同分兜底。物理 Provider 和节点仍由 Gateway 的节点配置与调度选择。图片先交给 Perception Center，识别文本再交回原请求文本模型组织最终答复；原始图片不会发送给不支持视觉的文本模型。纯文本请求不受此映射影响。目标必须存在于 `AIG_MODELS_CONFIG` 且声明视觉能力；调用者的访问密钥还必须同时获准源模型和委派候选，候选只会从该密钥获准的模型中选择。目标路由仍受 Provider Profile、请求协议、私有绑定和上游节点可用性检查。`perception_model` 是当前配置项；退役的 `vision_delegate` 不会启用委派。
 
 图片生成是另一条路线，不使用 `perception_model`：Chat 请求既可以显式带 `generate_image` 工具及 `metadata.aig_image_model`，也可以由运维在文本模型上显式配置 `generation_model`（目标如 `Image-Creator`）并声明 `capabilities.tools=true`。两种方式均仅接受 `AIG_ACCESS_KEY_AGENT`，且源模型和生成目标必须在密钥允许列表内；生成目标必须是配置为文本输入、图片输出的内部模型。若同一 AGENT Key 还用于 Code-Max 的识图，它的允许列表需同时包含源文本模型、所有视觉候选和图片生成模型。Gateway 将生成请求交给 Generation Center，再由原请求文本模型组织最终答复并附上生成图片。生成可能产生上游费用；如果生成成功但最终文本回复失败，不会自动重放生成请求。
 

@@ -6,13 +6,13 @@ import { stripReasoningDefaultMarkers } from '../../packages/contracts/reasoning
 import type { ExecutionContextLike, GatewayEnv } from '../../packages/contracts/runtime.ts';
 import { loadAccessKeysConfig } from '../../src/config/access-keys.ts';
 import { getBool } from '../../src/config/env.ts';
-import { loadModelsConfig, resolvePerceptionModel } from '../../src/config/models.ts';
+import { loadModelsConfig, resolvePerceptionModel, resolveVisionCandidates } from '../../src/config/models.ts';
 import type { GatewayConfig } from '../../src/config/nodes.ts';
 import { loadGatewayConfig } from '../../src/config/nodes.ts';
 import { getPolicy, loadPoliciesConfig } from '../../src/config/policies.ts';
 import { collectKnownModels } from '../../src/config/registry.ts';
 import type { Limits } from '../../src/config/timeouts.ts';
-import { getLimits, requestSizeAllowanceMs } from '../../src/config/timeouts.ts';
+import { clientRetryAfterMaxSec, getLimits, requestSizeAllowanceMs } from '../../src/config/timeouts.ts';
 import { dashboardResponse } from '../../src/dashboard/pages.ts';
 import { readmeStatusSvgResponse } from '../../src/dashboard/readme-status.ts';
 import {
@@ -93,20 +93,24 @@ async function authAttemptFingerprint(request: Request): Promise<string> {
 }
 
 function rateLimitedResponse(request: Request, env: GatewayEnv, retryAfterSec: number, code: string, message: string): Response {
+  // The client-facing hint must honor AIG_CLIENT_RETRY_AFTER_MAX_SEC; the
+  // internal limiter window is unchanged.
+  const advertisedSec = Math.min(Math.max(1, Math.ceil(retryAfterSec)), clientRetryAfterMaxSec(env));
+  const messageText = message.replace(/Retry after \d+s\./, `Retry after ${advertisedSec}s.`);
   return new Response(
     JSON.stringify({
       error: {
-        message,
+        message: messageText,
         type: 'rate_limit_error',
         code,
-        retry_after_seconds: retryAfterSec,
+        retry_after_seconds: advertisedSec,
       },
     }),
     {
       status: 429,
       headers: {
         'content-type': 'application/json',
-        'retry-after': String(retryAfterSec),
+        'retry-after': String(advertisedSec),
         ...(corsHeaders(request, env) || {}),
       },
     },
@@ -443,8 +447,9 @@ async function preflightWithRequestId(
     };
   }
 
-  const configuredPerceptionModel = resolvePerceptionModel(modelsConfig, requestedModel);
-  if (imageInputRequired && modelConfig?.catalog.capabilities?.vision !== true) {
+  const needsVisionDelegation = imageInputRequired && modelConfig?.catalog.capabilities?.vision !== true;
+  const configuredPerceptionModel = needsVisionDelegation ? resolvePerceptionModel(modelsConfig, requestedModel, callableModels) : undefined;
+  if (needsVisionDelegation) {
     if (modelConfig?.policy.perception_model && !configuredPerceptionModel) {
       return {
         ok: false,
@@ -530,7 +535,11 @@ async function preflightWithRequestId(
     env,
   });
   let familyReachable = feasibility.reachable;
-  const fallbackModels = modelFallbackCandidates(routingModel, callableModels, modelsConfig);
+  const visionFallbackCandidates =
+    needsVisionDelegation && configuredPerceptionModel != null
+      ? resolveVisionCandidates(modelsConfig, requestedModel, callableModels).filter((model) => model.toLowerCase() !== routingModel.toLowerCase())
+      : [];
+  const fallbackModels = [...modelFallbackCandidates(routingModel, callableModels, modelsConfig), ...visionFallbackCandidates];
   const executionModels = callableModels;
   if (!familyReachable && route !== 'openai_images') {
     for (const effectiveModel of fallbackModels) {
