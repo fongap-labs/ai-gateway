@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
-  <title>AI Gateway — enlarged rounded-square logo</title>
-  <rect width="256" height="256" rx="51.2" ry="51.2" fill="#005A9C"/>
-  <g transform="translate(-19.2 -19.2) scale(1.15)">
-  <path d="M 62 166 C 71 157, 86 134, 101 111 C 112 94, 118 88, 128 88 C 138 88, 144 94, 155 111 C 170 134, 185 157, 194 166" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M 82 169 C 96 160, 111 156, 128 156 C 145 156, 160 160, 174 169" fill="none" stroke="#FFFFFF" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+  <title>AI Gateway — refined</title>
+  <rect width="100" height="100" rx="22" fill="#005A9C"/>
+  <g fill="#FFFFFF"><path d="M17 64 C25 54 33 37 42 29 C47 25 53 25 58 29 C67 37 75 54 83 64 C87 70 83 74 78 71 C70 62 61 48 55 39 C52 35 48 35 45 39 C39 48 30 62 22 71 C17 74 13 70 17 64Z"/><path d="M28 68 C42 58 58 58 72 68 C75 70 72 73 69 71 C55 64 45 64 31 71 C28 73 25 70 28 68Z"/></g>
 </svg>
