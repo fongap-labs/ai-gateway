@@ -77,6 +77,13 @@ function accessible(color: string, surfaces: string[], threshold: number, dark: 
   if (!meets(fallback)) throw new Error('No accessible foreground on theme surfaces');
   return fallback;
 }
+// WCAG AAA normal text is 7:1 (large text 4.5:1); non-text graphics keep the 1.4.11 3:1 floor.
+export const DASHBOARD_CONTRAST = {
+  normalText: 7,
+  largeText: 4.5,
+  nonText: 3,
+} as const;
+
 // Functional neutrals are stable; brand-linked hues and semantic states are derived.
 export const DASHBOARD_NEUTRALS = {
   light: {
@@ -84,10 +91,12 @@ export const DASHBOARD_NEUTRALS = {
     surface: '#FFFFFF',
     surfaceSoft: '#F4F6FB',
     ink: '#131926',
-    ink2: '#45516A',
-    ink3: '#58647B',
+    ink2: '#3E4A61',
+    ink3: '#47536A',
     heat0: '#7B8695',
     future: '#949494',
+    cardBorder: 'rgba(19,25,38,.08)',
+    shadow: '0 1px 3px rgba(19,25,38,.04)',
   },
   dark: {
     paper: '#0F1420',
@@ -98,12 +107,39 @@ export const DASHBOARD_NEUTRALS = {
     ink3: '#A8B4CD',
     heat0: '#69798D',
     future: '#686868',
+    cardBorder: 'rgba(223,230,245,.12)',
+    shadow: 'none',
+    code: '#0A0E17',
   },
 } as const;
 export function createDashboardPalette(brandColor: string) {
   const source = fromHex(brandColor);
   // Keep the tonal hierarchy recognizable even for extremely light/dark brands.
   const base = { l: clamp(source.l, 0.36, 0.6), c: source.c, h: source.c < 0.0001 ? 250 : source.h };
+  const textFloor = DASHBOARD_CONTRAST.normalText + 0.05;
+  // Keep soft surfaces within a luminance range where the brightest/darkest
+  // text color can still reach the WCAG AAA normal-text contrast floor.
+  function constrainLuminance(hex: string, dark: boolean): string {
+    const color = fromHex(hex);
+    const targetFloor = textFloor + 0.1;
+    const minLum = dark ? 0 : targetFloor * 0.05 - 0.05;
+    const maxLum = dark ? 1.05 / targetFloor - 0.05 : 1;
+    const value = relativeLuminance(hex);
+    if (value >= minLum && value <= maxLum) return hex;
+    const target = value < minLum ? minLum : maxLum;
+    let low = 0;
+    let high = 1;
+    let best = hex;
+    for (let i = 0; i < 24; i++) {
+      const l = (low + high) / 2;
+      const candidate = toHex({ ...color, l });
+      const candidateLum = relativeLuminance(candidate);
+      if (Math.abs(candidateLum - target) < Math.abs(relativeLuminance(best) - target)) best = candidate;
+      if (candidateLum < target) low = l;
+      else high = l;
+    }
+    return best;
+  }
   const tone = (factor: number, chroma: number, shift = 0, semanticHue?: number): string =>
     toHex({
       l: factor >= 0 ? base.l + (1 - base.l) * factor : base.l * (1 + factor),
@@ -116,8 +152,8 @@ export function createDashboardPalette(brandColor: string) {
   const compositionInput = tone(0.59438838, 0.4166607, -9.89967606);
   const compositionOutput = tone(0.49769914, 1.157179, 0, 78.82743804);
   const data3 = tone(0.6980217, 1.27504319, 0, 84.428628);
-  const lightSoft = tone(0.91213548, 0.13093546, -7.22178666);
-  const darkSoft = tone(-0.26948494, 0.45992067, -6.5026558);
+  const lightSoft = constrainLuminance(tone(0.91213548, 0.13093546, -7.22178666), false);
+  const darkSoft = constrainLuminance(tone(-0.26948494, 0.45992067, -6.5026558), true);
   // 10px calendar cells need their own perceptual luminance range. Both
   // neutral states are visibly distinct from the card; active levels retain
   // the brand hue/chroma and are strictly ordered beyond the zero level.
@@ -138,12 +174,13 @@ export function createDashboardPalette(brandColor: string) {
   const lightZero = relativeLuminance(DASHBOARD_NEUTRALS.light.heat0);
   const darkZero = relativeLuminance(DASHBOARD_NEUTRALS.dark.heat0);
   const darkHeat = (factor: number, chroma: number) => heatTone(darkZero + (0.7 - darkZero) * factor, chroma);
-  const lightSurface = [DASHBOARD_NEUTRALS.light.paper, DASHBOARD_NEUTRALS.light.surface, lightSoft];
-  const darkSurface = [DASHBOARD_NEUTRALS.dark.paper, DASHBOARD_NEUTRALS.dark.surface, darkSoft];
+  const nonTextFloor = DASHBOARD_CONTRAST.nonText + 0.05;
+  const lightSurface = [DASHBOARD_NEUTRALS.light.paper, DASHBOARD_NEUTRALS.light.surface, DASHBOARD_NEUTRALS.light.surfaceSoft, lightSoft];
+  const darkSurface = [DASHBOARD_NEUTRALS.dark.paper, DASHBOARD_NEUTRALS.dark.surface, DASHBOARD_NEUTRALS.dark.surfaceSoft, darkSoft];
   function state(dark: boolean, textTone: [number, number, number], softTone: [number, number, number]) {
-    const soft = tone(softTone[0], softTone[1], 0, softTone[2]);
+    const soft = constrainLuminance(tone(softTone[0], softTone[1], 0, softTone[2]), dark);
     const surfaces = dark ? darkSurface : lightSurface;
-    return { fg: accessible(tone(textTone[0], textTone[1], 0, textTone[2]), [...surfaces, soft], 4.55, dark), soft };
+    return { fg: accessible(tone(textTone[0], textTone[1], 0, textTone[2]), [...surfaces, soft], textFloor, dark), soft };
   }
   const lightOk = state(false, [0.09646712, 0.75271095, 167.2701898], [0.91259451, 0.16025311, 161.47333542]);
   const lightAmber = state(false, [0.20759501, 0.86725603, 81.44652241], [0.93467314, 0.36667826, 91.32136404]);
@@ -151,22 +188,22 @@ export function createDashboardPalette(brandColor: string) {
   const darkOk = state(true, [0.65696939, 0.93909483, 163.09322461], [-0.30250626, 0.32326021, 175.67106498]);
   const darkAmber = state(true, [0.6980217, 1.27504319, 84.428628], [-0.2271375, 0.29832925, 88.96828925]);
   const darkRed = state(true, [0.62862948, 0.91242935, 10.82238904], [-0.30240204, 0.38424755, 355.51036563]);
-  const lightBrand = accessible(brandColor.toUpperCase(), lightSurface, 4.55, false);
-  const darkBrand = accessible(tone(0.53631594, 0.88093159, -2.24424068), darkSurface, 4.55, true);
+  const lightBrand = accessible(brandColor.toUpperCase(), lightSurface, textFloor, false);
+  const darkBrand = accessible(tone(0.53631594, 0.88093159, -2.24424068), darkSurface, textFloor, true);
   const lightChartSurfaces = [DASHBOARD_NEUTRALS.light.surface, DASHBOARD_NEUTRALS.light.surfaceSoft];
   const darkChartSurfaces = [DASHBOARD_NEUTRALS.dark.surface, DASHBOARD_NEUTRALS.dark.surfaceSoft];
-  const lightData = accessible(brandColor.toUpperCase(), lightChartSurfaces, 3.05, false);
-  const darkData = accessible(tone(0.1, 0.95), darkChartSurfaces, 3.05, true);
+  const lightData = accessible(brandColor.toUpperCase(), lightChartSurfaces, nonTextFloor, false);
+  const darkData = accessible(tone(0.1, 0.95), darkChartSurfaces, nonTextFloor, true);
   return {
     light: {
       brand: lightBrand,
-      brandHover: accessible(tone(-0.15504942, 0.80999681, -1.69848486), lightSurface, 4.55, false),
+      brandHover: accessible(tone(-0.15504942, 0.80999681, -1.69848486), lightSurface, textFloor, false),
       brandSoft: lightSoft,
       data1: lightData,
-      data2,
-      data3,
-      data4,
-      compositionInput: accessible(compositionInput, lightChartSurfaces, 3.05, false),
+      data2: accessible(data2, lightChartSurfaces, nonTextFloor, false),
+      data3: accessible(data3, lightChartSurfaces, nonTextFloor, false),
+      data4: accessible(data4, lightChartSurfaces, nonTextFloor, false),
+      compositionInput: accessible(compositionInput, lightChartSurfaces, nonTextFloor, false),
       compositionOutput: accessible(compositionOutput, lightChartSurfaces, 4.05, false),
       heat1: heatTone(lightZero * 0.77, 0.85),
       heat2: heatTone(lightZero * 0.54, 1.05),
@@ -178,18 +215,18 @@ export function createDashboardPalette(brandColor: string) {
       amberSoft: lightAmber.soft,
       red: lightRed.fg,
       redSoft: lightRed.soft,
-      controlBorder: accessible(tone(0.32, 0.13), lightSurface, 3.05, false),
+      controlBorder: accessible(tone(0.32, 0.13), lightSurface, nonTextFloor, false),
     },
     dark: {
       brand: darkBrand,
-      brandHover: accessible(tone(0.7044663, 0.58752881, -2.680881), darkSurface, 4.55, true),
+      brandHover: accessible(tone(0.7044663, 0.58752881, -2.680881), darkSurface, textFloor, true),
       brandSoft: darkSoft,
       data1: darkData,
-      data2,
-      data3,
-      data4,
-      compositionInput: accessible(compositionInput, darkChartSurfaces, 3.05, true),
-      compositionOutput: accessible(compositionOutput, darkChartSurfaces, 3.05, true),
+      data2: accessible(data2, darkChartSurfaces, nonTextFloor, true),
+      data3: accessible(data3, darkChartSurfaces, nonTextFloor, true),
+      data4: accessible(data4, darkChartSurfaces, nonTextFloor, true),
+      compositionInput: accessible(compositionInput, darkChartSurfaces, nonTextFloor, true),
+      compositionOutput: accessible(compositionOutput, darkChartSurfaces, nonTextFloor, true),
       heat1: darkHeat(0.12, 0.85),
       heat2: darkHeat(0.33, 0.9),
       heat3: darkHeat(0.58, 0.95),
@@ -200,7 +237,7 @@ export function createDashboardPalette(brandColor: string) {
       amberSoft: darkAmber.soft,
       red: darkRed.fg,
       redSoft: darkRed.soft,
-      controlBorder: accessible(tone(0.22, 0.13), darkSurface, 3.05, true),
+      controlBorder: accessible(tone(0.22, 0.13), darkSurface, nonTextFloor, true),
     },
   };
 }

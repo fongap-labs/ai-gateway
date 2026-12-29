@@ -12,24 +12,24 @@ export const THEME_CSS = `
 :root{
   color-scheme:light;
   --paper:${DASHBOARD_NEUTRALS.light.paper};--surface:${DASHBOARD_NEUTRALS.light.surface};--surface-soft:${DASHBOARD_NEUTRALS.light.surfaceSoft};--code:var(--brand-soft);
-  --card-border:rgba(19,25,38,.08);--ink:${DASHBOARD_NEUTRALS.light.ink};--ink-2:${DASHBOARD_NEUTRALS.light.ink2};--ink-3:${DASHBOARD_NEUTRALS.light.ink3};--control-border:${DASHBOARD_PALETTE.light.controlBorder};
+  --card-border:${DASHBOARD_NEUTRALS.light.cardBorder};--ink:${DASHBOARD_NEUTRALS.light.ink};--ink-2:${DASHBOARD_NEUTRALS.light.ink2};--ink-3:${DASHBOARD_NEUTRALS.light.ink3};--control-border:${DASHBOARD_PALETTE.light.controlBorder};
   --brand:${DASHBOARD_PALETTE.light.brand};--brand-hover:${DASHBOARD_PALETTE.light.brandHover};--brand-soft:${DASHBOARD_PALETTE.light.brandSoft};
   --data-1:${DASHBOARD_PALETTE.light.data1};--data-2:${DASHBOARD_PALETTE.light.data2};--data-3:${DASHBOARD_PALETTE.light.data3};--data-4:${DASHBOARD_PALETTE.light.data4};
   --composition-input:${DASHBOARD_PALETTE.light.compositionInput};--composition-output:${DASHBOARD_PALETTE.light.compositionOutput};
   --heat-0:${DASHBOARD_NEUTRALS.light.heat0};--heat-1:${DASHBOARD_PALETTE.light.heat1};--heat-2:${DASHBOARD_PALETTE.light.heat2};--heat-3:${DASHBOARD_PALETTE.light.heat3};--heat-4:${DASHBOARD_PALETTE.light.heat4};
   --ok:${DASHBOARD_PALETTE.light.ok};--ok-soft:${DASHBOARD_PALETTE.light.okSoft};--amber:${DASHBOARD_PALETTE.light.amber};--amber-soft:${DASHBOARD_PALETTE.light.amberSoft};--red:${DASHBOARD_PALETTE.light.red};--red-soft:${DASHBOARD_PALETTE.light.redSoft};
-  --future:${DASHBOARD_NEUTRALS.light.future};--shadow:0 1px 3px rgba(19,25,38,.04);--radius:16px;--content:72rem;
+  --future:${DASHBOARD_NEUTRALS.light.future};--shadow:${DASHBOARD_NEUTRALS.light.shadow};--radius:16px;--content:72rem;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --paper:${DASHBOARD_NEUTRALS.dark.paper};--surface:${DASHBOARD_NEUTRALS.dark.surface};--surface-soft:${DASHBOARD_NEUTRALS.dark.surfaceSoft};--code:#0A0E17;
-  --card-border:rgba(223,230,245,.12);--ink:${DASHBOARD_NEUTRALS.dark.ink};--ink-2:${DASHBOARD_NEUTRALS.dark.ink2};--ink-3:${DASHBOARD_NEUTRALS.dark.ink3};--control-border:${DASHBOARD_PALETTE.dark.controlBorder};
+  --paper:${DASHBOARD_NEUTRALS.dark.paper};--surface:${DASHBOARD_NEUTRALS.dark.surface};--surface-soft:${DASHBOARD_NEUTRALS.dark.surfaceSoft};--code:${DASHBOARD_NEUTRALS.dark.code};
+  --card-border:${DASHBOARD_NEUTRALS.dark.cardBorder};--ink:${DASHBOARD_NEUTRALS.dark.ink};--ink-2:${DASHBOARD_NEUTRALS.dark.ink2};--ink-3:${DASHBOARD_NEUTRALS.dark.ink3};--control-border:${DASHBOARD_PALETTE.dark.controlBorder};
   --brand:${DASHBOARD_PALETTE.dark.brand};--brand-hover:${DASHBOARD_PALETTE.dark.brandHover};--brand-soft:${DASHBOARD_PALETTE.dark.brandSoft};
   --data-1:${DASHBOARD_PALETTE.dark.data1};--data-2:${DASHBOARD_PALETTE.dark.data2};--data-3:${DASHBOARD_PALETTE.dark.data3};--data-4:${DASHBOARD_PALETTE.dark.data4};
   --composition-input:${DASHBOARD_PALETTE.dark.compositionInput};--composition-output:${DASHBOARD_PALETTE.dark.compositionOutput};
   --heat-0:${DASHBOARD_NEUTRALS.dark.heat0};--heat-1:${DASHBOARD_PALETTE.dark.heat1};--heat-2:${DASHBOARD_PALETTE.dark.heat2};--heat-3:${DASHBOARD_PALETTE.dark.heat3};--heat-4:${DASHBOARD_PALETTE.dark.heat4};
   --ok:${DASHBOARD_PALETTE.dark.ok};--ok-soft:${DASHBOARD_PALETTE.dark.okSoft};--amber:${DASHBOARD_PALETTE.dark.amber};--amber-soft:${DASHBOARD_PALETTE.dark.amberSoft};--red:${DASHBOARD_PALETTE.dark.red};--red-soft:${DASHBOARD_PALETTE.dark.redSoft};
-  --future:${DASHBOARD_NEUTRALS.dark.future};--shadow:none;
+  --future:${DASHBOARD_NEUTRALS.dark.future};--shadow:${DASHBOARD_NEUTRALS.dark.shadow};
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}

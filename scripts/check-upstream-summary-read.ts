@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageBuffer, snapshotUsageBuffer } from '../packages/usage-store/buffer.ts';
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
 import { dashboardResponse } from '../src/dashboard/pages.ts';
-import { contrastRatio, createDashboardPalette, DASHBOARD_NEUTRALS, relativeLuminance } from '../src/dashboard/palette.ts';
+import { contrastRatio, createDashboardPalette, DASHBOARD_CONTRAST, DASHBOARD_NEUTRALS, relativeLuminance } from '../src/dashboard/palette.ts';
 import { BRAND_COLOR, BRAND_FAVICON_DATA_URL, BRAND_LOGO_DATA_URL, DASHBOARD_PALETTE, THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats, usageSection } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
@@ -156,10 +156,10 @@ for (const mode of ['light', 'dark'] as const) {
     '#0000FF',
   ]) {
     const palette = createDashboardPalette(color)[mode];
-    const surfaces = [neutrals.paper, neutrals.surface, palette.brandSoft];
-    for (const chartColor of [palette.data1, palette.compositionInput, palette.compositionOutput]) {
+    const surfaces = [neutrals.paper, neutrals.surface, neutrals.surfaceSoft, palette.brandSoft];
+    for (const chartColor of [palette.data1, palette.data2, palette.data3, palette.data4, palette.compositionInput, palette.compositionOutput]) {
       for (const surface of [neutrals.surface, neutrals.surfaceSoft]) {
-        assert.ok(contrastRatio(chartColor, surface) >= 3, 'composition color contrasts with both card and track');
+        assert.ok(contrastRatio(chartColor, surface) >= DASHBOARD_CONTRAST.nonText, `${color} ${mode} ${chartColor} on ${surface}: chart contrast`);
       }
     }
     if (mode === 'light') {
@@ -170,26 +170,37 @@ for (const mode of ['light', 'dark'] as const) {
     }
     for (const foreground of [palette.brand, palette.brandHover, palette.ok, palette.amber, palette.red]) {
       for (const surface of surfaces)
-        assert.ok(contrastRatio(foreground, surface) >= 4.5, `${color} ${mode} ${foreground} on ${surface}: normal text contrast`);
+        assert.ok(
+          contrastRatio(foreground, surface) >= DASHBOARD_CONTRAST.normalText,
+          `${color} ${mode} ${foreground} on ${surface}: WCAG AAA normal text contrast`,
+        );
     }
     for (const foreground of [neutrals.ink, neutrals.ink2, neutrals.ink3]) {
       for (const surface of [neutrals.paper, neutrals.surface, neutrals.surfaceSoft])
-        assert.ok(contrastRatio(foreground, surface) >= 4.5, 'neutral text contrast');
+        assert.ok(
+          contrastRatio(foreground, surface) >= DASHBOARD_CONTRAST.normalText,
+          `${mode} ${foreground} on ${surface}: WCAG AAA neutral text contrast`,
+        );
     }
-    assert.ok(contrastRatio(neutrals.ink, mode === 'light' ? palette.brandSoft : '#0A0E17') >= 4.5, 'code text contrast');
+    assert.ok(
+      contrastRatio(neutrals.ink, mode === 'light' ? palette.brandSoft : DASHBOARD_NEUTRALS.dark.code) >= DASHBOARD_CONTRAST.normalText,
+      'code text contrast',
+    );
     for (const [foreground, surface] of [
       [palette.ok, palette.okSoft],
       [palette.amber, palette.amberSoft],
       [palette.red, palette.redSoft],
     ]) {
-      assert.ok(contrastRatio(foreground, surface) >= 4.5, 'semantic badge text contrast');
+      assert.ok(contrastRatio(foreground, surface) >= DASHBOARD_CONTRAST.normalText, 'semantic badge text contrast');
     }
     for (const surface of surfaces) {
-      assert.ok(contrastRatio(palette.controlBorder, surface) >= 3, 'control boundary contrast');
-      assert.ok(contrastRatio(palette.brand, surface) >= 3, 'focus indicator contrast');
+      assert.ok(contrastRatio(palette.controlBorder, surface) >= DASHBOARD_CONTRAST.nonText, 'control boundary contrast');
+      assert.ok(contrastRatio(palette.brand, surface) >= DASHBOARD_CONTRAST.nonText, 'focus indicator contrast');
     }
     const heatColors = [neutrals.heat0, palette.heat1, palette.heat2, palette.heat3, palette.heat4];
-    for (const cell of heatColors) assert.ok(contrastRatio(cell, neutrals.surface) >= 3, 'calendar cells contrast against the card');
+    for (const cell of heatColors) {
+      assert.ok(contrastRatio(cell, neutrals.surface) >= DASHBOARD_CONTRAST.nonText, 'calendar cells contrast against the card');
+    }
     const heat = heatColors.map(relativeLuminance);
     assert.ok(
       heat.slice(1).every((level, i) => (mode === 'light' ? level < heat[i] : level > heat[i])),
@@ -218,6 +229,12 @@ for (const saved of ['light', 'dark', null, 'invalid', 'storage unavailable']) {
   });
   assert.equal(dataset.theme, saved === 'light' ? 'light' : 'dark');
 }
+assert.ok(THEME_CSS.includes(`--card-border:${DASHBOARD_NEUTRALS.light.cardBorder};`), 'light card border comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--card-border:${DASHBOARD_NEUTRALS.dark.cardBorder};`), 'dark card border comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.light.shadow};`), 'light shadow comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.dark.shadow};`), 'dark shadow comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--code:${DASHBOARD_NEUTRALS.dark.code};`), 'dark code background comes from neutral tokens');
+
 __resetDashboardCacheForTests();
 const currentTotals = {
   upstream_effective_input_tokens: 100,
