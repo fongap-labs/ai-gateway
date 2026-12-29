@@ -1,6 +1,4 @@
 import type { GatewayEnv } from '../types/runtime.ts';
-import { DASHBOARD_NEUTRALS } from './palette.ts';
-import { DASHBOARD_PALETTE } from './theme.ts';
 import { getCachedDashboardStats } from './usage-view.ts';
 
 type LiveStatusData = {
@@ -42,9 +40,7 @@ export function renderReadmeStatusSvg(data: LiveStatusData): string {
   const values = data.available ? [data.today, data.h24, data.d7, data.cumulative].map(compactTokens) : ['—', '—', '—', '—'];
   const labels = ['TODAY', '24 HOURS', '7 DAYS', 'ALL TIME'];
   const status = data.available ? 'LIVE' : 'UNAVAILABLE';
-  const neutrals = DASHBOARD_NEUTRALS.light;
-  const palette = DASHBOARD_PALETTE.light;
-  const statusColor = data.available ? palette.ok : neutrals.ink3;
+  const statusColor = data.available ? '#0f5d53' : '#777777';
   const cacheHit = data.available ? compactPercent(data.cacheHitRatio) : '—';
   const input = data.available ? compactTokens(data.input) : '—';
   const output = data.available ? compactTokens(data.output) : '—';
@@ -57,7 +53,7 @@ export function renderReadmeStatusSvg(data: LiveStatusData): string {
     .map((value, index) => {
       const x = 18 + index * 224;
       return `<g transform="translate(${x} 54)">
-      <rect x="0" y="0" width="212" height="100" rx="14" fill="${neutrals.surface}" stroke="${neutrals.cardBorder}"/>
+      <rect x="0" y="0" width="212" height="100" rx="14" fill="#ffffff" stroke="#e7e9e5"/>
       <text x="20" y="29" class="label">${labels[index]}</text>
       <text x="20" y="73" class="value">${value}</text>
     </g>`;
@@ -69,31 +65,31 @@ export function renderReadmeStatusSvg(data: LiveStatusData): string {
   <desc id="desc">Near-live production token usage from the maintainer deployment.</desc>
   <style>
     text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-    .title{font-size:19px;font-weight:700;fill:${neutrals.ink};letter-spacing:.2px}
-    .label{font-size:11px;font-weight:600;letter-spacing:.8px;fill:${neutrals.ink3}}
-    .value{font-size:30px;font-weight:650;fill:${neutrals.ink}}
-    .metric-label{font-size:11px;font-weight:600;letter-spacing:.7px;fill:${neutrals.ink3}}
-    .metric-value{font-size:22px;font-weight:650;fill:${neutrals.ink}}
-    .foot{font-size:11px;fill:${neutrals.ink3}}
+    .title{font-size:19px;font-weight:700;fill:#17211f;letter-spacing:.2px}
+    .label{font-size:11px;font-weight:600;letter-spacing:.8px;fill:#8b928f}
+    .value{font-size:30px;font-weight:650;fill:#17211f}
+    .metric-label{font-size:11px;font-weight:600;letter-spacing:.7px;fill:#8b928f}
+    .metric-value{font-size:22px;font-weight:650;fill:#17211f}
+    .foot{font-size:11px;fill:#7a817f}
     .status{font-size:11px;font-weight:700;letter-spacing:.8px}
   </style>
-  <rect x="0.5" y="0.5" width="919" height="277" rx="18" fill="${neutrals.paper}" stroke="${neutrals.cardBorder}"/>
+  <rect x="0.5" y="0.5" width="919" height="277" rx="18" fill="#f8f7f3" stroke="#e7e9e5"/>
   <text x="24" y="32" class="title">AI Gateway</text>
   <circle cx="842" cy="27" r="4" fill="${statusColor}"/>
   <text x="896" y="27" class="status" fill="${statusColor}" text-anchor="end" dominant-baseline="middle">${status}</text>
   ${cards}
-  <rect x="28" y="176" width="864" height="6" rx="3" fill="${palette.brand}"/>
+  <rect x="28" y="176" width="864" height="6" rx="3" fill="#0f5d53"/>
   <g transform="translate(28 207)">
     <text x="0" y="0" class="metric-label">CACHE HIT</text>
     <text x="0" y="30" class="metric-value">${cacheHit}</text>
   </g>
   <g transform="translate(460 207)">
-    <circle cx="-21" cy="-4" r="4" fill="${palette.compositionInput}"/>
+    <circle cx="-21" cy="-4" r="4" fill="#0f5d53"/>
     <text x="-9" y="0" class="metric-label">INPUT</text>
     <text x="0" y="30" class="metric-value" text-anchor="middle">${input}</text>
   </g>
   <g transform="translate(892 207)">
-    <circle cx="-55" cy="-4" r="4" fill="${palette.compositionOutput}"/>
+    <circle cx="-55" cy="-4" r="4" fill="#7cb4a5"/>
     <text x="0" y="0" class="metric-label" text-anchor="end">OUTPUT</text>
     <text x="0" y="30" class="metric-value" text-anchor="end">${output}</text>
   </g>

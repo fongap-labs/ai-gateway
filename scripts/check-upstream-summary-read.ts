@@ -6,7 +6,6 @@ import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageB
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
 import { dashboardResponse } from '../src/dashboard/pages.ts';
 import { contrastRatio, createDashboardPalette, DASHBOARD_CONTRAST, DASHBOARD_NEUTRALS, relativeLuminance } from '../src/dashboard/palette.ts';
-import { renderReadmeStatusSvg } from '../src/dashboard/readme-status.ts';
 import { BRAND_COLOR, BRAND_FAVICON_DATA_URL, BRAND_LOGO_DATA_URL, DASHBOARD_PALETTE, THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats, usageSection } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
@@ -236,49 +235,6 @@ assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.light.shadow};`), 'l
 assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.dark.shadow};`), 'dark shadow comes from neutral tokens');
 assert.ok(THEME_CSS.includes(`--code:${DASHBOARD_NEUTRALS.dark.code};`), 'dark code background comes from neutral tokens');
 
-const readmeSvg = renderReadmeStatusSvg({
-  today: 1_200,
-  h24: 34_000,
-  d7: 120_000,
-  cumulative: 5_600_000,
-  input: 4_000_000,
-  output: 1_600_000,
-  cacheHitRatio: 0.35,
-  observedAt: '2026-11-12T00:30:00.000Z',
-  available: true,
-});
-assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.brand}"`), 'status card bar uses the brand token');
-assert.ok(readmeSvg.includes(`fill="${DASHBOARD_NEUTRALS.light.paper}"`), 'status card surface uses the neutral paper token');
-assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.compositionInput}"`), 'input dot follows the composition token');
-assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.compositionOutput}"`), 'output dot follows the composition token');
-assert.ok(readmeSvg.includes(`fill:${DASHBOARD_NEUTRALS.light.ink}`), 'status card text uses the ink token');
-for (const legacy of ['#0f5d53', '#7cb4a5', '#f8f7f3', '#e7e9e5', '#17211f', '#8b928f', '#7a817f']) {
-  assert.equal(readmeSvg.includes(legacy), false, `status card drops legacy palette color ${legacy}`);
-}
-const unavailableSvg = renderReadmeStatusSvg({
-  today: 0,
-  h24: 0,
-  d7: 0,
-  cumulative: 0,
-  input: 0,
-  output: 0,
-  cacheHitRatio: null,
-  observedAt: '',
-  available: false,
-});
-assert.ok(unavailableSvg.includes(`fill="${DASHBOARD_NEUTRALS.light.ink3}"`), 'unavailable status stays muted on-brand');
-for (const [foreground, surface] of [
-  [DASHBOARD_NEUTRALS.light.ink, DASHBOARD_NEUTRALS.light.surface],
-  [DASHBOARD_NEUTRALS.light.ink, DASHBOARD_NEUTRALS.light.paper],
-  [DASHBOARD_NEUTRALS.light.ink3, DASHBOARD_NEUTRALS.light.surface],
-  [DASHBOARD_NEUTRALS.light.ink3, DASHBOARD_NEUTRALS.light.paper],
-  [DASHBOARD_PALETTE.light.ok, DASHBOARD_NEUTRALS.light.paper],
-] as const) {
-  assert.ok(
-    contrastRatio(foreground, surface) >= DASHBOARD_CONTRAST.normalText,
-    `status card text ${foreground} on ${surface} keeps WCAG AAA normal text contrast`,
-  );
-}
 __resetDashboardCacheForTests();
 const currentTotals = {
   upstream_effective_input_tokens: 100,
