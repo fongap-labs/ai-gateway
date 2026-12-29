@@ -88,6 +88,8 @@ export const DASHBOARD_NEUTRALS = {
     ink3: '#58647B',
     heat0: '#7B8695',
     future: '#949494',
+    cardBorder: 'rgba(19,25,38,.08)',
+    shadow: '0 1px 3px rgba(19,25,38,.04)',
   },
   dark: {
     paper: '#0F1420',
@@ -98,6 +100,9 @@ export const DASHBOARD_NEUTRALS = {
     ink3: '#A8B4CD',
     heat0: '#69798D',
     future: '#686868',
+    cardBorder: 'rgba(223,230,245,.12)',
+    shadow: 'none',
+    code: '#0A0E17',
   },
 } as const;
 export function createDashboardPalette(brandColor: string) {

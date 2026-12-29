@@ -6,6 +6,7 @@ import { __resetUsageBufferForTests, bufferPersist, flushBeforeRead, flushUsageB
 import { fmtModelTtft, renderModels } from '../src/dashboard/model-status-view.ts';
 import { dashboardResponse } from '../src/dashboard/pages.ts';
 import { contrastRatio, createDashboardPalette, DASHBOARD_NEUTRALS, relativeLuminance } from '../src/dashboard/palette.ts';
+import { renderReadmeStatusSvg } from '../src/dashboard/readme-status.ts';
 import { BRAND_COLOR, BRAND_FAVICON_DATA_URL, BRAND_LOGO_DATA_URL, DASHBOARD_PALETTE, THEME_CSS } from '../src/dashboard/theme.ts';
 import { __resetDashboardCacheForTests, getCachedDashboardStats, usageSection } from '../src/dashboard/usage-view.ts';
 import { metricsResponse } from '../src/observability/diagnostic-endpoints.ts';
@@ -176,7 +177,7 @@ for (const mode of ['light', 'dark'] as const) {
       for (const surface of [neutrals.paper, neutrals.surface, neutrals.surfaceSoft])
         assert.ok(contrastRatio(foreground, surface) >= 4.5, 'neutral text contrast');
     }
-    assert.ok(contrastRatio(neutrals.ink, mode === 'light' ? palette.brandSoft : '#0A0E17') >= 4.5, 'code text contrast');
+    assert.ok(contrastRatio(neutrals.ink, mode === 'light' ? palette.brandSoft : DASHBOARD_NEUTRALS.dark.code) >= 4.5, 'code text contrast');
     for (const [foreground, surface] of [
       [palette.ok, palette.okSoft],
       [palette.amber, palette.amberSoft],
@@ -217,6 +218,52 @@ for (const saved of ['light', 'dark', null, 'invalid', 'storage unavailable']) {
     },
   });
   assert.equal(dataset.theme, saved === 'light' ? 'light' : 'dark');
+}
+assert.ok(THEME_CSS.includes(`--card-border:${DASHBOARD_NEUTRALS.light.cardBorder};`), 'light card border comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--card-border:${DASHBOARD_NEUTRALS.dark.cardBorder};`), 'dark card border comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.light.shadow};`), 'light shadow comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--shadow:${DASHBOARD_NEUTRALS.dark.shadow};`), 'dark shadow comes from neutral tokens');
+assert.ok(THEME_CSS.includes(`--code:${DASHBOARD_NEUTRALS.dark.code};`), 'dark code background comes from neutral tokens');
+
+const readmeSvg = renderReadmeStatusSvg({
+  today: 1_200,
+  h24: 34_000,
+  d7: 120_000,
+  cumulative: 5_600_000,
+  input: 4_000_000,
+  output: 1_600_000,
+  cacheHitRatio: 0.35,
+  observedAt: '2026-11-12T00:30:00.000Z',
+  available: true,
+});
+assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.brand}"`), 'status card bar uses the brand token');
+assert.ok(readmeSvg.includes(`fill="${DASHBOARD_NEUTRALS.light.paper}"`), 'status card surface uses the neutral paper token');
+assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.compositionInput}"`), 'input dot follows the composition token');
+assert.ok(readmeSvg.includes(`fill="${DASHBOARD_PALETTE.light.compositionOutput}"`), 'output dot follows the composition token');
+assert.ok(readmeSvg.includes(`fill:${DASHBOARD_NEUTRALS.light.ink}`), 'status card text uses the ink token');
+for (const legacy of ['#0f5d53', '#7cb4a5', '#f8f7f3', '#e7e9e5', '#17211f', '#8b928f', '#7a817f']) {
+  assert.equal(readmeSvg.includes(legacy), false, `status card drops legacy palette color ${legacy}`);
+}
+const unavailableSvg = renderReadmeStatusSvg({
+  today: 0,
+  h24: 0,
+  d7: 0,
+  cumulative: 0,
+  input: 0,
+  output: 0,
+  cacheHitRatio: null,
+  observedAt: '',
+  available: false,
+});
+assert.ok(unavailableSvg.includes(`fill="${DASHBOARD_NEUTRALS.light.ink3}"`), 'unavailable status stays muted on-brand');
+for (const [foreground, surface] of [
+  [DASHBOARD_NEUTRALS.light.ink, DASHBOARD_NEUTRALS.light.surface],
+  [DASHBOARD_NEUTRALS.light.ink, DASHBOARD_NEUTRALS.light.paper],
+  [DASHBOARD_NEUTRALS.light.ink3, DASHBOARD_NEUTRALS.light.surface],
+  [DASHBOARD_NEUTRALS.light.ink3, DASHBOARD_NEUTRALS.light.paper],
+  [DASHBOARD_PALETTE.light.ok, DASHBOARD_NEUTRALS.light.paper],
+] as const) {
+  assert.ok(contrastRatio(foreground, surface) >= 4.5, `status card text ${foreground} on ${surface} keeps normal text contrast`);
 }
 __resetDashboardCacheForTests();
 const currentTotals = {
