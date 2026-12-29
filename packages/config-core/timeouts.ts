@@ -324,6 +324,18 @@ export function clampRetryAfterMs(ms: number): number {
   return Math.min(Math.max(Math.round(ms), RETRY_AFTER_MIN_MS), RETRY_AFTER_MAX_MS);
 }
 
+// Cap for the Retry-After hint advertised to clients. Fixed-retry clients
+// (e.g. coding agents) honor this header verbatim, so long internal cooldowns
+// must not translate into multi-minute client stalls.
+export function clientRetryAfterMaxSec(env: Record<string, unknown>): number {
+  return clampInt(
+    readEnv(env, 'AIG_CLIENT_RETRY_AFTER_MAX_SEC'),
+    LIMITS.AIG_CLIENT_RETRY_AFTER_MAX_SEC.min,
+    LIMITS.AIG_CLIENT_RETRY_AFTER_MAX_SEC.max,
+    LIMITS.AIG_CLIENT_RETRY_AFTER_MAX_SEC.def,
+  );
+}
+
 export function parseRetryAfterMs(headers: Headers, now: number = Date.now(), maxMs: number = RETRY_AFTER_MAX_MS): number {
   const value = headers?.get('retry-after');
   if (!value) return 0;

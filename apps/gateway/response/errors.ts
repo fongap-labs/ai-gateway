@@ -1,6 +1,6 @@
 import type { GatewayEnv } from '../../../packages/contracts/runtime.ts';
 import { loadModelsConfig } from '../../../src/config/models.ts';
-import { parseRetryAfterMs } from '../../../src/config/timeouts.ts';
+import { clientRetryAfterMaxSec, parseRetryAfterMs } from '../../../src/config/timeouts.ts';
 import { anthropicErrorTypeForStatus } from '../../../src/protocol/anthropic.ts';
 import { corsHeaders, shouldNotRetryHeaders, trimDiagnostic } from '../../../src/protocol/http.ts';
 import { responsesErrorResponse } from '../../../src/protocol/responses/index.ts';
@@ -113,7 +113,15 @@ export function gatewayError(
   if (gatewayCode === GATEWAY_ERROR_CODE.FAILOVER_BUDGET_EXHAUSTED || gatewayCode === GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED) {
     diagnosticHeaders['x-gateway-budget-exhausted'] = 'true';
   }
-  const retryAfterMs = parseRetryAfterMs(new Headers(extraHeaders), Date.now(), Number.MAX_SAFE_INTEGER);
+  const advertisedRetryAfterMs = parseRetryAfterMs(new Headers(extraHeaders), Date.now(), Number.MAX_SAFE_INTEGER);
+  const retryAfterSec = advertisedRetryAfterMs > 0 ? Math.ceil(Math.min(advertisedRetryAfterMs, clientRetryAfterMaxSec(env) * 1000) / 1000) : 0;
+  if (retryAfterSec > 0) {
+    for (const name of Object.keys(diagnosticHeaders)) {
+      if (name.toLowerCase() === 'retry-after') delete diagnosticHeaders[name];
+    }
+    diagnosticHeaders['retry-after'] = String(retryAfterSec);
+  }
+  const retryAfterMs = retryAfterSec * 1000;
   const briefMessage = clientErrorMessage(status, message, details, gatewayCode, retryAfterMs);
   const unsupportedFields =
     details?.failure_kind === 'unsupported_request_field' && Array.isArray(details.unsupported_fields)
@@ -217,7 +225,7 @@ export function buildBudgetExhaustedResponse(
       : `Gateway failover budget exhausted after ${state.logicalAttempts} attempt(s).`,
     requestId,
     details,
-    undefined,
+    isClientDeadlineExceeded ? undefined : { 'retry-after': '5' },
     isClientDeadlineExceeded ? GATEWAY_ERROR_CODE.CLIENT_DEADLINE_EXCEEDED : GATEWAY_ERROR_CODE.FAILOVER_BUDGET_EXHAUSTED,
     !isClientDeadlineExceeded,
   );
@@ -235,6 +243,7 @@ export function buildExhaustedResponse(
   reqDescriptor: RequestDescriptor,
   knownModels?: ReadonlySet<string>,
   isRetryableFamilyExhaustion: boolean = false,
+  additionalModels: ReadonlyArray<string> = [],
 ): Response {
   if (clientDeadlineExceeded(request)) {
     return buildBudgetExhaustedResponse(request, env, route, requestId, requestedModel, state, shouldExposeUpstreamInfo);
@@ -244,6 +253,7 @@ export function buildExhaustedResponse(
   const knownModels_ = knownModels ?? state.knownModels;
 
   const now = Date.now();
+  const blockingModels = [reqDescriptor.model, ...additionalModels];
   let status: number;
   let message: string;
   let retryAfterSec: number | undefined;
@@ -252,7 +262,7 @@ export function buildExhaustedResponse(
     status = 429;
     gatewayCode = GATEWAY_ERROR_CODE.NO_DISPATCHABLE_NODE;
     message = 'No eligible node can dispatch this request right now (cooldown, recovery gate, circuit state, or configured admission limit).';
-    retryAfterSec = earliestBlockingRetryAfterSec(tiers, reqDescriptor, now, knownModels_);
+    retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
   } else {
     status = terminalStatus(state.failureKinds) ?? (last?.status === 429 ? 429 : 502);
     message = `All attempted nodes failed for model "${requestedModel}".`;
@@ -273,7 +283,7 @@ export function buildExhaustedResponse(
       status = 503;
       gatewayCode = GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED;
       message = `Transient failures exhausted the compatible-model failover plan for "${requestedModel}". Retry shortly.`;
-      const familyWaitSec = earliestFamilyBlockingRetryAfterSec(tiers, reqDescriptor, requestedModel, now, env, knownModels_);
+      const familyWaitSec = earliestFamilyBlockingRetryAfterSec(tiers, reqDescriptor, requestedModel, now, env, knownModels_, additionalModels);
       const hadTimeout =
         (state.failureKinds[FAILURE_KIND.HEADERS_TIMEOUT] ?? 0) > 0 || (state.failureKinds[FAILURE_KIND.FIRST_EVENT_TIMEOUT] ?? 0) > 0;
       retryAfterSec = Math.max(hadTimeout ? 5 : 1, familyWaitSec ?? 1);
@@ -291,7 +301,11 @@ export function buildExhaustedResponse(
     }
 
     if (status === 429 && gatewayCode !== GATEWAY_ERROR_CODE.ATTEMPT_BUDGET_EXHAUSTED) {
-      retryAfterSec = earliestBlockingRetryAfterSec(tiers, reqDescriptor, now, knownModels_);
+      retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
+    } else if (retryAfterSec === undefined && familyFailureSetIsRetryable(state.failureKinds, state.attempts)) {
+      // Plain 502/504 exhaustion with transient failures: fixed-retry clients
+      // need a deterministic hint instead of their own backoff guess.
+      retryAfterSec = earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, blockingModels, now, knownModels_);
     }
   }
 
@@ -342,6 +356,25 @@ function earliestBlockingRetryAfterSec(
   return Math.max(1, Math.ceil(minMs / 1000));
 }
 
+function earliestBlockingRetryAfterSecForModels(
+  tiers: TierMap<RuntimeNode[]>,
+  reqDescriptor: RequestDescriptor,
+  models: ReadonlyArray<string>,
+  now: number = Date.now(),
+  knownModels?: ReadonlySet<string>,
+): number | undefined {
+  const seen = new Set<string>();
+  let minSec = Infinity;
+  for (const model of models) {
+    const key = model.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const wait = earliestBlockingRetryAfterSec(tiers, { ...reqDescriptor, model }, now, knownModels);
+    if (wait !== undefined && wait < minSec) minSec = wait;
+  }
+  return Number.isFinite(minSec) ? minSec : undefined;
+}
+
 function earliestFamilyBlockingRetryAfterSec(
   tiers: TierMap<RuntimeNode[]>,
   reqDescriptor: RequestDescriptor,
@@ -349,14 +382,13 @@ function earliestFamilyBlockingRetryAfterSec(
   now: number,
   env: GatewayEnv,
   knownModels?: ReadonlySet<string>,
+  additionalModels: ReadonlyArray<string> = [],
 ): number | undefined {
-  const models = knownModels ? modelFallbackCandidates(requestedModel, knownModels, loadModelsConfig(env)) : [requestedModel];
-  let minSec = Infinity;
-  for (const model of models) {
-    const wait = earliestBlockingRetryAfterSec(tiers, { ...reqDescriptor, model }, now, knownModels);
-    if (wait !== undefined && wait < minSec) minSec = wait;
-  }
-  return Number.isFinite(minSec) ? minSec : undefined;
+  const models = [
+    ...(knownModels ? modelFallbackCandidates(requestedModel, knownModels, loadModelsConfig(env)) : [requestedModel]),
+    ...additionalModels,
+  ];
+  return earliestBlockingRetryAfterSecForModels(tiers, reqDescriptor, models, now, knownModels);
 }
 
 function blockingWaitMs(node: RuntimeNode, requestedModel: string, now: number): number {

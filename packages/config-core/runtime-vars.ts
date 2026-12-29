@@ -43,6 +43,7 @@ export const RUNTIME_TUNABLES = [
   { name: 'AIG_CONVERSION_MAX_TOOL_ARG_BYTES', type: 'int', min: 1_024, max: 1024 * 1024, def: 65_536 },
   { name: 'AIG_CONVERSION_NONSTREAM_MAX_BYTES', type: 'int', min: 4_096, max: 4 * 1024 * 1024, def: 131_072 },
   { name: 'AIG_CONVERSION_MAX_OUTPUT_TOKENS', type: 'int', min: 0, max: 10_000_000, def: 0 },
+  { name: 'AIG_CLIENT_RETRY_AFTER_MAX_SEC', type: 'int', min: 1, max: 86_400, def: 60 },
 ] as const satisfies readonly RuntimeTunable[];
 
 export type RuntimeTunableName = (typeof RUNTIME_TUNABLES)[number]['name'];

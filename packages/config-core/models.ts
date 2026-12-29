@@ -58,13 +58,46 @@ export function getModelsConfigDiagnostics(env: Record<string, unknown>): string
   return analyzeModels(env).errors;
 }
 
-export function resolvePerceptionModel(models: Record<string, ModelEntry>, requestedModel: string): string | null | undefined {
-  const source = Object.entries(models).find(([name]) => name.toLowerCase() === requestedModel.toLowerCase())?.[1];
+export function resolvePerceptionModel(
+  models: Record<string, ModelEntry>,
+  requestedModel: string,
+  allowedModels?: ReadonlySet<string>,
+): string | null | undefined {
+  const requestedLower = requestedModel.toLowerCase();
+  const source = Object.entries(models).find(([name]) => name.toLowerCase() === requestedLower)?.[1];
   const configured = source?.policy.perception_model;
-  if (!configured) return undefined;
-  const target = Object.entries(models).find(([name]) => name.toLowerCase() === configured.toLowerCase());
-  if (target?.[1].catalog.capabilities?.vision !== true) return null;
-  return target[0];
+  if (configured) {
+    const target = Object.entries(models).find(([name]) => name.toLowerCase() === configured.toLowerCase());
+    if (target?.[1].catalog.capabilities?.vision !== true) return null;
+    return target[0];
+  }
+  if (source?.catalog.capabilities?.vision === true) return undefined;
+  return resolveVisionCandidates(models, requestedModel, allowedModels)[0];
+}
+
+export function resolveVisionCandidates(models: Record<string, ModelEntry>, requestedModel: string, allowedModels?: ReadonlySet<string>): string[] {
+  const requestedLower = requestedModel.toLowerCase();
+  const allowedLower = allowedModels ? new Set([...allowedModels].map((name) => name.toLowerCase())) : null;
+  const source = Object.entries(models).find(([name]) => name.toLowerCase() === requestedLower)?.[1];
+  const configured = source?.policy.perception_model;
+  if (configured) {
+    const target = Object.entries(models).find(([name]) => name.toLowerCase() === configured.toLowerCase());
+    if (target?.[1].catalog.capabilities?.vision !== true) return [];
+    if (allowedLower && !allowedLower.has(target[0].toLowerCase())) return [];
+    return [target[0]];
+  }
+  if (source?.catalog.capabilities?.vision === true) return [];
+  const candidates: Array<{ name: string; entry: ModelEntry }> = [];
+  for (const [name, model] of Object.entries(models)) {
+    if (name.toLowerCase() === requestedLower) continue;
+    if (model.catalog.capabilities?.vision !== true) continue;
+    if (model.policy.visibility === 'internal') continue;
+    if (allowedLower && !allowedLower.has(name.toLowerCase())) continue;
+    candidates.push({ name, entry: model });
+  }
+  return candidates
+    .sort((a, b) => a.entry.policy.display_order - b.entry.policy.display_order || a.name.localeCompare(b.name))
+    .map((candidate) => candidate.name);
 }
 
 /** An explicit operator opt-in, never inferred from an arbitrary image model or user prompt. */
