@@ -5,9 +5,29 @@ import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, 
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN8JiLCwMDAxMDAwMDAAAANpAESe7q5qgAAAABJRU5ErkJggg==';
-for (const mime of ['png', 'jpeg', 'webp', 'gif']) {
-  assert.equal(hasGeneratedImageDataUri({ choices: [{ message: { content: `![Generated image](data:image/${mime};base64,${png})` } }] }), true, mime);
+const imageFixtures = {
+  png,
+  jpeg: Buffer.from('\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9', 'binary').toString('base64'),
+  webp: Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8 ', 'binary').toString('base64'),
+  gif: Buffer.from('GIF89a\x02\x00\x02\x00\x00\x00', 'binary').toString('base64'),
+};
+for (const [mime, data] of Object.entries(imageFixtures)) {
+  assert.equal(
+    hasGeneratedImageDataUri({ choices: [{ message: { content: `![Generated image](data:image/${mime};base64,${data})` } }] }),
+    true,
+    mime,
+  );
 }
+assert.equal(
+  hasGeneratedImageDataUri({ choices: [{ message: { content: `![Generated image](data:image/jpeg;base64,${png})` } }] }),
+  false,
+  'mismatched MIME type',
+);
+assert.equal(
+  hasGeneratedImageDataUri({ choices: [{ message: { content: '![Generated image](data:image/png;base64,AAAAAAAAAAAAAAAAAAAAAAAA)' } }] }),
+  false,
+  'valid base64 that is not an image',
+);
 for (const content of [
   '![Generated image](data:image/svg+xml;base64,AAAA)',
   '![Generated image](data:image/png;base64,AAAA)',
