@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAcceptanceReport, parseCheckEvidence, parseFailureEvidence, validExpectedSha } from './live-acceptance-report-core.ts';
 
@@ -75,5 +78,65 @@ const runner = fileURLToPath(new URL('./run-live-acceptance-report.ts', import.m
 const usage = execFileSync(process.execPath, [runner, '--help'], { encoding: 'utf8' });
 assert.match(usage, /--report-file/);
 assert.match(usage, /--expected-sha/);
+
+const directory = mkdtempSync(join(tmpdir(), 'gateway-acceptance-'));
+try {
+  for (const scenario of [
+    { name: 'verified', text: 'ok', failover: true, passed: ['text', 'failover'], failed: null },
+    { name: 'missing-failover', text: 'ok', failover: false, passed: ['text'], failed: 'failover' },
+    { name: 'empty-text', text: ' ', failover: true, passed: [], failed: 'text' },
+  ]) {
+    // Exercise the report and capability CLIs with deterministic responses at their HTTP boundary.
+    const fetchFixture = `globalThis.fetch = async (url, options) => {
+      if (url.pathname === '/health/ready') {
+        return Response.json({ build: ${JSON.stringify(expectedSha)}, ready: true, degraded: false });
+      }
+      if (url.pathname !== '/v1/chat/completions' || options.method !== 'POST') throw new Error('Unexpected fixture request.');
+      const request = JSON.parse(options.body);
+      if (request.model === 'fixture-chat') {
+        return Response.json({ choices: [{ message: { content: ${JSON.stringify(scenario.text)} } }] });
+      }
+      if (request.model === 'fixture-failover') {
+        return Response.json({ choices: [{ message: { content: 'ok' } }] }, {
+          headers: ${JSON.stringify(scenario.failover ? { 'x-gateway-failover': 'true', 'x-gateway-dispatches': '2' } : {})},
+        });
+      }
+      throw new Error('Unexpected fixture model.');
+    };`;
+    const importUrl = `data:text/javascript;base64,${Buffer.from(fetchFixture).toString('base64')}`;
+    const reportFile = join(directory, `${scenario.name}.json`);
+    const run = spawnSync(
+      process.execPath,
+      [
+        runner,
+        '--url',
+        'https://gateway.example',
+        '--expected-sha',
+        expectedSha,
+        '--report-file',
+        reportFile,
+        '--chat-model',
+        'fixture-chat',
+        '--failover-model',
+        'fixture-failover',
+        '--expect-dispatches',
+        '2',
+      ],
+      { encoding: 'utf8', timeout: 10_000, env: { NODE_OPTIONS: `--import=${importUrl}`, AIG_ACCESS_KEY_MAX: 'fixture-only' } },
+    );
+    assert.ifError(run.error);
+    const report = JSON.parse(readFileSync(reportFile, 'utf8'));
+    assert.equal(run.status, scenario.failed ? 1 : 0, scenario.name);
+    assert.equal(report.result, scenario.failed ? 'FAIL' : 'PASS', scenario.name);
+    assert.deepEqual(
+      report.checks.map(({ check }) => check),
+      scenario.passed,
+      scenario.name,
+    );
+    assert.equal(report.failure?.check ?? null, scenario.failed, scenario.name);
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
 
 console.log('Live acceptance report evidence contracts passed.');
