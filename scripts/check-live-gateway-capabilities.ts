@@ -40,7 +40,13 @@ if (base.protocol !== 'https:' || base.username || base.password || base.pathnam
 if (options['run-direct-image'] && !options['run-image']) throw new Error('--run-direct-image requires --run-image.');
 if (options['run-auto-image'] && !options['run-image']) throw new Error('--run-auto-image requires --run-image.');
 if (options['run-image'] && !options['image-model']) throw new Error('--run-image requires --image-model.');
-if (options['expect-dispatches'] && !options['failover-model']) throw new Error('--expect-dispatches requires --failover-model.');
+const expectedDispatches = Number(options['expect-dispatches'] ?? 0);
+if (options['expect-dispatches'] !== undefined) {
+  if (!options['failover-model']) throw new Error('--expect-dispatches requires --failover-model.');
+  if (!Number.isSafeInteger(expectedDispatches) || expectedDispatches <= 0) {
+    throw new Error('--expect-dispatches must be a positive integer.');
+  }
+}
 
 const visionQuestion =
   'Identify the color of the large square in the attached image. Reply with exactly one lowercase English word: red, blue, green, or yellow.';
@@ -81,11 +87,14 @@ async function checkedRequest(label, key, route, body, assertion, timeoutMs = 90
     gateway_code: response.headers.get('x-gateway-error-code') ?? json?.error?.details?.gateway_code ?? null,
     failover: response.headers.get('x-gateway-failover'),
   };
-  results.push(summary);
   if (!response.ok) throw new Error(`${label}: HTTP ${response.status}, gateway_code=${summary.gateway_code ?? 'unknown'}`);
-  assertion(json, response);
+  try {
+    assertion(json, response, summary);
+  } catch (error) {
+    throw new Error(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  results.push(summary);
   console.log(JSON.stringify({ ...summary, result: 'PASS' }));
-  return summary;
 }
 const chat = (model, text) => ({ model, messages: [{ role: 'user', content: text }], stream: false });
 const maxGroup = String(options['text-key-group'] || 'MAX').toUpperCase();
@@ -93,7 +102,8 @@ const visionGroup = String(options['vision-key-group'] || maxGroup).toUpperCase(
 const textKey = keyFor(maxGroup);
 try {
   await checkedRequest('text', textKey, '/v1/chat/completions', chat(options['chat-model'], 'Reply exactly: ok'), (reply) => {
-    if (typeof reply?.choices?.[0]?.message?.content !== 'string') throw new Error('Text call did not return Chat completion text.');
+    const content = reply?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) throw new Error('Text call did not return Chat completion text.');
   });
 
   if (options['vision-model']) {
@@ -123,21 +133,20 @@ try {
     );
   }
   if (options['failover-model']) {
-    const summary = await checkedRequest(
+    await checkedRequest(
       'failover',
       textKey,
       '/v1/chat/completions',
       chat(options['failover-model'], 'Reply exactly: ok'),
-      (reply) => {
-        if (!reply?.choices?.[0]?.message?.content) throw new Error('Failover check returned no text.');
+      (reply, _response, evidence) => {
+        const content = reply?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('Failover check returned no text.');
+        const count = Number(evidence.dispatches);
+        if (expectedDispatches && (evidence.failover !== 'true' || !Number.isSafeInteger(count) || count < expectedDispatches)) {
+          throw new Error('Failover could not be verified: enable dispatch evidence and use a controlled staging pool with a failing first node.');
+        }
       },
     );
-    if (options['expect-dispatches']) {
-      const count = Number(summary.dispatches);
-      if (summary.failover !== 'true' || !summary.dispatches || !Number.isInteger(count) || count < Number(options['expect-dispatches'])) {
-        throw new Error('Failover could not be verified: enable dispatch evidence and use a controlled staging pool with a failing first node.');
-      }
-    }
   }
   if (options['run-image']) {
     const agentKey = keyFor('AGENT');
