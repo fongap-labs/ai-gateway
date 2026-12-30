@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
-import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
+import {
+  hasAnthropicMessageText,
+  hasChatVisionColor,
+  hasGeneratedImageBase64,
+  hasGeneratedImageDataUri,
+  hasResponsesOutputText,
+} from './live-gateway-assertions.ts';
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN8JiLCwMDAxMDAwMDAAAANpAESe7q5qgAAAABJRU5ErkJggg==';
@@ -28,6 +34,11 @@ assert.equal(
   false,
   'valid base64 that is not an image',
 );
+for (const [mime, data] of Object.entries(imageFixtures)) {
+  assert.equal(hasGeneratedImageBase64(data), true, mime);
+}
+assert.equal(hasGeneratedImageBase64('AAAAAAAAAAAAAAAAAAAAAAAA'), false, 'direct image base64 that is not an image');
+assert.equal(hasGeneratedImageBase64('not-base64'), false, 'direct image invalid base64');
 for (const content of [
   '![Generated image](data:image/svg+xml;base64,AAAA)',
   '![Generated image](data:image/png;base64,AAAA)',

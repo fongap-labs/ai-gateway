@@ -13,6 +13,16 @@ function hasImageSignature(mimeType, bytes) {
   return bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6));
 }
 
+function decodeImageBase64(value) {
+  if (typeof value !== 'string' || value.length < 16 || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  return Buffer.from(value, 'base64');
+}
+
+export function hasGeneratedImageBase64(value) {
+  const bytes = decodeImageBase64(value);
+  return bytes !== null && [...imageMimeTypes].some((mimeType) => hasImageSignature(mimeType, bytes));
+}
+
 export function hasGeneratedImageDataUri(reply) {
   const content = reply?.choices?.[0]?.message?.content;
   if (typeof content !== 'string') return false;
@@ -22,9 +32,8 @@ export function hasGeneratedImageDataUri(reply) {
   if (separator < 0) return false;
   const mimeType = content.slice(prefix.length, separator);
   if (!imageMimeTypes.has(mimeType)) return false;
-  const encoded = content.slice(separator + ';base64,'.length, -1);
-  if (encoded.length < 16 || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
-  return hasImageSignature(mimeType, Buffer.from(encoded, 'base64'));
+  const bytes = decodeImageBase64(content.slice(separator + ';base64,'.length, -1));
+  return bytes !== null && hasImageSignature(mimeType, bytes);
 }
 
 export function hasResponsesOutputText(reply) {
