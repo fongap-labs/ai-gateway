@@ -135,7 +135,17 @@ export async function runExplicitImageTool({
   execute: (subrequest: Request) => Promise<Response>;
 }): Promise<Response> {
   const fail = (status: number, message: string, code: string, source?: Response) => {
-    const error = gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code);
+    const error = gatewayError(
+      request,
+      env,
+      'openai_chat',
+      status,
+      message,
+      requestId,
+      undefined,
+      status === 499 ? { 'x-should-retry': 'false' } : undefined,
+      code,
+    );
     return preserveToolErrorDiagnostics(error, source, requestMetrics);
   };
 
@@ -175,6 +185,7 @@ export async function runExplicitImageTool({
   const imageBody = { model: imageModel, prompt, size: options.aig_image_size ?? '1024x1024', n: 1, response_format: 'b64_json' };
   const validationError = validateImageGenerationRequest(imageBody);
   if (validationError) return fail(400, validationError, 'gateway_image_tool_invalid_request');
+  if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
 
   const headers = new Headers({ 'content-type': 'application/json' });
   for (const name of ['authorization', 'x-api-key', 'x-gateway-deadline-ms']) {
@@ -192,7 +203,12 @@ export async function runExplicitImageTool({
       }),
     );
   } catch {
+    if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
     return fail(502, 'Image tool result is unknown and must not be retried automatically.', 'gateway_image_tool_outcome_unknown');
+  }
+  if (request.signal.aborted) {
+    void response.body?.cancel().catch(() => {});
+    return fail(499, 'Client cancelled the image tool request; no automatic replay.', 'client_aborted', response);
   }
   if (!response.ok) {
     return fail(502, 'Image generation failed; automatic replay disabled.', 'gateway_image_tool_failed', response);
@@ -237,6 +253,9 @@ export async function runExplicitImageTool({
     if (Object.keys(finalMetadata).length) finalBody.metadata = finalMetadata;
     else delete finalBody.metadata;
   }
+  // Generation is a paid side effect. After cancellation, do not start a
+  // final text request or replay the image even if the Provider returned data.
+  if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request; no automatic replay.', 'client_aborted');
   let textResponse: Response;
   try {
     textResponse = await execute(
@@ -248,11 +267,16 @@ export async function runExplicitImageTool({
       }),
     );
   } catch {
+    if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request; no automatic replay.', 'client_aborted');
     return fail(
       502,
       'Image generation completed, but the text model could not prepare a final reply; automatic image replay is disabled.',
       'gateway_image_tool_final_reply_failed',
     );
+  }
+  if (request.signal.aborted) {
+    void textResponse.body?.cancel().catch(() => {});
+    return fail(499, 'Client cancelled the image tool request; no automatic replay.', 'client_aborted', textResponse);
   }
   if (!textResponse.ok) {
     return fail(
@@ -345,7 +369,17 @@ export async function runAutomaticImageTool({
 }): Promise<Response> {
   const fail = (status: number, message: string, code: string) =>
     preserveToolErrorDiagnostics(
-      gatewayError(request, env, 'openai_chat', status, message, requestId, undefined, undefined, code),
+      gatewayError(
+        request,
+        env,
+        'openai_chat',
+        status,
+        message,
+        requestId,
+        undefined,
+        status === 499 ? { 'x-should-retry': 'false' } : undefined,
+        code,
+      ),
       undefined,
       requestMetrics,
     );
@@ -369,6 +403,7 @@ export async function runAutomaticImageTool({
   ) {
     return fail(403, 'The automatic image tool model is not authorized.', 'gateway_image_tool_model_unauthorized');
   }
+  if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
   if (Date.now() >= deadlineMs) {
     return fail(504, 'Automatic image tool deadline expired before model selection.', 'gateway_image_tool_deadline_expired');
   }
@@ -396,7 +431,12 @@ export async function runAutomaticImageTool({
   try {
     decision = await executeChat(decisionRequest);
   } catch {
+    if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
     return fail(502, 'The text model could not select an image tool.', 'gateway_image_tool_selection_failed');
+  }
+  if (request.signal.aborted) {
+    void decision.body?.cancel().catch(() => {});
+    return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
   }
   if (!decision.ok) return decision;
   const result = await readBodyTextBounded(decision, 1024 * 1024, deadlineMs);
@@ -480,6 +520,7 @@ export async function runAutomaticImageTool({
     tool_choice: { type: 'function', function: { name: IMAGE_TOOL_NAME } },
     messages: extraPrompt ? [...messages, { role: 'user', content: extraPrompt }] : messages,
   };
+  if (request.signal.aborted) return fail(499, 'Client cancelled the image tool request.', 'client_aborted');
   const imageContext = new Request(request.url, { headers, signal: request.signal });
   return runExplicitImageTool({
     request: imageContext,
