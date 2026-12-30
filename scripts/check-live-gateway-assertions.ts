@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
+import {
+  hasAnthropicMessageText,
+  hasChatVisionColor,
+  hasDirectGeneratedImage,
+  hasGeneratedImageDataUri,
+  hasResponsesOutputText,
+} from './live-gateway-assertions.ts';
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN8JiLCwMDAxMDAwMDAAAANpAESe7q5qgAAAABJRU5ErkJggg==';
@@ -40,6 +48,66 @@ for (const content of [
   assert.equal(hasGeneratedImageDataUri({ choices: [{ message: { content } }] }), false, content);
 }
 assert.equal(hasGeneratedImageDataUri({ choices: [] }), false);
+
+for (const data of Object.values(imageFixtures)) {
+  assert.equal(hasDirectGeneratedImage({ data: [{ b64_json: data }] }), true);
+}
+for (const reply of [
+  {},
+  { data: [] },
+  { data: [{ b64_json: '' }] },
+  { data: [{ b64_json: 'not-image' }] },
+  { data: [{ b64_json: 'AAAAAAAAAAAAAAAAAAAAAAAA' }] },
+  { data: [{ b64_json: png }, { b64_json: png }] },
+]) {
+  assert.equal(hasDirectGeneratedImage(reply), false);
+}
+
+// Exercise the actual live-check CLI offline: arbitrary strings must not produce a PASS.
+const mockFetch = `
+  const png = ${JSON.stringify(png)};
+  globalThis.fetch = async (url, options) => {
+    if (url.hostname !== 'example.invalid') throw new Error('Offline fixture only.');
+    const body = JSON.parse(options.body);
+    if (url.pathname === '/v1/images/generations') return Response.json({ data: [{ b64_json: process.env.FIXTURE_IMAGE === 'valid' ? png : 'not-image' }] });
+    if (url.pathname === '/v1/chat/completions' && body.tools) return Response.json({ choices: [{ message: { content: '![Generated image](data:image/png;base64,' + png + ')' } }] }, { headers: { 'x-gateway-image-tool': 'true' } });
+    if (url.pathname === '/v1/chat/completions') return Response.json({ choices: [{ message: { content: 'ok' } }] });
+    throw new Error('Unexpected offline fixture route.');
+  };
+`;
+for (const fixture of ['valid', 'invalid']) {
+  const run = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      `data:text/javascript,${encodeURIComponent(mockFetch)}`,
+      fileURLToPath(new URL('./check-live-gateway-capabilities.ts', import.meta.url)),
+      '--url',
+      'https://example.invalid',
+      '--chat-model',
+      'fixture',
+      '--run-image',
+      '--image-model',
+      'fixture',
+      '--run-direct-image',
+    ],
+    {
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: {
+        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        AIG_ACCESS_KEY_MAX: 'offline-fixture',
+        AIG_ACCESS_KEY_AGENT: 'offline-fixture',
+        FIXTURE_IMAGE: fixture,
+      },
+    },
+  );
+  assert.equal(run.error, undefined);
+  assert.equal(run.status, fixture === 'valid' ? 0 : 1, run.stdout + run.stderr);
+  const summary = JSON.parse((fixture === 'valid' ? run.stdout : run.stderr).trim().split('\n').at(-1));
+  assert.equal(summary.result, fixture === 'valid' ? 'PASS' : 'FAIL');
+  if (fixture === 'invalid') assert.match(summary.message, /generation-direct:.*no supported image data/);
+}
 
 const response = {
   object: 'response',

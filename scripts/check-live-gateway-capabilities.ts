@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { randomInt } from 'node:crypto';
-import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
+import {
+  hasAnthropicMessageText,
+  hasChatVisionColor,
+  hasDirectGeneratedImage,
+  hasGeneratedImageDataUri,
+  hasResponsesOutputText,
+} from './live-gateway-assertions.ts';
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const options = {};
@@ -223,7 +229,7 @@ try {
         '/v1/images/generations',
         { model: options['image-model'], prompt: 'Draw one small square.', size: '1024x1024', n: 1, response_format: 'b64_json' },
         (reply) => {
-          if (typeof reply?.data?.[0]?.b64_json !== 'string') throw new Error('Direct Generation Center returned no image data.');
+          if (!hasDirectGeneratedImage(reply)) throw new Error('Direct Generation Center returned no supported image data.');
         },
         150_000,
       );
