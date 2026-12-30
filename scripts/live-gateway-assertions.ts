@@ -1,17 +1,4 @@
-const imageMimeTypes = new Set(['png', 'jpeg', 'webp', 'gif']);
-
-function hasImageSignature(mimeType, bytes) {
-  if (mimeType === 'png') {
-    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  }
-  if (mimeType === 'jpeg') {
-    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  }
-  if (mimeType === 'webp') {
-    return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
-  }
-  return bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6));
-}
+import { generatedImageMime } from '../packages/contracts/image-media.ts';
 
 export function hasGeneratedImageDataUri(reply) {
   const content = reply?.choices?.[0]?.message?.content;
@@ -20,11 +7,14 @@ export function hasGeneratedImageDataUri(reply) {
   if (!content.startsWith(prefix) || !content.endsWith(')')) return false;
   const separator = content.indexOf(';base64,', prefix.length);
   if (separator < 0) return false;
-  const mimeType = content.slice(prefix.length, separator);
-  if (!imageMimeTypes.has(mimeType)) return false;
   const encoded = content.slice(separator + ';base64,'.length, -1);
-  if (encoded.length < 16 || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
-  return hasImageSignature(mimeType, Buffer.from(encoded, 'base64'));
+  const detectedMime = generatedImageMime(encoded);
+  return detectedMime !== null && detectedMime === `image/${content.slice(prefix.length, separator)}`;
+}
+
+export function hasDirectGeneratedImage(reply) {
+  const encoded = reply?.data?.[0]?.b64_json;
+  return Array.isArray(reply?.data) && reply.data.length === 1 && typeof encoded === 'string' && generatedImageMime(encoded) !== null;
 }
 
 export function hasResponsesOutputText(reply) {
