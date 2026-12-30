@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { attemptNode } from '../apps/gateway/attempt/dispatch.ts';
-import { runExplicitImageTool } from '../apps/gateway/chat-image-tool.ts';
+import { runAutomaticImageTool, runExplicitImageTool } from '../apps/gateway/chat-image-tool.ts';
 import { quotaFromCenter } from '../apps/gateway/reliability/center-quota.ts';
 import { handleRequest } from '../apps/gateway/request-handler.ts';
 import { buildGenerationRequest, GenerationCenterUnavailable } from '../apps/gateway/transport/generation-client-request.ts';
@@ -809,6 +809,66 @@ try {
   }
   expectNative = false;
   assert.equal(physicalCalls, before, 'non-opted-in and non-authorized turns stay on native routing');
+
+  // Reproduce cancellation at the boundary before a billable follow-up.
+  const cancelled = new AbortController();
+  let cancelledImageInvocations = 0;
+  const cancelledAuto = await runAutomaticImageTool({
+    request: new Request('https://gateway.example/v1/chat/completions', { signal: cancelled.signal }),
+    env: mappedEnv,
+    body: autoBody,
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: childMetricsHeaders['x-request-id'],
+    deadlineMs: Date.now() + 60_000,
+    executeChat: async () => {
+      cancelled.abort();
+      return Response.json({ choices: [{ message: { role: 'assistant', tool_calls: [imageCall] } }] });
+    },
+    executeImage: async () => {
+      cancelledImageInvocations++;
+      return new Response(null, { status: 502 });
+    },
+  });
+  assert.equal(cancelledImageInvocations, 0, 'a cancelled selection must not dispatch billable image generation');
+  assert.equal(cancelledAuto.status, 499);
+  assert.equal(cancelledAuto.headers.get('x-should-retry'), 'false');
+  const preCancelled = new AbortController();
+  preCancelled.abort();
+  const explicitCancelled = await runExplicitImageTool({
+    request: new Request('https://gateway.example/v1/chat/completions', { signal: preCancelled.signal }),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: childMetricsHeaders['x-request-id'],
+    execute: async () => {
+      cancelledImageInvocations++;
+      return new Response(null, { status: 502 });
+    },
+  });
+  assert.equal(cancelledImageInvocations, 0, 'a cancelled explicit request must not dispatch image generation');
+  assert.equal(explicitCancelled.status, 499);
+  const cancelAfterImage = new AbortController();
+  let stagesAfterImage = 0;
+  const cancelledAfterImage = await runExplicitImageTool({
+    request: new Request('https://gateway.example/v1/chat/completions', { signal: cancelAfterImage.signal }),
+    env: toolEnv,
+    body: toolChatBody(),
+    auth: directToolAuth,
+    knownModels: new Set(['Max', imageModel]),
+    requestedModel: 'Max',
+    requestId: childMetricsHeaders['x-request-id'],
+    execute: async () => {
+      stagesAfterImage++;
+      cancelAfterImage.abort();
+      return Response.json({ data: [{ b64_json: imageToolPng }] });
+    },
+  });
+  assert.equal(stagesAfterImage, 1, 'cancellation after image generation must not dispatch the final text request or replay generation');
+  assert.equal(cancelledAfterImage.status, 499);
 
   console.log('Standard agent auto tool compatibility, model opt-in, mixed tool streaming, and zero-replay guard passed.');
   console.log('Full Gateway -> Generation Center -> mocked Provider, authorization, and zero-retry contracts passed.');
