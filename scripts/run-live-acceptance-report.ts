@@ -7,7 +7,7 @@ import { createAcceptanceReport, parseCheckEvidence, parseFailureEvidence, valid
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node scripts/run-live-acceptance-report.ts --report-file ./acceptance.json --expected-sha FULL_40_CHAR_SHA --url https://gateway.example --chat-model Max [other check-live-gateway-capabilities.ts options]',
+    'Usage: node scripts/run-live-acceptance-report.ts --report-file ./acceptance.json --expected-sha FULL_40_CHAR_SHA --url https://gateway.example --chat-model Max [--responses-model Max] [--anthropic-model Max] [other check-live-gateway-capabilities.ts options]',
   );
   process.exit(0);
 }

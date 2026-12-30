@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
-import { hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
+import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN8JiLCwMDAxMDAwMDAAAANpAESe7q5qgAAAABJRU5ErkJggg==';
@@ -31,6 +31,10 @@ assert.equal(hasResponsesOutputText({ output: [{ type: 'function_call', argument
 assert.equal(hasResponsesOutputText({ output: [{ type: 'message', role: 'user', content: [{ type: 'output_text', text: 'text' }] }] }), false);
 assert.equal(hasResponsesOutputText({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '   ' }] }] }), false);
 assert.equal(hasResponsesOutputText({ error: { message: 'upstream unavailable' } }), false);
+assert.equal(hasAnthropicMessageText({ content: [{ type: 'text', text: 'ok' }] }), true);
+assert.equal(hasAnthropicMessageText({ content: [{ type: 'text', text: '   ' }] }), false);
+assert.equal(hasAnthropicMessageText({ content: [{ type: 'tool_use', name: 'search' }] }), false);
+assert.equal(hasAnthropicMessageText({ error: { message: 'upstream unavailable' } }), false);
 const chatVision = (answer) => ({ choices: [{ message: { content: answer } }] });
 assert.equal(hasChatVisionColor(chatVision('RED.'), 'red'), true);
 assert.equal(hasChatVisionColor(chatVision('blue'), 'red'), false);

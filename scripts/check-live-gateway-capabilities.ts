@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { randomInt } from 'node:crypto';
-import { hasChatVisionColor, hasGeneratedImageDataUri } from './live-gateway-assertions.ts';
+import { hasAnthropicMessageText, hasChatVisionColor, hasGeneratedImageDataUri, hasResponsesOutputText } from './live-gateway-assertions.ts';
 import { visionColors } from './live-gateway-vision-fixtures.ts';
 
 const options = {};
 const valueOptions = new Set([
   'url',
   'chat-model',
+  'responses-model',
+  'anthropic-model',
   'vision-model',
   'text-key-group',
   'vision-key-group',
@@ -30,7 +32,7 @@ for (let index = 2; index < process.argv.length; index++) {
 }
 if (!options.url || !options['chat-model']) {
   throw new Error(
-    'Usage: node scripts/check-live-gateway-capabilities.ts --url https://gateway.example --chat-model Max [--vision-model Omni] [--run-delegated-vision] [--run-image --image-model Image-Creator] [--run-direct-image] [--failover-model Code-Max --expect-dispatches 2]',
+    'Usage: node scripts/check-live-gateway-capabilities.ts --url https://gateway.example --chat-model Max [--responses-model Max] [--anthropic-model Max] [--vision-model Omni] [--run-delegated-vision] [--run-image --image-model Image-Creator] [--run-direct-image] [--failover-model Code-Max --expect-dispatches 2]',
   );
 }
 const base = new URL(options.url);
@@ -63,11 +65,11 @@ function keyFor(group) {
   return key;
 }
 
-async function checkedRequest(label, key, route, body, assertion, timeoutMs = 90_000) {
+async function checkedRequest(label, key, route, body, assertion, timeoutMs = 90_000, authHeaders = { authorization: `Bearer ${key}` }) {
   const started = Date.now();
   const response = await fetch(new URL(route, base), {
     method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    headers: { ...authHeaders, 'content-type': 'application/json' },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -105,6 +107,32 @@ try {
     const content = reply?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('Text call did not return Chat completion text.');
   });
+
+  if (options['responses-model']) {
+    await checkedRequest(
+      'responses',
+      textKey,
+      '/v1/responses',
+      { model: options['responses-model'], input: 'Reply exactly: ok', stream: false },
+      (reply) => {
+        if (!hasResponsesOutputText(reply)) throw new Error('Responses call did not return assistant output text.');
+      },
+    );
+  }
+
+  if (options['anthropic-model']) {
+    await checkedRequest(
+      'anthropic-messages',
+      textKey,
+      '/v1/messages',
+      { model: options['anthropic-model'], max_tokens: 64, messages: [{ role: 'user', content: 'Reply exactly: ok' }], stream: false },
+      (reply) => {
+        if (!hasAnthropicMessageText(reply)) throw new Error('Anthropic Messages call did not return message text.');
+      },
+      90_000,
+      { 'x-api-key': textKey, 'anthropic-version': '2023-06-01' },
+    );
+  }
 
   if (options['vision-model']) {
     const visionKey = keyFor(visionGroup);
