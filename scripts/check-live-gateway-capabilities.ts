@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import {
   hasAnthropicMessageText,
   hasChatVisionColor,
-  hasGeneratedImageBase64,
+  hasDirectGeneratedImage,
   hasGeneratedImageDataUri,
   hasResponsesOutputText,
 } from './live-gateway-assertions.ts';
@@ -229,9 +229,7 @@ try {
         '/v1/images/generations',
         { model: options['image-model'], prompt: 'Draw one small square.', size: '1024x1024', n: 1, response_format: 'b64_json' },
         (reply) => {
-          if (!hasGeneratedImageBase64(reply?.data?.[0]?.b64_json)) {
-            throw new Error('Direct Generation Center returned no supported PNG, JPEG, WebP or GIF image data.');
-          }
+          if (!hasDirectGeneratedImage(reply)) throw new Error('Direct Generation Center returned no supported image data.');
         },
         150_000,
       );
