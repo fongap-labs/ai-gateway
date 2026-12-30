@@ -24,6 +24,13 @@ export function hasResponsesOutputText(reply) {
   );
 }
 
+export function hasAnthropicMessageText(reply) {
+  return (
+    Array.isArray(reply?.content) &&
+    reply.content.some((part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0)
+  );
+}
+
 const visionColorNames = new Set(['red', 'blue', 'green', 'yellow']);
 
 function matchesExpectedVisionColor(value, expectedColor) {

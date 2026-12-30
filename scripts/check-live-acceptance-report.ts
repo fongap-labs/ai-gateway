@@ -82,21 +82,65 @@ assert.match(usage, /--expected-sha/);
 const directory = mkdtempSync(join(tmpdir(), 'gateway-acceptance-'));
 try {
   for (const scenario of [
-    { name: 'verified', text: 'ok', failover: true, passed: ['text', 'failover'], failed: null },
-    { name: 'missing-failover', text: 'ok', failover: false, passed: ['text'], failed: 'failover' },
-    { name: 'empty-text', text: ' ', failover: true, passed: [], failed: 'text' },
+    {
+      name: 'verified',
+      text: 'ok',
+      responsesText: 'responses ok',
+      anthropicText: 'anthropic ok',
+      failover: true,
+      passed: ['text', 'responses', 'anthropic-messages', 'failover'],
+      failed: null,
+    },
+    {
+      name: 'missing-failover',
+      text: 'ok',
+      responsesText: 'responses ok',
+      anthropicText: 'anthropic ok',
+      failover: false,
+      passed: ['text', 'responses', 'anthropic-messages'],
+      failed: 'failover',
+    },
+    { name: 'empty-text', text: ' ', responsesText: 'responses ok', anthropicText: 'anthropic ok', failover: true, passed: [], failed: 'text' },
+    {
+      name: 'empty-responses',
+      text: 'ok',
+      responsesText: ' ',
+      anthropicText: 'anthropic ok',
+      failover: true,
+      passed: ['text'],
+      failed: 'responses',
+    },
+    {
+      name: 'empty-anthropic',
+      text: 'ok',
+      responsesText: 'responses ok',
+      anthropicText: ' ',
+      failover: true,
+      passed: ['text', 'responses'],
+      failed: 'anthropic-messages',
+    },
   ]) {
     // Exercise the report and capability CLIs with deterministic responses at their HTTP boundary.
     const fetchFixture = `globalThis.fetch = async (url, options) => {
       if (url.pathname === '/health/ready') {
         return Response.json({ build: ${JSON.stringify(expectedSha)}, ready: true, degraded: false });
       }
-      if (url.pathname !== '/v1/chat/completions' || options.method !== 'POST') throw new Error('Unexpected fixture request.');
+      if (options.method !== 'POST') throw new Error('Unexpected fixture method.');
       const request = JSON.parse(options.body);
-      if (request.model === 'fixture-chat') {
+      if (url.pathname === '/v1/chat/completions' && request.model === 'fixture-chat') {
         return Response.json({ choices: [{ message: { content: ${JSON.stringify(scenario.text)} } }] });
       }
-      if (request.model === 'fixture-failover') {
+      if (url.pathname === '/v1/responses' && request.model === 'fixture-responses') {
+        if (options.headers.authorization !== 'Bearer fixture-only') throw new Error('Responses auth header mismatch.');
+        return Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: ${JSON.stringify(scenario.responsesText)} }] }] });
+      }
+      if (url.pathname === '/v1/messages' && request.model === 'fixture-anthropic') {
+        if (options.headers['x-api-key'] !== 'fixture-only' || options.headers['anthropic-version'] !== '2023-06-01') {
+          throw new Error('Anthropic auth or version header mismatch.');
+        }
+        return Response.json({ content: [{ type: 'text', text: ${JSON.stringify(scenario.anthropicText)} }] });
+      }
+      if (url.pathname === '/v1/chat/completions' && request.model === 'fixture-failover') {
         return Response.json({ choices: [{ message: { content: 'ok' } }] }, {
           headers: ${JSON.stringify(scenario.failover ? { 'x-gateway-failover': 'true', 'x-gateway-dispatches': '2' } : {})},
         });
@@ -117,6 +161,10 @@ try {
         reportFile,
         '--chat-model',
         'fixture-chat',
+        '--responses-model',
+        'fixture-responses',
+        '--anthropic-model',
+        'fixture-anthropic',
         '--failover-model',
         'fixture-failover',
         '--expect-dispatches',
