@@ -38,7 +38,7 @@ run_phase biome npx --no-install biome check --max-diagnostics=200 .
 run_phase typecheck npx --no-install tsc --noEmit
 # Both PR and queue use the same source validation recipe. Deployment preparation
 # remains a separate phase, and authorization still belongs to Action Worker.
-run_phase validate-source npm run validate:source
+run_phase validate-source npm run validate:source:checks
 # Test suites are owned by action-worker (tests/packs/ai-gateway) and run against this checkout.
 run_phase test-pack node "$CENTRAL_CI_AW_ROOT/tests/run-pack.mjs" ai-gateway "$TARGET_ROOT" all
 run_phase check-deploy npm run check:deploy
