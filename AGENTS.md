@@ -44,7 +44,6 @@ Branch names come solely from `repositories` in `policies/rulesets.json`: each r
 - Work to the task's requirements without adding extra gates or processes.
 - When explaining design intent, inspect git commit / PR history; state clearly when the history does not say.
 - Keep PR descriptions concise; omit empty sections, routine process and logs.
-- Run checks directly related to the change and report actual results. Never bypass required security or runtime checks to produce a green gate.
 
 ## Controlled Learning Loop
 
