@@ -8,6 +8,8 @@ This file is the single authoritative source of shared organization rules and is
 - Keep checks proportional to actual risk. Verify runtime behavior, security boundaries, data integrity, released artifacts and compatibility; never measure success by the number of documents, tests or contracts.
 - Maintain one authoritative rule and implementation. Define cross-repository rules in Action Worker and call them from thin downstream workflows.
 - Maintenance, CI, test, refactor and documentation changes do not require `CHANGELOG.md` updates; release notes cover user-visible features and bug fixes only.
+- PR and commit titles use `<feat|fix|chore>(optional-scope): English summary`; bodies use concise Chinese and state the change and verification, with risks or blockers only when present.
+- Keep released `CHANGELOG.md` history unchanged and add eligible entries only under `[Unreleased]`. Task handoff files contain active work only; remove items after verified completion and preserve each repository's schema.
 - Use PRs for protected branches. Never fabricate verification results, authorship or credentials; isolate inaccessible external dependencies honestly.
 - Run checks directly related to the change and report actual results. Never bypass required security or runtime checks to produce a green gate.
 - After reading this file, read `docs/PROJECT_POLICY.md` in the current repository for repository-specific rules. It supplements but never overrides this file. If a local policy conflicts with this file, stop and require manual confirmation; the conflict must be annotated in bold red in `docs/PROJECT_POLICY.md` before resolution. Do not diverge this shared file.
@@ -41,7 +43,7 @@ Branch names come solely from `repositories` in `policies/rulesets.json`: each r
 
 - Work to the task's requirements without adding extra gates or processes.
 - When explaining design intent, inspect git commit / PR history; state clearly when the history does not say.
-- Keep PR descriptions at most 40 lines using Why / What changed / Scope / Tradeoffs / Blast Radius / Verification; put logs and long tables behind links.
+- Keep PR descriptions concise; omit empty sections, routine process and logs.
 - Run checks directly related to the change and report actual results. Never bypass required security or runtime checks to produce a green gate.
 
 ## Controlled Learning Loop
