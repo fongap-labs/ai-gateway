@@ -10,12 +10,12 @@ This file is the single authoritative source of agent rules for the organization
 - Maintenance, CI, test, refactor and documentation changes do not require `CHANGELOG.md` updates; release notes cover user-visible features and bug fixes only.
 - Use PRs for protected branches. Never fabricate verification results, authorship or credentials; isolate inaccessible external dependencies honestly.
 - Run checks directly related to the change and report actual results. Never bypass required security or runtime checks to produce a green gate.
-- Repository-specific rules live in `docs/PROJECT_RULES.md` (Simplified Chinese, human-readable) together with `README.md` and other `docs/` material; read them when working in that repository without diverging this file.
+- Repository-specific rules live in `docs/PROJECT_POLICY.md` (Simplified Chinese, human-readable) together with `README.md` and other `docs/` material; read them when working in that repository without diverging this file.
 
 ## Document Language
 
 - Machine-read documents (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, contracts, policies, JSON, YAML, scripts and CI configuration) must be English-only.
-- Human-read documents (`README.md`, `docs/`, `docs/PROJECT_RULES.md`, maintenance notes) use Simplified Chinese. Commit bodies use Chinese; PR titles, code, interfaces and logs use English.
+- Human-read documents (`README.md`, `docs/`, `docs/PROJECT_POLICY.md`, maintenance notes) use Simplified Chinese. Commit bodies use Chinese; PR titles, code, interfaces and logs use English.
 
 ## Branch Rules
 
