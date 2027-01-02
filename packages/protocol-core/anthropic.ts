@@ -1,13 +1,7 @@
 import { corsHeaders, shouldNotRetryHeaders } from '../transport/http.ts';
 
 export type AnthropicErrorType =
-  | 'invalid_request_error'
-  | 'authentication_error'
-  | 'permission_error'
-  | 'not_found_error'
-  | 'rate_limit_error'
-  | 'overloaded_error'
-  | 'api_error';
+  'invalid_request_error' | 'authentication_error' | 'permission_error' | 'not_found_error' | 'rate_limit_error' | 'overloaded_error' | 'api_error';
 
 export function anthropicErrorTypeForStatus(status: number): AnthropicErrorType {
   if (status === 400 || status === 413 || status === 415 || status === 422) return 'invalid_request_error';
